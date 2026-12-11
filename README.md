@@ -30,9 +30,9 @@ Published ports bind to `127.0.0.1`:
 | PostgreSQL | localhost:5432        |
 | Redis      | localhost:6379        |
 
-`GET /` on the API is a process liveness check. `GET /health` reports the API, PostgreSQL, and Redis: 200 when both dependencies answer, 503 with an error message when either does not. The API container applies Prisma migrations before it listens. The web app renders a placeholder home page. Redis has no password in this dev stack. The API uses it for the BullMQ job runner. See [docs/jobs.md](docs/jobs.md).
+`GET /` on the API is a process liveness check. `GET /health` reports the API, PostgreSQL, and Redis: 200 when both dependencies answer, 503 with an error message when either does not. The API container applies Prisma migrations before it listens. The web app renders the household shell. Navigation comes from `GET /modules`, so a module that is turned off disappears from the sidebar and from the phone tab bar. Redis has no password in this dev stack. The API uses it for the BullMQ job runner. See [docs/jobs.md](docs/jobs.md).
 
-`.env.example` lists every variable. The values are local defaults, not production secrets. `.env` is gitignored. Inside Compose, `DATABASE_URL` uses the `postgres` hostname and `REDIS_URL` uses the `redis` hostname. `NEXT_PUBLIC_API_URL` is the URL the browser uses, so it stays on `localhost`.
+`.env.example` lists every variable. The values are local defaults, not production secrets. `.env` is gitignored. Inside Compose, `DATABASE_URL` uses the `postgres` hostname and `REDIS_URL` uses the `redis` hostname. `NEXT_PUBLIC_API_URL` is the URL the browser uses to call the API, so it stays on `localhost`. `WEB_ORIGIN` is the browser origin the API allows through CORS. It must match the address you open, including the port.
 
 Edits under `apps/` and `packages/` reload in the containers. Shared packages are rebuilt when a container starts and then watched. After dependency changes, run `docker compose up --build` again.
 
@@ -85,7 +85,7 @@ From the repository root:
 | `pnpm test:jobs` | Run the BullMQ job runner tests against Redis  |
 | `pnpm dev`       | Start the API and the web app together         |
 
-The API listens on port 3001. `GET /` is liveness. `GET /health` checks PostgreSQL and Redis. The web app listens on port 3000 and renders a placeholder home page.
+The API listens on port 3001. `GET /` is liveness. `GET /health` checks PostgreSQL and Redis. The web app listens on port 3000 and renders the household shell. Its navigation lists enabled modules from `GET /modules`. The typed API client is hand-written in `packages/core` (`createApiClient`); the API does not publish an OpenAPI document. See [docs/modules.md](docs/modules.md).
 
 Run one app at a time with `pnpm --filter @vita/api dev` or `pnpm --filter @vita/web dev`.
 

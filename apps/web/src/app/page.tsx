@@ -1,14 +1,14 @@
-import { Placeholder } from '@vita/ui';
+import type { ReactElement } from 'react';
 
-export default function HomePage() {
+export default function HomePage(): ReactElement {
   return (
-    <main className="flex flex-1 items-center justify-center px-6 py-24">
-      <div className="w-full max-w-lg rounded-2xl border border-black/10 bg-white/80 p-10 shadow-sm dark:border-white/10 dark:bg-white/5">
-        <Placeholder title="Vita" message="Your kitchen, on your own server." />
-        <p className="mt-6 text-sm text-zinc-600 dark:text-zinc-400">
-          Placeholder home page for the Phase 1 web app.
-        </p>
-      </div>
-    </main>
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      <h1 className="text-3xl font-semibold tracking-tight">Vita</h1>
+      <p className="text-lg leading-7">Your kitchen, on your own server.</p>
+      <p className="leading-7 text-muted">
+        Recipes, the pantry, meal planning, shopping lists, and the food log
+        live in the navigation.
+      </p>
+    </div>
   );
 }

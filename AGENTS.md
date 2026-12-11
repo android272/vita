@@ -119,4 +119,4 @@ pnpm build
 pnpm dev
 ```
 
-`pnpm dev` starts the API on port 3001 and the web app on port 3000. `GET /` on the API returns a placeholder status, and the web app renders a placeholder home page. `pnpm lint`, `pnpm typecheck`, and `pnpm test` run through Turborepo. Next.js telemetry is disabled with `NEXT_TELEMETRY_DISABLED=1`.
+`pnpm dev` starts the API on port 3001 and the web app on port 3000. `GET /` on the API returns a placeholder status. The web app renders the household shell, and its navigation comes from `GET /modules`. `pnpm lint`, `pnpm typecheck`, and `pnpm test` run through Turborepo. Next.js telemetry is disabled with `NEXT_TELEMETRY_DISABLED=1`.

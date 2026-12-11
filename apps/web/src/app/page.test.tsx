@@ -3,13 +3,15 @@ import { describe, expect, it } from 'vitest';
 import HomePage from './page';
 
 describe('HomePage', () => {
-  it('renders the Vita placeholder', () => {
+  it('renders the kitchen home', () => {
     render(<HomePage />);
 
     expect(screen.getByRole('heading', { name: 'Vita' })).toBeTruthy();
     expect(screen.getByText('Your kitchen, on your own server.')).toBeTruthy();
     expect(
-      screen.getByText('Placeholder home page for the Phase 1 web app.'),
+      screen.getByText(
+        'Recipes, the pantry, meal planning, shopping lists, and the food log live in the navigation.',
+      ),
     ).toBeTruthy();
   });
 });
