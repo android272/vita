@@ -1,0 +1,7 @@
+{
+  "id": "sample",
+  "name": "Sample",
+  "description": "Reference module that shows how a route is gated by enablement. It is not a kitchen feature.",
+  "version": "0.0.0",
+  "permissions": ["sample:read"]
+}

@@ -41,4 +41,22 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('"createdById" UUID');
     expect(sql).toContain('"metadata" JSONB');
   });
+
+  it('stores module enablement as instance configuration', () => {
+    const sql = readFileSync(
+      join(
+        migrationsDir,
+        '20261211223000_add_instance_module',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain('CREATE TABLE "InstanceModule"');
+    expect(sql).toContain('"id" UUID NOT NULL DEFAULT gen_random_uuid()');
+    expect(sql).toContain('"moduleId" TEXT NOT NULL');
+    expect(sql).toContain('"enabled" BOOLEAN NOT NULL');
+    expect(sql).toContain('"createdAt" TIMESTAMPTZ(6)');
+    expect(sql).toContain('"updatedAt" TIMESTAMPTZ(6)');
+    expect(sql).not.toContain('"deletedAt"');
+  });
 });

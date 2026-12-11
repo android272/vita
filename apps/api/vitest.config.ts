@@ -9,6 +9,7 @@ export default defineConfig({
       '**/.git/**',
       'test/database.e2e-spec.ts',
       'test/jobs.e2e-spec.ts',
+      'test/modules.e2e-spec.ts',
     ],
   },
 });

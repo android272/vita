@@ -30,3 +30,14 @@ model UserDataRecord {
   @@index([deletedAt])
   @@index([createdById])
 }
+
+/// Whether a registered module is enabled on this instance.
+/// moduleId is the manifest id. Disabling sets enabled to false.
+/// This is instance configuration, not user content, so there is no deletedAt.
+model InstanceModule {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  moduleId  String   @unique
+  enabled   Boolean
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+}

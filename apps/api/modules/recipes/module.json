@@ -1,0 +1,7 @@
+{
+  "id": "recipes",
+  "name": "Recipes",
+  "description": "Create, edit, and search recipes, including ingredients and nutrition from foods stored in Vita.",
+  "version": "0.1.0",
+  "permissions": ["recipes:read", "recipes:write"]
+}

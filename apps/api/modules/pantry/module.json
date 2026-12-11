@@ -1,0 +1,7 @@
+{
+  "id": "pantry",
+  "name": "Pantry",
+  "description": "Track what is in the kitchen and what is running low.",
+  "version": "0.1.0",
+  "permissions": ["pantry:read", "pantry:write"]
+}

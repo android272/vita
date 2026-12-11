@@ -34,3 +34,18 @@ export type ApiHealthReport =
       checks: ApiHealthChecks;
       error: string;
     };
+
+/**
+ * A capability a module declares. Phase 1 records it and does not enforce it.
+ * Examples: `food_log:read`, `pantry:write`, `camera`.
+ */
+export type ModulePermission = string;
+
+/** Static description of a module. Enabled state is stored per instance. */
+export interface ModuleManifest {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  permissions?: readonly ModulePermission[];
+}
