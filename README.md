@@ -30,7 +30,7 @@ Published ports bind to `127.0.0.1`:
 | PostgreSQL | localhost:5432        |
 | Redis      | localhost:6379        |
 
-`GET /` on the API is a process liveness check. `GET /health` reports the API and PostgreSQL: 200 when the database answers, 503 with an error message when it does not. The API container applies Prisma migrations before it listens. The web app renders a placeholder home page. Redis has no password in this dev stack.
+`GET /` on the API is a process liveness check. `GET /health` reports the API, PostgreSQL, and Redis: 200 when both dependencies answer, 503 with an error message when either does not. The API container applies Prisma migrations before it listens. The web app renders a placeholder home page. Redis has no password in this dev stack. The API uses it for the BullMQ job runner. See [docs/jobs.md](docs/jobs.md).
 
 `.env.example` lists every variable. The values are local defaults, not production secrets. `.env` is gitignored. Inside Compose, `DATABASE_URL` uses the `postgres` hostname and `REDIS_URL` uses the `redis` hostname. `NEXT_PUBLIC_API_URL` is the URL the browser uses, so it stays on `localhost`.
 
@@ -82,9 +82,10 @@ From the repository root:
 | `pnpm typecheck` | Typecheck through Turborepo                    |
 | `pnpm test`      | Run unit tests through Turborepo               |
 | `pnpm test:db`   | Apply Prisma migrations and run database tests |
+| `pnpm test:jobs` | Run the BullMQ job runner tests against Redis  |
 | `pnpm dev`       | Start the API and the web app together         |
 
-The API listens on port 3001. `GET /` is liveness. `GET /health` checks PostgreSQL. The web app listens on port 3000 and renders a placeholder home page.
+The API listens on port 3001. `GET /` is liveness. `GET /health` checks PostgreSQL and Redis. The web app listens on port 3000 and renders a placeholder home page.
 
 Run one app at a time with `pnpm --filter @vita/api dev` or `pnpm --filter @vita/web dev`.
 
@@ -103,10 +104,11 @@ DATABASE_URL=postgresql://vita:vita@127.0.0.1:5432/vita pnpm --filter @vita/api 
 
 `docker compose up` applies committed migrations with `prisma migrate deploy` before the API listens. Do not use `migrate dev` inside Compose. It can reset the database.
 
-Run the database tests on the host:
+Run the database tests on the host. Redis has to be up as well, because `GET /health` checks it:
 
 ```bash
-DATABASE_URL=postgresql://vita:vita@127.0.0.1:5432/vita pnpm test:db
+docker compose up -d postgres redis
+DATABASE_URL=postgresql://vita:vita@127.0.0.1:5432/vita REDIS_URL=redis://127.0.0.1:6379 pnpm test:db
 ```
 
 Or inside the API container, which already has `DATABASE_URL` pointed at the `postgres` service:
@@ -114,6 +116,8 @@ Or inside the API container, which already has `DATABASE_URL` pointed at the `po
 ```bash
 docker compose run --rm api pnpm --filter @vita/api test:db
 ```
+
+The job runner is documented in [docs/jobs.md](docs/jobs.md).
 
 ## Layout
 
@@ -125,4 +129,4 @@ docker compose run --rm api pnpm --filter @vita/api test:db
 
 Shared TypeScript, ESLint, and Prettier configuration lives at the repository root (`tsconfig.base.json`, `eslint.config.mjs`, `prettier.config.mjs`).
 
-GitHub Actions runs build, lint, typecheck, and test on pull requests to `main`.
+GitHub Actions runs build, lint, typecheck, unit tests, database tests, and job tests on pull requests to `main`.

@@ -36,8 +36,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
-      DATABASE_URL: postgresql://vita:vita@localhost:5432/vita
+      DATABASE_URL: postgresql://vita:vita@127.0.0.1:5432/vita
+      REDIS_URL: redis://127.0.0.1:6379
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -74,3 +84,6 @@ jobs:
 
       - name: Test database
         run: pnpm test:db
+
+      - name: Test jobs
+        run: pnpm test:jobs

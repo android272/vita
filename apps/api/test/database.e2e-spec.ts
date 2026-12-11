@@ -17,6 +17,13 @@ if (databaseUrl === undefined || databaseUrl.trim() === '') {
   );
 }
 
+const redisUrl = process.env.REDIS_URL;
+if (redisUrl === undefined || redisUrl.trim() === '') {
+  throw new Error(
+    'REDIS_URL is not set. Start Redis and set REDIS_URL before running the database tests. GET /health checks Redis as well as PostgreSQL.',
+  );
+}
+
 describe('PostgreSQL', () => {
   let prisma: PrismaService;
   let repository: UserDataRecordRepository;
@@ -84,7 +91,12 @@ describe('PostgreSQL', () => {
       const response = await request(app.getHttpServer()).get('/health');
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual(createApiHealthReport({ status: 'ok' }));
+      expect(response.body).toEqual(
+        createApiHealthReport({
+          database: { status: 'ok' },
+          redis: { status: 'ok' },
+        }),
+      );
     } finally {
       await app.close();
     }

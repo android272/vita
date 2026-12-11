@@ -13,6 +13,7 @@
     "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
     "test": "prisma generate && vitest run",
     "test:db": "prisma generate && prisma migrate deploy && vitest run --config vitest.db.config.ts",
+    "test:jobs": "vitest run --config vitest.jobs.config.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy"
@@ -25,6 +26,8 @@
     "@prisma/client": "7.10.1",
     "@vita/core": "workspace:*",
     "@vita/types": "workspace:*",
+    "bullmq": "6.7.13",
+    "ioredis": "5.11.1",
     "pg": "8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
