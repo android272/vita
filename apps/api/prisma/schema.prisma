@@ -1,0 +1,32 @@
+// Conventions for every later table live in /docs/data-conventions.md.
+// User data uses a UUID id, createdAt, updatedAt, and soft delete via deletedAt.
+// createdById is present when a household member owns the row.
+// metadata is optional JSONB for fields that are not modeled yet.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Reference user-data row. Later product tables copy these columns.
+/// This table exists so the shared repository helper can be tested against a
+/// real row. Do not store recipes, pantry items, or other product data here.
+model UserDataRecord {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt DateTime? @db.Timestamptz(6)
+  /// Household member who owns the row. Nullable, and not a foreign key, until the User model exists.
+  createdById String? @db.Uuid
+  metadata    Json?   @db.JsonB
+  label       String
+
+  @@index([deletedAt])
+  @@index([createdById])
+}

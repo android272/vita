@@ -13,9 +13,14 @@
     "lint": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run lint && prettier --check .",
     "typecheck": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run typecheck",
     "test": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run test && node --test scripts/dev-stack.test.mjs docker/healthcheck.test.mjs",
+    "test:db": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run test:db",
     "format": "prettier --write ."
   },
   "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/engines",
+      "prisma"
+    ],
     "peerDependencyRules": {
       "allowedVersions": {
         "eslint": "10"

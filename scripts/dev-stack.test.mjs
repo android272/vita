@@ -176,6 +176,7 @@ test('compose defines postgres, redis, api, and web', () => {
     /:\/app\/apps\/api\/dist$/m,
     'Nest deletes apps/api/dist on startup, so it cannot be a volume mount',
   );
+  assert.match(api, /\/health/);
   assert.match(web, /:\/app\/apps\/web\/\.next$/m);
   assert.doesNotMatch(compose, /image: \S+:latest/);
   assert.match(
@@ -212,6 +213,8 @@ test('the dev entrypoint is a valid shell script', () => {
   assert.match(script, /pnpm install --frozen-lockfile/);
   const apiScript = read('docker/dev-api.sh');
   assert.match(apiScript, /node --watch dist\/main\.js/);
+  assert.match(apiScript, /prisma generate/);
+  assert.match(apiScript, /prisma migrate deploy/);
   const apiSyntax = spawnSync('sh', ['-n', 'docker/dev-api.sh'], {
     cwd: root,
     encoding: 'utf8',

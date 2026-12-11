@@ -3,7 +3,11 @@ import { pathToFileURL } from 'node:url';
 const MIN_PORT = 1;
 const MAX_PORT = 65535;
 
-export async function checkLocalHttp(port, timeoutMs = 4000) {
+export async function checkLocalHttp(
+  port,
+  timeoutMs = 4000,
+  requestPath = '/',
+) {
   if (typeof port !== 'string' || !/^[0-9]+$/.test(port)) {
     throw new Error(
       `Invalid healthcheck port "${String(port)}". Expected an integer from ${MIN_PORT} to ${MAX_PORT}.`,
@@ -23,7 +27,18 @@ export async function checkLocalHttp(port, timeoutMs = 4000) {
     );
   }
 
-  const url = `http://127.0.0.1:${parsedPort}/`;
+  if (
+    typeof requestPath !== 'string' ||
+    !requestPath.startsWith('/') ||
+    requestPath.includes('://') ||
+    /\s/.test(requestPath)
+  ) {
+    throw new Error(
+      `Invalid healthcheck path "${String(requestPath)}". Expected a path starting with /.`,
+    );
+  }
+
+  const url = `http://127.0.0.1:${parsedPort}${requestPath}`;
   let response;
   try {
     response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
@@ -48,11 +63,13 @@ function isDirectRun() {
 }
 
 if (isDirectRun()) {
+  // argv: port [timeoutMs] [path]
   const port = process.argv[2];
   const timeoutArg = process.argv[3];
   const timeoutMs = timeoutArg === undefined ? 4000 : Number(timeoutArg);
+  const requestPath = process.argv[4] ?? '/';
   try {
-    await checkLocalHttp(port, timeoutMs);
+    await checkLocalHttp(port, timeoutMs, requestPath);
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'Healthcheck failed';

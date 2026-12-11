@@ -4,6 +4,22 @@ import { createHealthStatus } from '@vita/core';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+
+const prismaWithoutDatabase = {
+  async $connect(): Promise<void> {
+    return undefined;
+  },
+  async $disconnect(): Promise<void> {
+    return undefined;
+  },
+  async onModuleInit(): Promise<void> {
+    return undefined;
+  },
+  async onModuleDestroy(): Promise<void> {
+    return undefined;
+  },
+};
 
 describe('AppController (e2e)', () => {
   let app: INestApplication | undefined;
@@ -11,7 +27,10 @@ describe('AppController (e2e)', () => {
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(PrismaService)
+      .useValue(prismaWithoutDatabase)
+      .compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();

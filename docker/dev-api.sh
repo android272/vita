@@ -1,8 +1,20 @@
 #!/bin/sh
 # Nest's watch mode can leave the old process bound to PORT inside Docker.
-# Compile with tsc, then let Node restart the process when the output changes.
+# Apply migrations, compile with tsc, then let Node restart when the output changes.
 set -eu
 cd /app
+
+echo "Generating Prisma Client..."
+if ! pnpm --filter @vita/api exec -- prisma generate; then
+  echo "Prisma Client generation failed." >&2
+  exit 1
+fi
+
+echo "Applying database migrations..."
+if ! pnpm --filter @vita/api exec -- prisma migrate deploy; then
+  echo "Database migration failed. Check DATABASE_URL and that PostgreSQL is reachable." >&2
+  exit 1
+fi
 
 pnpm --filter @vita/api exec -- tsc \
   -p tsconfig.build.json \
