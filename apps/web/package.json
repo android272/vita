@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@vita/core": "workspace:*",
     "@vita/ui": "workspace:*",
     "next": "16.5.1",
     "react": "19.3.1",

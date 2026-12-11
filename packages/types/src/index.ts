@@ -49,3 +49,17 @@ export interface ModuleManifest {
   version: string;
   permissions?: readonly ModulePermission[];
 }
+
+/**
+ * One module as returned by `GET /modules`.
+ * `enabled` is the instance flag. `permissions` is always present; it is empty
+ * when the manifest omits the field. Phase 1 does not enforce permissions.
+ */
+export interface ModuleSummary {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  permissions: string[];
+  enabled: boolean;
+}

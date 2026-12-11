@@ -65,6 +65,7 @@ const requiredKeys = [
   'REDIS_URL',
   'NODE_ENV',
   'NEXT_PUBLIC_API_URL',
+  'WEB_ORIGIN',
   'DO_NOT_TRACK',
   'NEXT_TELEMETRY_DISABLED',
   'TURBO_TELEMETRY_DISABLED',
@@ -124,6 +125,7 @@ test('.env.example lists the dev stack variables and no live secrets', () => {
     values.NEXT_PUBLIC_API_URL,
     `http://localhost:${values.API_PORT}`,
   );
+  assert.equal(values.WEB_ORIGIN, `http://localhost:${values.WEB_PORT}`);
   assert.equal(values.NODE_ENV, 'development');
   assert.equal(values.NEXT_TELEMETRY_DISABLED, '1');
   assert.equal(values.TURBO_TELEMETRY_DISABLED, '1');

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { VITA_SERVICE_NAME, type ModuleManifest } from './index.js';
+import {
+  VITA_SERVICE_NAME,
+  type ModuleManifest,
+  type ModuleSummary,
+} from './index.js';
 
 describe('VITA_SERVICE_NAME', () => {
   it('names the Vita service', () => {
@@ -30,5 +34,21 @@ describe('ModuleManifest', () => {
     };
 
     expect(manifest.permissions).toEqual(['food_log:read', 'food_log:write']);
+  });
+});
+
+describe('ModuleSummary', () => {
+  it('includes the instance enabled flag and an empty permission list', () => {
+    const summary: ModuleSummary = {
+      id: 'sample',
+      name: 'Sample',
+      description: 'Reference module.',
+      version: '0.0.0',
+      permissions: [],
+      enabled: false,
+    };
+
+    expect(summary.enabled).toBe(false);
+    expect(summary.permissions).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import type { ModuleManifest } from '@vita/types';
+import type { ModuleManifest, ModuleSummary } from '@vita/types';
 import { moduleDefaultsToEnabled } from './core-kitchen.js';
 import {
   INSTANCE_MODULE_STORE,
@@ -15,14 +15,7 @@ import {
 } from './module-errors.js';
 import { parseModuleManifest } from './module-manifest.js';
 
-export interface ModuleSummary {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
-  permissions: string[];
-  enabled: boolean;
-}
+export type { ModuleSummary };
 
 @Injectable()
 export class ModuleRegistryService implements OnModuleInit {
