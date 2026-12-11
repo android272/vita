@@ -1,0 +1,15 @@
+.git
+**/.git
+node_modules
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/coverage
+**/*.tsbuildinfo
+.env
+**/.env
+**/.env.local
+**/.env.*.local
+*.log
+.DS_Store

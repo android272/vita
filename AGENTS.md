@@ -103,7 +103,15 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 
 ## Running Locally
 
-Prefer `docker-compose up` as the primary way to start the full stack once that Compose file is in the repo. Until then, from the repository root:
+Prefer `docker compose up` as the primary way to start the full stack. Copy `.env.example` to `.env`, then from the repository root:
+
+```bash
+docker compose up --build
+```
+
+That starts PostgreSQL, Redis, the API, and the web app. The API listens on port 3001 and the web app on port 3000. README.md documents stop, reset, and the published ports.
+
+To run without Docker, from the repository root:
 
 ```bash
 pnpm install

@@ -26,6 +26,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
+      - name: Validate Docker Compose
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          rm -f .env
+
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
 
