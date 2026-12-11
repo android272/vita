@@ -3,38 +3,56 @@
 ## Project Overview
 Vita is a self-hosted personal kitchen and health platform (myvita.dev). It centers on recipes, pantry inventory, meal planning, shopping lists, and food logging, with optional wellness modules. All data stays under the user’s control. The architecture is designed so new modules (and eventually plugins) can be added while sharing a single central database.
 
+One instance is one household. Phase 1 is the web app plus an installable PWA. Decisions that override older drafts are in [Phase 1 decisions](#phase-1-decisions) below and in DESIGN.md sections 2, 8, 9, 11, and 12. Read those before starting feature work.
+
+## Phase 1 decisions
+- **Clients:** Phase 1 is web + PWA. Flutter is deferred and is not part of Phase 1. Do not create `/apps/mobile`.
+- **Household:** One instance = one household. Recipes, pantry, meal plans, and shopping lists are shared. Food log entries record which member they belong to and are visible to the household.
+- **Auth:** Password login is built into Vita (admin and member roles). SuperTokens is optional and is not required. 2FA is optional later.
+- **Nutrition:** USDA FoodData Central is the first nutrition source. Import it into PostgreSQL from the bulk download. Do not call USDA, or any nutrition API, at runtime. Custom foods are allowed.
+- **Units:** All units are supported, with a default system (imperial or metric) and overrides at module and recipe level. There is no per-user unit preference in Phase 1.
+- **Privacy:** Phase 1 has no privacy rules and no permission enforcement. Modules may declare permissions; do not enforce them. Phase 2 adds enforcement and privacy options for the food log. Phase 3 adds locked and hidden modules.
+- **Editing:** Everyone in the household can edit and delete shared items for now, including other members’ food log entries.
+- **Shopping → pantry:** Bought shopping items are added to the pantry by default, because the kitchen modules feed each other data. An instance setting controls this and defaults to on.
+- **Later ideas:** Voting and ratings are optional later ideas, not Phase 1 work.
+
 ## Core Principles
 - User owns and controls all data.
-- Modules access shared data through a clear service layer (no data silos).
-- Strong multi-layer privacy: module permissions, admin access control, password-locked modules, and hidden modules.
+- One instance is one household. Do not build multi-household support.
+- Modules access shared data through a clear service layer (no data silos). Kitchen modules feed each other: bought shopping items go into the pantry by default.
+- Phase 1 does not enforce privacy rules or module permissions. Any household member can edit and delete shared items. Phase 2 adds permission enforcement, admin control of module access, audit logging, and privacy options for the food log. Later phases add password-locked and hidden modules.
 - Self-hosted first. No required cloud account or external service.
 - Kitchen features must remain useful even if every health module is disabled.
 
 ## Tech Stack
 - Backend: NestJS + TypeScript + Prisma
-- Database: PostgreSQL (single source of truth)
+- Database: PostgreSQL (single source of truth, one household per instance)
 - Cache / Jobs: Redis + BullMQ
-- Auth: SuperTokens (self-hosted) or equivalent
-- Web: Next.js (App Router) + Tailwind
-- Mobile / Desktop: Flutter (one codebase)
+- Auth: built-in password login (SuperTokens optional, not required; 2FA optional later)
+- Web: Next.js (App Router) + Tailwind, including a PWA in Phase 1
+- Mobile / Desktop: Flutter, deferred (not part of Phase 1)
+- Nutrition: USDA FoodData Central as the first source, imported locally
+- Units: all units, with a default system and module or recipe overrides
 - Monorepo: Turborepo + pnpm
 - Deployment: Docker + Docker Compose
 - Images: GitHub Container Registry (GHCR)
 
 ## Folder Structure
 - `/apps/api` — NestJS backend
-- `/apps/web` — Next.js frontend
-- `/apps/mobile` — Flutter app
-- `/packages/` — shared packages (core, ui, types, individual modules)
+- `/apps/web` — Next.js frontend and Phase 1 PWA
+- `/apps/mobile` — Flutter app, deferred. Do not create this directory in Phase 1.
+- `/packages/` — shared packages (core, ui, types, units, individual modules)
 - `/docs` — design documents and guides
-- Root: docker-compose.yml, README.md, AGENTS.md
+- Root: docker-compose.yml, README.md, AGENTS.md, DESIGN.md
 
 ## Architecture Rules
-- All modules go through a shared service / repository layer to access data.
-- Modules declare the permissions they need.
+- All modules go through a shared service / repository layer to access data. Modules do not call each other directly.
+- Modules may declare the permissions they will need. Phase 1 records declarations only and does not enforce them.
 - Feature flags control which modules are enabled.
 - Prefer extending shared entities over creating private data stores.
 - Design new modules so they could later be extracted as plugins.
+- One instance is one household. Do not scope shared kitchen records per user. Food log entries record the member they belong to and are visible to the household in Phase 1.
+- Bought shopping items are added to the pantry by default.
 
 ## Coding Rules
 - Write clear, readable TypeScript with explicit types.
@@ -45,13 +63,14 @@ Vita is a self-hosted personal kitchen and health platform (myvita.dev). It cent
 - No hardcoded secrets.
 
 ## Privacy & Permissions
-- Respect the module permission system. Do not bypass it.
-- Admin controls which users can access which modules.
-- Support both locked modules (visible but password-protected) and hidden modules (not shown until unlocked).
-- All sensitive actions should be auditable.
+- Phase 1 has no privacy rules and no permission enforcement. Do not add per-user visibility, locked modules, hidden modules, or food-log privacy columns in Phase 1.
+- In Phase 1 every household member can view, edit, and delete shared items, including other members’ food log entries.
+- Phase 2 adds permission enforcement, admin control of module access per user, audit logging of sensitive actions, and privacy options for the food log.
+- Later phases add locked modules (visible but password-protected) and hidden modules (not shown until unlocked).
+- Once those controls exist, do not bypass them.
 
 ## Testing
-- Unit tests for core business logic (nutrition calculations, shopping list generation, permission checks, etc.).
+- Unit tests for core business logic (nutrition calculations, unit conversion, shopping list generation, and, from Phase 2, permission checks).
 - Prefer tests that can run inside Docker.
 - New features should include basic tests when practical.
 
@@ -64,8 +83,12 @@ Vita is a self-hosted personal kitchen and health platform (myvita.dev). It cent
 - Do not add telemetry or third-party analytics without explicit approval.
 - Do not hardcode secrets or API keys.
 - Do not require a cloud account or external service for core functionality.
+- Do not call USDA or any other nutrition service at runtime. Import nutrition data into PostgreSQL.
 - Do not create data silos between modules.
-- Do not bypass the permission or privacy systems.
+- Do not enforce module permissions or food-log privacy in Phase 1. Do not bypass them once Phase 2 adds them.
+- Do not add Flutter or create `/apps/mobile` in Phase 1.
+- Do not require SuperTokens for login.
+- Do not add voting or ratings in Phase 1.
 
 ## Running Locally
 Prefer `docker-compose up` as the primary way to start the full stack.
