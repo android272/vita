@@ -1,11 +1,13 @@
 # AGENTS.md
 
 ## Project Overview
+
 Vita is a self-hosted personal kitchen and health platform (myvita.dev). It centers on recipes, pantry inventory, meal planning, shopping lists, and food logging, with optional wellness modules. All data stays under the user’s control. The architecture is designed so new modules (and eventually plugins) can be added while sharing a single central database.
 
 One instance is one household. Phase 1 is the web app plus an installable PWA. Decisions that override older drafts are in [Phase 1 decisions](#phase-1-decisions) below and in DESIGN.md sections 2, 8, 9, 11, and 12. Read those before starting feature work.
 
 ## Phase 1 decisions
+
 - **Clients:** Phase 1 is web + PWA. Flutter is deferred and is not part of Phase 1. Do not create `/apps/mobile`.
 - **Household:** One instance = one household. Recipes, pantry, meal plans, and shopping lists are shared. Food log entries record which member they belong to and are visible to the household.
 - **Auth:** Password login is built into Vita (admin and member roles). SuperTokens is optional and is not required. 2FA is optional later.
@@ -17,6 +19,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - **Later ideas:** Voting and ratings are optional later ideas, not Phase 1 work.
 
 ## Core Principles
+
 - User owns and controls all data.
 - One instance is one household. Do not build multi-household support.
 - Modules access shared data through a clear service layer (no data silos). Kitchen modules feed each other: bought shopping items go into the pantry by default.
@@ -25,6 +28,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - Kitchen features must remain useful even if every health module is disabled.
 
 ## Tech Stack
+
 - Backend: NestJS + TypeScript + Prisma
 - Database: PostgreSQL (single source of truth, one household per instance)
 - Cache / Jobs: Redis + BullMQ
@@ -38,6 +42,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - Images: GitHub Container Registry (GHCR)
 
 ## Folder Structure
+
 - `/apps/api` — NestJS backend
 - `/apps/web` — Next.js frontend and Phase 1 PWA
 - `/apps/mobile` — Flutter app, deferred. Do not create this directory in Phase 1.
@@ -46,6 +51,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - Root: docker-compose.yml, README.md, AGENTS.md, DESIGN.md
 
 ## Architecture Rules
+
 - All modules go through a shared service / repository layer to access data. Modules do not call each other directly.
 - Modules may declare the permissions they will need. Phase 1 records declarations only and does not enforce them.
 - Feature flags control which modules are enabled.
@@ -55,6 +61,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - Bought shopping items are added to the pantry by default.
 
 ## Coding Rules
+
 - Write clear, readable TypeScript with explicit types.
 - Prefer small functions and explicit error handling.
 - Never silently fail.
@@ -63,6 +70,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - No hardcoded secrets.
 
 ## Privacy & Permissions
+
 - Phase 1 has no privacy rules and no permission enforcement. Do not add per-user visibility, locked modules, hidden modules, or food-log privacy columns in Phase 1.
 - In Phase 1 every household member can view, edit, and delete shared items, including other members’ food log entries.
 - Phase 2 adds permission enforcement, admin control of module access per user, audit logging of sensitive actions, and privacy options for the food log.
@@ -70,16 +78,19 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - Once those controls exist, do not bypass them.
 
 ## Testing
+
 - Unit tests for core business logic (nutrition calculations, unit conversion, shopping list generation, and, from Phase 2, permission checks).
 - Prefer tests that can run inside Docker.
 - New features should include basic tests when practical.
 
 ## Git & PRs
+
 - Clear commit messages: “feat: add pantry low-stock indicator”, “fix: correct meal plan shopping list generation”.
 - PRs against main with a short summary of what changed and why.
 - Link related issues.
 
 ## Never Do
+
 - Do not add telemetry or third-party analytics without explicit approval.
 - Do not hardcode secrets or API keys.
 - Do not require a cloud account or external service for core functionality.
@@ -91,4 +102,13 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - Do not add voting or ratings in Phase 1.
 
 ## Running Locally
-Prefer `docker-compose up` as the primary way to start the full stack.
+
+Prefer `docker-compose up` as the primary way to start the full stack once that Compose file is in the repo. Until then, from the repository root:
+
+```bash
+pnpm install
+pnpm build
+pnpm dev
+```
+
+`pnpm dev` starts the API on port 3001 and the web app on port 3000. `GET /` on the API returns a placeholder status, and the web app renders a placeholder home page. `pnpm lint`, `pnpm typecheck`, and `pnpm test` run through Turborepo. Next.js telemetry is disabled with `NEXT_TELEMETRY_DISABLED=1`.
