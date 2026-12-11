@@ -119,6 +119,10 @@ docker compose run --rm api pnpm --filter @vita/api test:db
 
 The job runner is documented in [docs/jobs.md](docs/jobs.md).
 
+## Modules
+
+Feature modules register with the API and can be enabled or disabled for the whole instance. Core kitchen modules start enabled. `GET /modules` lists every registered module, including ones that are off. `PATCH /modules/:id` with `{ "enabled": true }` or `{ "enabled": false }` changes one. How to add a module, and the rule that modules do not call each other, is in [docs/modules.md](docs/modules.md).
+
 ## Layout
 
 - `apps/api` — NestJS API

@@ -1,0 +1,7 @@
+{
+  "id": "shopping",
+  "name": "Shopping lists",
+  "description": "Build shopping lists. Bought items are added to the pantry by default.",
+  "version": "0.1.0",
+  "permissions": ["shopping:read", "shopping:write"]
+}

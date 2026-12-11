@@ -1,6 +1,6 @@
 # Data conventions
 
-PostgreSQL is the single source of truth. Prisma in `apps/api` owns the schema. These rules apply to every later table.
+PostgreSQL is the single source of truth. Prisma in `apps/api` owns the schema. These rules apply to later tables. User-data tables use every rule below. `InstanceModule` is instance configuration and differs where this document says so.
 
 ## Identifiers
 
@@ -36,6 +36,10 @@ deletedAt DateTime? @db.Timestamptz(6)
 Reads go through `whereNotDeleted()` in `apps/api/src/repository/where-active.ts`. That helper forces `deletedAt: null`. There is no global Prisma filter, so a query that forgets the helper can still see deleted rows. Repository methods for user data must use the helper. `UserDataRecordRepository` is the reference implementation.
 
 Imported reference data, including USDA FoodData Central rows, is not user data. Those tables do not need `deletedAt`.
+
+## Instance configuration
+
+`InstanceModule` stores whether a registered module is enabled on this instance. It uses a UUID primary key, `createdAt`, and `updatedAt`. It does not use `deletedAt` or `createdById`. Disabling a module sets `enabled` to false and keeps the row, so the choice survives a restart. The manifest id lives in `moduleId`. See [modules.md](modules.md).
 
 ## Ownership
 
@@ -104,7 +108,7 @@ Inside Compose the API uses hostname `postgres`, which is the default in `.env.e
 
 A missing or non-PostgreSQL `DATABASE_URL` stops the process at startup. An unreachable database does not. A missing or invalid `REDIS_URL` also stops the process. An unreachable Redis does not. The process stays up so `/health` can report the failure. The Docker healthcheck calls `/health`, so Compose marks the API unhealthy until PostgreSQL and Redis both answer.
 
-Connection errors are logged. Messages returned by `/health` redact `postgresql://` and `redis://` URLs so a password in the connection string is not echoed. The job runner that uses Redis is documented in [jobs.md](jobs.md).
+Connection errors are logged. Messages returned by `/health` redact `postgresql://` and `redis://` URLs so a password in the connection string is not echoed. The job runner that uses Redis is documented in [jobs.md](jobs.md). Module enablement is documented in [modules.md](modules.md).
 
 ## Tests
 

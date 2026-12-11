@@ -1,0 +1,118 @@
+# Modules
+
+Every feature is a module that can be enabled or disabled for the whole instance. Modules register with the API and reach shared data only through the service and repository layer. They do not call each other.
+
+This is the Phase 1 registry. It is not a plugin loader. External packages loaded at runtime are Phase 5.
+
+## Manifest
+
+A module manifest is the `ModuleManifest` type in `packages/types`:
+
+| Field         | Required | Meaning                                                                             |
+| ------------- | -------- | ----------------------------------------------------------------------------------- |
+| `id`          | yes      | Stable id used in URLs and in `InstanceModule.moduleId`. Lowercase kebab-case.      |
+| `name`        | yes      | Name shown to people.                                                               |
+| `description` | yes      | What the module is for.                                                             |
+| `version`     | yes      | `major.minor.patch`.                                                                |
+| `permissions` | no       | Capabilities the module will need. Phase 1 stores the list and does not enforce it. |
+
+Permission strings are lowercase. `food_log:read` and `camera` are both valid. A permission may appear once. Unknown manifest fields are rejected so a typo is not dropped.
+
+Enabled state is not part of the manifest. It is stored per instance.
+
+## Catalog
+
+The registry loads manifests from the monorepo at startup.
+
+1. `apps/api/modules/<id>/module.json` for modules that ship with the API.
+2. `packages/<id>/module.json` for a workspace package that opts in.
+
+The folder name and the manifest `id` must match. A package without `module.json` is a shared library, not a feature module, and is skipped. A `module.json` that exists but is invalid stops startup. The same id from both places stops startup.
+
+Core kitchen modules are `recipes`, `pantry`, `meal-planning`, `shopping`, and `food-log`. On a new instance they start enabled. Any other module, including `sample`, starts disabled. A row that already exists is left alone when the API starts, so a restart does not turn a module back on.
+
+`sample` is a reference module. `GET /sample` shows the enablement gate. It is not a kitchen feature.
+
+## How to add a module
+
+1. Add `apps/api/modules/<id>/module.json`, or `packages/<id>/module.json` if the module lives in its own workspace package.
+
+```json
+{
+  "id": "notes",
+  "name": "Notes",
+  "description": "Household notes kept with the kitchen.",
+  "version": "0.1.0",
+  "permissions": ["notes:read", "notes:write"]
+}
+```
+
+2. Add a Nest controller for the module's routes. Mark the controller or each handler with `@RequireModule('<id>')` from `apps/api/src/registry/require-module.ts`.
+
+```typescript
+@Controller('notes')
+@RequireModule('notes')
+export class NotesController {
+  @Get()
+  list(): { moduleId: 'notes' } {
+    return { moduleId: 'notes' };
+  }
+}
+```
+
+3. Register that controller on a Nest module imported by `AppModule`. The registry installs one global guard. Routes with `@RequireModule` are checked. Routes without it, including `GET /`, `GET /health`, and `GET /modules`, stay available.
+
+4. Read and write data through a repository. Shared entities use `apps/api/src/repository/`. A module may own a repository for tables it adds. That repository may call a shared repository. It does not import another feature module's service or controller.
+
+5. Restart the API so it reads the new `module.json`. Enabling or disabling a module that is already registered does not need a restart.
+
+A module that is not one of the five core kitchen ids starts disabled until an admin enables it.
+
+## Enable and disable
+
+`GET /modules` returns every registered module, including disabled ones, sorted by id:
+
+```json
+{
+  "id": "recipes",
+  "name": "Recipes",
+  "description": "Create, edit, and search recipes, including ingredients and nutrition from foods stored in Vita.",
+  "version": "0.1.0",
+  "permissions": ["recipes:read", "recipes:write"],
+  "enabled": true
+}
+```
+
+`permissions` is always an array. It is empty when the manifest omits the field.
+
+`PATCH /modules/:id` changes one module. The body is `{ "enabled": true }` or `{ "enabled": false }`. Anything else is `400`. An id that is not registered is `404` with `Module <id> is not registered.` An id that is not lowercase kebab-case is `400`.
+
+The route is admin-only. Household login is not built yet, so a request with no role is allowed. When auth sets `request.user.role`, only `admin` is allowed. Any other role gets `403` with `Admin role is required to enable or disable modules.` The guard is `AdminGuard` in `apps/api/src/registry/admin.guard.ts`. Replace the role lookup when password login lands. Do not add a second auth check beside it.
+
+If the database cannot be read, module routes and `GET /modules` return `503` with `Module registry could not read enabled state: ...`. The API stays up so `GET /health` can still report the outage. The error redacts `postgresql://` and `redis://` URLs. A missing enabled row is the same `503`. The registry does not guess the default once startup has finished.
+
+## Routes for a disabled module
+
+A route marked with `@RequireModule` returns `404` when that module is disabled or not registered. The message is `Module <id> is disabled.` or `Module <id> is not registered.` Enabling the module makes the route available again.
+
+`404` is used so a module that is off is not presented as a permission failure. `403` stays for the admin check.
+
+## Service and repository layer
+
+Modules communicate through the shared database and the service layer. They do not call each other.
+
+Kitchen modules feed each other that way. Checking off a shopping item as bought adds it to the pantry by default. The shopping code calls the shared pantry repository, or a shared kitchen service that uses that repository. It does not import the pantry module. Generating a shopping list can read the pantry through that same shared layer. Cooking a recipe can consume pantry items and create a food log entry the same way.
+
+There is no private copy of those facts inside a module. Phase 1 does not enforce the rule with a linter. New code follows it anyway. Permission checks inside the service layer start in Phase 2. Until then the service layer does not deny a read or write because of a manifest permission.
+
+## Permissions
+
+Declarations live on the manifest and are returned by `GET /modules`. They are not copied into `InstanceModule` and they are not checked on routes. Turning a module on does not grant or deny each permission. That screen and the enforcement are Phase 2. Do not add them here.
+
+## Stored state
+
+`InstanceModule` is the enablement table. The primary key is a UUID from `gen_random_uuid()`. `moduleId` is unique and matches the manifest id. `enabled` is the flag. `createdAt` and `updatedAt` are `timestamptz`.
+
+The table has no `deletedAt`. Turning a module off is not a delete. The row stays so the choice survives a restart. Column conventions are in [data-conventions.md](data-conventions.md).
+
+A row whose `moduleId` is no longer in the catalog is ignored and logged. It is not deleted. Removing a module from the catalog does not erase the last choice.

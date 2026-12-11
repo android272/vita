@@ -1,0 +1,7 @@
+{
+  "id": "food-log",
+  "name": "Food log",
+  "description": "Record what each household member eats. Entries are visible to the household.",
+  "version": "0.1.0",
+  "permissions": ["food_log:read", "food_log:write"]
+}

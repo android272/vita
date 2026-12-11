@@ -1,0 +1,7 @@
+{
+  "id": "meal-planning",
+  "name": "Meal planning",
+  "description": "Plan meals for the household.",
+  "version": "0.1.0",
+  "permissions": ["meal_plan:read", "meal_plan:write"]
+}
