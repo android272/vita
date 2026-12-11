@@ -1,10 +1,10 @@
 # Vita Design Document
 **Self-Hosted Personal Kitchen & Health Platform**
 
-**Version:** 0.1 (Draft)  
-**Date:** 2026-12-09  
+**Version:** 0.2 (Draft)  
+**Date:** 2026-12-11  
 **Domain:** myvita.dev  
-**Status:** Design phase — ready for issue breakdown
+**Status:** Phase 1 decisions recorded — ready for implementation
 
 ---
 
@@ -16,8 +16,8 @@ Vita is a self-hosted personal kitchen and health platform. It aims to be the si
 - Provide a high-quality, private alternative to commercial kitchen and health apps.
 - Keep all data on the user’s own infrastructure (NAS, home server, VPS).
 - Allow progressive expansion through modules and, eventually, plugins.
-- Give the user strong, multi-layered control over privacy and visibility.
-- Deliver a unified experience across web and mobile without forcing users to switch between separate apps.
+- Give the user strong, multi-layered control over privacy and visibility. That control starts in Phase 2. Phase 1 does not enforce privacy rules or module permissions.
+- Deliver one experience for the household. Phase 1 is the web app plus an installable PWA. Native mobile and desktop (Flutter) are deferred and are not part of Phase 1.
 
 **Core philosophy:**
 One central database and API that owns all personal data. Modules and future plugins access shared data rather than creating silos. The user remains the sole owner and administrator of their information.
@@ -30,10 +30,14 @@ One central database and API that owns all personal data. Modules and future plu
 - **Monorepo** (Turborepo + pnpm recommended)
 - **Shared Core API** (NestJS + TypeScript + Prisma)
 - **Single PostgreSQL database** as the source of truth
-- **Web frontend** (Next.js App Router)
-- **Mobile + Desktop frontend** (Flutter — one codebase for Android, iOS, Windows, macOS, Linux)
+- **One instance = one household.** A deployment has a single household. Recipes, pantry, meal plans, and shopping lists are shared by everyone on that instance. Food log entries record which member they belong to.
+- **Web frontend** (Next.js App Router), including an installable PWA. This is the Phase 1 client.
+- **Mobile + Desktop frontend** (Flutter — one codebase for Android, iOS, Windows, macOS, Linux) is deferred. Flutter is not part of Phase 1, and Phase 1 does not add an `/apps/mobile` app.
 - **Background workers** (Redis + BullMQ)
-- **Authentication** (SuperTokens self-hosted or equivalent)
+- **Authentication:** password login built into Vita, with admin and member roles. SuperTokens is optional and is not required. Two-factor authentication is optional later.
+- **Units:** all units are supported. The household has a default unit system, and a module or an individual recipe can override it.
+- **Nutrition:** USDA FoodData Central is the first nutrition source. It is imported into PostgreSQL from the bulk download. The running app does not call USDA.
+- **Phase 1 access:** no privacy rules and no permission enforcement. Every household member can edit and delete shared items. Phase 2 adds permission enforcement and privacy options for the food log.
 
 ### 2.2 Distribution
 - Source code on GitHub
@@ -46,6 +50,14 @@ Modules are the primary unit of functionality. Every major feature is a module t
 
 This design supports a progressive path toward a true plugin system without requiring one on day one.
 
+### 2.4 How the Kitchen Modules Share Data
+Kitchen modules feed each other through the shared database and service layer. They do not keep private copies of the same facts.
+
+- Checking off a shopping item as bought adds it to the pantry by default. An instance setting controls this and defaults to on. A shopper can skip adding a specific item.
+- Generating a shopping list from a meal plan can subtract what is already in the pantry.
+- Cooking a recipe can consume pantry items and can create a food log entry.
+- Voting (for example on meal plans) and ratings (for example on recipes) are optional later ideas. They are not part of Phase 1.
+
 ---
 
 ## 3. Core Modules (Kitchen)
@@ -55,7 +67,8 @@ These are the foundational modules. They should work well even if every other mo
 ### 3.1 Recipes / Cookbook
 - Create, edit, and delete recipes
 - Support for ingredients with quantities and units
-- Nutrition calculation (when nutrition data is available)
+- Nutrition calculation from USDA FoodData Central (imported locally) and custom foods
+- Ratings are an optional later idea, not part of Phase 1
 - Photos
 - Prep time, cook time, servings
 - Search and filtering
@@ -74,12 +87,13 @@ These are the foundational modules. They should work well even if every other mo
 - Multiple meal slots per day (breakfast, lunch, dinner, snacks)
 - Generate shopping list from meal plan
 - Copy previous weeks
+- Voting on the plan is an optional later idea, not part of Phase 1
 
 ### 3.4 Shopping Lists
-- Auto-generated from meal plans
+- Auto-generated from meal plans (can subtract what is already in the pantry)
 - Manual addition of items
 - Check off items
-- Optional integration with pantry (deduct on purchase)
+- Bought items are added to the pantry by default, because the kitchen modules feed each other data. An instance setting controls this and defaults to on. A shopper can skip adding a specific item.
 - Multiple lists (e.g., “Grocery Store”, “Costco”)
 
 ### 3.5 Food Log
@@ -89,6 +103,8 @@ These are the foundational modules. They should work well even if every other mo
 - Optional photo
 - Nutrition totals when possible
 - Primary bridge between kitchen and health modules
+- In Phase 1 every entry is visible to the whole household, and any member can edit or delete any entry
+- Privacy options for who can see the food log are Phase 2. Phase 1 does not add privacy columns or visibility rules.
 
 ---
 
@@ -147,8 +163,9 @@ These modules are not required for the core experience. They can be enabled indi
 - Modules register themselves with the core application.
 - Modules access data only through a shared service / repository layer.
 - Feature flags control which modules are loaded and visible.
+- Modules may declare permissions. Phase 1 stores those declarations and does not enforce them. Enforcement begins in Phase 2.
 
-### 5.3 Future Plugin System (Phase 3+)
+### 5.3 Future Plugin System (Phase 5+)
 - External packages can be loaded at runtime or via configuration.
 - Plugins declare their required permissions.
 - Plugins use the same service layer as internal modules.
@@ -156,13 +173,15 @@ These modules are not required for the core experience. They can be enabled indi
 - Optional: plugin marketplace or Git-based discovery.
 
 ### 5.4 Shared Data Access Rule
-Any module or plugin may read or write shared entities (food logs, measurements, symptoms, etc.) provided it has been granted the appropriate permissions. There is no private data silo per module.
+Any module or plugin may read or write shared entities (food logs, measurements, symptoms, recipes, pantry items, and so on) through the shared service layer. There is no private data silo per module. Permission checks apply once Phase 2 enforcement exists. In Phase 1, every household member can read, edit, and delete shared kitchen data, and food log entries are visible to the household.
 
 ---
 
 ## 6. Permissions & Privacy System
 
-This is a multi-layered system inspired by Android permissions and Google Photos Locked Folder.
+This is a multi-layered system inspired by Android permissions and Google Photos Locked Folder. It is the target model, not the Phase 1 behavior.
+
+Phase 1 has no privacy rules and no permission enforcement. Every household member can edit and delete shared items, and food log entries are visible to the whole household. Phase 2 adds permission enforcement, admin control of which users can access which modules, basic audit logging, and privacy options for the food log. Phase 3 adds locked and hidden modules. Do not implement permission screens, per-user module access, audit logging, locks, or hidden modules in Phase 1. Creating and managing admin and member accounts (section 6.2) is in scope for Phase 1.
 
 ### 6.1 Module Permission Declarations
 Every module declares the capabilities it needs. Examples:
@@ -178,8 +197,9 @@ Every module declares the capabilities it needs. Examples:
 When a module is enabled, the user or admin sees a clear permissions screen and can grant or deny each permission.
 
 ### 6.2 Admin-Level Access Control
-The instance administrator controls:
-- Which modules are available on the instance
+Phase 1 has an instance admin who creates and manages member accounts (admin and member roles) during and after first-run setup. That account management is in scope for Phase 1. Enabling or disabling a module for the whole instance is also Phase 1. The controls below are enforced in Phase 2:
+
+- Which modules are available on the instance, beyond the Phase 1 instance-wide enable/disable switch
 - Which users can access which modules
 - Default permissions for new users
 - Ability to view audit logs of access
@@ -200,8 +220,10 @@ The instance administrator controls:
 A module can be both hidden and password-protected once revealed.
 
 ### 6.4 Permission Enforcement
+These checks start in Phase 2. Phase 1 still routes data access through the service layer, and it does not deny reads or writes based on module permissions.
+
 - All data access goes through the service layer.
-- The service layer checks current user permissions before allowing reads or writes.
+- From Phase 2 on, the service layer checks current user permissions before allowing reads or writes.
 - Denied permissions return clear errors.
 - Audit log records sensitive actions.
 
@@ -213,18 +235,22 @@ A module can be both hidden and password-protected once revealed.
 - Core entities are shared (User, FoodLog, Measurement, Symptom, Recipe, PantryItem, etc.).
 - Modules may add their own tables, but they must reference shared entities where appropriate.
 - Soft deletes preferred for user data.
-- Timestamps and user ownership on nearly all records.
-- Extensible metadata fields (JSONB) where future flexibility is needed.
+- Timestamps on nearly all records.
+- One instance has exactly one household. Shared kitchen records (recipes, pantry, meal plans, shopping lists) belong to the household, not to an individual member. Food log entries record which member they belong to and are visible to the household in Phase 1.
+- Extensible metadata fields (JSONB) where future flexibility is needed. Do not add food-log privacy columns in Phase 1.
 
 ---
 
 ## 8. User Experience Principles
 
 - Kitchen features should feel complete and polished even if every health module is disabled.
-- Health-related modules should be invisible by default for users who do not want them.
-- Permissions and privacy controls should be understandable to non-technical users.
-- Mobile experience (Flutter) is a first-class citizen, not an afterthought.
-- Offline-capable where practical (especially mobile food logging and pantry).
+- Health-related modules, once they exist, should be invisible by default for households that do not want them.
+- Phase 1 has no privacy rules and no permission enforcement. Everyone in the household can edit and delete shared items, including other members’ food log entries. When Phase 2 and Phase 3 add permissions, food-log privacy options, and locks, those controls should be understandable to non-technical users.
+- The Phase 1 client is the web app plus an installable PWA, so the household can use Vita on a phone without an app store. Flutter is deferred and is not part of Phase 1. Native mobile and desktop are not a Phase 1 deliverable.
+- Offline-capable where practical. The Phase 1 PWA caches the app shell and shows a clear fallback when offline. An offline shopping list that syncs later is a stretch goal, not required for Phase 1.
+- All units are supported (volume, mass, and common cooking counts). The instance has a default system, imperial or metric, guessed from region at first-run setup and changeable by an admin. A module or an individual recipe can override that default. Any member can still enter a quantity in any supported unit. Phase 1 has no separate per-user unit preference.
+- Bought shopping items are added to the pantry by default, because the kitchen modules feed each other data.
+- Voting and ratings are optional later ideas, not part of the Phase 1 experience.
 
 ---
 
@@ -234,11 +260,13 @@ A module can be both hidden and password-protected once revealed.
 |--------------------|-------------------------------------|-------|
 | Monorepo           | Turborepo + pnpm                    | Proven for this style of app |
 | Backend            | NestJS + TypeScript + Prisma        | Structure, type safety |
-| Database           | PostgreSQL                          | Single source of truth |
-| Cache / Jobs       | Redis + BullMQ                      | Background tasks |
-| Auth               | SuperTokens (self-hosted)           | Or equivalent |
-| Web                | Next.js (App Router) + Tailwind     | |
-| Mobile / Desktop   | Flutter                             | Single codebase |
+| Database           | PostgreSQL                          | Single source of truth. One instance, one household. |
+| Cache / Jobs       | Redis + BullMQ                      | Background tasks, including the nutrition import job |
+| Auth               | Built-in password login             | Admin and member roles. SuperTokens is optional and not required. 2FA is optional later. |
+| Web                | Next.js (App Router) + Tailwind + PWA | Phase 1 client, including an installable PWA |
+| Mobile / Desktop   | Flutter (deferred)                  | Not part of Phase 1. A single native codebase can come later. |
+| Units              | Shared units package                | All units. Default system, plus module and recipe overrides. |
+| Nutrition          | USDA FoodData Central               | First source. Bulk import into PostgreSQL. No runtime call to USDA. Custom foods allowed. |
 | Container          | Docker + Docker Compose             | |
 | Image Registry     | GitHub Container Registry (GHCR)    | |
 
@@ -259,14 +287,21 @@ A module can be both hidden and password-protected once revealed.
 
 ### Phase 1 — Core Kitchen
 - Recipes, Pantry, Meal Planning, Shopping Lists, Food Log
-- Basic auth and multi-user
+- Web app and installable PWA. Flutter is deferred and is not part of Phase 1.
+- Built-in password auth, with admin and member roles. SuperTokens is not required. 2FA is optional later, not in this phase.
+- One household per instance. Every member can edit and delete shared items. Food log entries are visible to the household.
+- Unit system: all units supported, with a default system (imperial or metric) and module or recipe overrides
+- USDA FoodData Central as the first nutrition source, imported into the local database
+- Bought shopping items added to the pantry by default
 - Docker Compose deployment
-- Simple module enable/disable
+- Simple module enable/disable (declarations of future permissions are stored, not enforced)
+- No privacy rules and no permission enforcement
 
 ### Phase 2 — Permissions Foundation
-- Module permission declarations
+- Enforce module permission declarations
 - Admin control of module access per user
 - Basic audit logging
+- Privacy options for the food log (Phase 1 shows every entry to the household; Phase 2 adds choices for who can see entries)
 
 ### Phase 3 — Privacy Locks
 - Password-locked modules
@@ -283,15 +318,32 @@ A module can be both hidden and password-protected once revealed.
 
 ---
 
-## 12. Open Questions & Future Considerations
+## 12. Decisions & Open Questions
 
-- Exact nutrition data source (USDA, Open Food Facts, user-entered, or hybrid)
+### 12.1 Decided
+
+These questions from the 0.1 draft are closed:
+
+- **Nutrition source.** USDA FoodData Central is the first nutrition source. It is public domain (CC0) and is imported from the bulk download into PostgreSQL (Foundation Foods and SR Legacy first; Branded Foods only behind an explicit flag). The running application does not call USDA or any other nutrition service. Custom, user-entered foods are allowed. Open Food Facts is not the first source.
+- **Household model.** One instance is one household. The instance has a single household, and everyone on it shares recipes, pantry, meal plans, and shopping lists. Multiple households on one instance are out of scope. Food log entries record which member they belong to and, in Phase 1, are visible to the whole household.
+
+Related decisions recorded with them:
+
+- **Clients.** Phase 1 is web + PWA. Flutter is deferred and is not part of Phase 1.
+- **Auth.** Password login is built into Vita. SuperTokens is optional and is not required. Two-factor authentication is optional later.
+- **Units.** All units are supported, with a default system and overrides (module and recipe). The default is guessed from region at setup and can be changed by an admin.
+- **Privacy.** Phase 1 has no privacy rules and no permission enforcement. Phase 2 adds them, including privacy options for the food log. Phase 3 adds locked and hidden modules.
+- **Editing.** Everyone in the household can edit and delete shared items for now, including food log entries.
+- **Shopping and pantry.** Bought shopping items are added to the pantry by default, because the kitchen modules feed each other data.
+- **Later ideas, not scheduled.** Voting (for example on meal plans) and ratings (for example on recipes).
+
+### 12.2 Still Open
+
 - Recipe import quality and legal considerations
 - Calendar integration (iCal feed vs. CalDAV)
-- Multi-household or family sharing model beyond simple multi-user
 - Data export formats (JSON, CSV, FHIR-inspired)
 - Backup and restore strategy
-- Mobile offline sync conflict resolution
+- Conflict resolution if the stretch offline shopping list queues changes while offline (not required for Phase 1)
 
 ---
 
@@ -299,7 +351,7 @@ A module can be both hidden and password-protected once revealed.
 
 - A user can run Vita on their own hardware with a single Docker Compose file.
 - Kitchen features are useful and polished without any health modules enabled.
-- A user can completely hide or password-protect sensitive modules.
+- A user can completely hide or password-protect sensitive modules (Phase 2 and Phase 3; not a Phase 1 requirement).
 - Adding a new internal module does not require changes to unrelated modules.
 - All user data remains in the user’s database.
 
