@@ -12,7 +12,7 @@
     "dev": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run dev",
     "lint": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run lint && prettier --check .",
     "typecheck": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run typecheck",
-    "test": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run test && node --test scripts/dev-stack.test.mjs docker/healthcheck.test.mjs",
+    "test": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run test && node --test scripts/dev-stack.test.mjs scripts/prod-images.test.mjs docker/healthcheck.test.mjs",
     "test:db": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run test:db",
     "test:jobs": "cross-env TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 turbo run test:jobs",
     "format": "prettier --write ."

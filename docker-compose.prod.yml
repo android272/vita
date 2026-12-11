@@ -1,0 +1,120 @@
+# Production stack for a single household.
+# Builds linux/amd64 images (Synology DS1522+ and other x86_64 hosts).
+# Does not pull from a registry. Copy .env.example to .env, set real
+# passwords and the browser URLs, then:
+#   docker compose -f docker-compose.prod.yml up --build -d
+#
+# The API image runs `prisma migrate deploy` before it listens.
+# NEXT_PUBLIC_API_URL is read when the web app serves a request.
+# PostgreSQL and Redis stay on the Compose network. They are not published
+# to the host. Secrets come from the environment, not from the images.
+name: vita-prod
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vita}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vita}
+      POSTGRES_DB: ${POSTGRES_DB:-vita}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # BullMQ requires noeviction so Redis cannot drop queued jobs.
+    command: ['redis-server', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  api:
+    image: vita-api:local
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    init: true
+    environment:
+      NODE_ENV: production
+      DO_NOT_TRACK: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      TURBO_TELEMETRY_DISABLED: '1'
+      PORT: ${API_PORT:-3001}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://vita:vita@postgres:5432/vita}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+    ports:
+      - '${API_PORT:-3001}:${API_PORT:-3001}'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '/usr/local/bin/healthcheck.mjs',
+          '${API_PORT:-3001}',
+          '4000',
+          '/health',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    restart: unless-stopped
+
+  web:
+    image: vita-web:local
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    init: true
+    environment:
+      NODE_ENV: production
+      DO_NOT_TRACK: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      PORT: ${WEB_PORT:-3000}
+      # Browser URL of the API. The shell reads this per request.
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001}
+    ports:
+      - '${WEB_PORT:-3000}:${WEB_PORT:-3000}'
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '/usr/local/bin/healthcheck.mjs',
+          '${WEB_PORT:-3000}',
+          '4000',
+          '/',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
