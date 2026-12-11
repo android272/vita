@@ -12,33 +12,90 @@ describe('createHealthStatus', () => {
 });
 
 describe('createApiHealthReport', () => {
-  it('reports the API and database as ok', () => {
-    expect(createApiHealthReport({ status: 'ok' })).toEqual({
+  it('reports the API, database, and Redis as ok', () => {
+    expect(
+      createApiHealthReport({
+        database: { status: 'ok' },
+        redis: { status: 'ok' },
+      }),
+    ).toEqual({
       name: 'vita',
       status: 'ok',
       service: 'api',
-      checks: { api: 'ok', database: 'ok' },
+      checks: { api: 'ok', database: 'ok', redis: 'ok' },
     });
   });
 
-  it('reports a database error with the caller message', () => {
+  it('reports a database error and leaves Redis ok', () => {
     expect(
       createApiHealthReport({
-        status: 'error',
-        error: ' Database is unreachable: connect ECONNREFUSED ',
+        database: {
+          status: 'error',
+          error: ' Database is unreachable: connect ECONNREFUSED ',
+        },
+        redis: { status: 'ok' },
       }),
     ).toEqual({
       name: 'vita',
       status: 'error',
       service: 'api',
-      checks: { api: 'ok', database: 'error' },
+      checks: { api: 'ok', database: 'error', redis: 'ok' },
       error: 'Database is unreachable: connect ECONNREFUSED',
     });
   });
 
-  it('throws when the database error message is empty', () => {
+  it('reports a Redis error and leaves the database ok', () => {
+    expect(
+      createApiHealthReport({
+        database: { status: 'ok' },
+        redis: {
+          status: 'error',
+          error: 'Redis is unreachable: connect ECONNREFUSED 127.0.0.1:6379',
+        },
+      }),
+    ).toEqual({
+      name: 'vita',
+      status: 'error',
+      service: 'api',
+      checks: { api: 'ok', database: 'ok', redis: 'error' },
+      error: 'Redis is unreachable: connect ECONNREFUSED 127.0.0.1:6379',
+    });
+  });
+
+  it('joins database and Redis errors', () => {
+    expect(
+      createApiHealthReport({
+        database: {
+          status: 'error',
+          error: 'Database is unreachable: connect ECONNREFUSED',
+        },
+        redis: {
+          status: 'error',
+          error: 'Redis is unreachable: connect ECONNREFUSED',
+        },
+      }),
+    ).toEqual({
+      name: 'vita',
+      status: 'error',
+      service: 'api',
+      checks: { api: 'ok', database: 'error', redis: 'error' },
+      error:
+        'Database is unreachable: connect ECONNREFUSED Redis is unreachable: connect ECONNREFUSED',
+    });
+  });
+
+  it('throws when a dependency error message is empty', () => {
     expect(() =>
-      createApiHealthReport({ status: 'error', error: '  ' }),
-    ).toThrow(/error message is empty/);
+      createApiHealthReport({
+        database: { status: 'error', error: '  ' },
+        redis: { status: 'ok' },
+      }),
+    ).toThrow(/Database health error message is empty/);
+    expect(() =>
+      createApiHealthReport({
+        database: { status: 'ok' },
+        redis: { status: 'error', error: '' },
+      }),
+    ).toThrow(/Redis health error message is empty/);
   });
 });

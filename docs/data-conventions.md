@@ -95,24 +95,24 @@ Inside Compose the API uses hostname `postgres`, which is the default in `.env.e
 
 ## API status
 
-`GET /` only checks that the API process is up. It does not touch the database.
+`GET /` only checks that the API process is up. It does not touch the database or Redis.
 
-`GET /health` checks the API and PostgreSQL (`SELECT 1`).
+`GET /health` checks the API, PostgreSQL (`SELECT 1`), and Redis (`PING`).
 
-- `200` with `status: "ok"` and `checks.database: "ok"` when the database answers.
-- `503` with `status: "error"`, `checks.database: "error"`, and an `error` string starting with `Database is unreachable:` when it does not.
+- `200` with `status: "ok"`, `checks.database: "ok"`, and `checks.redis: "ok"` when both answer.
+- `503` with `status: "error"` when either does not. `checks.database` and `checks.redis` each say `"ok"` or `"error"`. The `error` string includes `Database is unreachable:` for PostgreSQL and `Redis is unreachable:` for Redis. Both appear, database first, when both fail.
 
-A missing or non-PostgreSQL `DATABASE_URL` stops the process at startup. An unreachable database does not. The process stays up so `/health` can report the failure. The Docker healthcheck calls `/health`, so Compose marks the API unhealthy until PostgreSQL answers.
+A missing or non-PostgreSQL `DATABASE_URL` stops the process at startup. An unreachable database does not. A missing or invalid `REDIS_URL` also stops the process. An unreachable Redis does not. The process stays up so `/health` can report the failure. The Docker healthcheck calls `/health`, so Compose marks the API unhealthy until PostgreSQL and Redis both answer.
 
-Connection errors are logged. Messages returned by `/health` redact `postgresql://` URLs so a password in `DATABASE_URL` is not echoed.
+Connection errors are logged. Messages returned by `/health` redact `postgresql://` and `redis://` URLs so a password in the connection string is not echoed. The job runner that uses Redis is documented in [jobs.md](jobs.md).
 
 ## Tests
 
-`pnpm test` does not need PostgreSQL. `pnpm test:db` applies migrations and then checks that `PrismaService` connects and that `UserDataRecordRepository` hides a soft-deleted row.
+`pnpm test` does not need PostgreSQL or Redis. `pnpm test:db` applies migrations and then checks that `PrismaService` connects and that `UserDataRecordRepository` hides a soft-deleted row. It also requests `GET /health`, which checks Redis, so Redis has to be up.
 
 ```bash
-docker compose up -d postgres
-DATABASE_URL=postgresql://vita:vita@127.0.0.1:5432/vita pnpm test:db
+docker compose up -d postgres redis
+DATABASE_URL=postgresql://vita:vita@127.0.0.1:5432/vita REDIS_URL=redis://127.0.0.1:6379 pnpm test:db
 ```
 
 The same test runs inside the API container:
@@ -121,4 +121,4 @@ The same test runs inside the API container:
 docker compose run --rm api pnpm --filter @vita/api test:db
 ```
 
-CI starts Postgres 17 and runs `pnpm test:db` with `DATABASE_URL` pointed at that service.
+CI starts Postgres 17 and Redis 7 and runs `pnpm test:db` with `DATABASE_URL` and `REDIS_URL` pointed at those services. `pnpm test:jobs` is described in [jobs.md](jobs.md).

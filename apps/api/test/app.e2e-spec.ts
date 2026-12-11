@@ -4,6 +4,7 @@ import { createHealthStatus } from '@vita/core';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
+import { JobsService } from '../src/jobs/jobs.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
 const prismaWithoutDatabase = {
@@ -21,6 +22,15 @@ const prismaWithoutDatabase = {
   },
 };
 
+const jobsWithoutRedis = {
+  async onModuleInit(): Promise<void> {
+    return undefined;
+  },
+  async onModuleDestroy(): Promise<void> {
+    return undefined;
+  },
+};
+
 describe('AppController (e2e)', () => {
   let app: INestApplication | undefined;
 
@@ -30,7 +40,11 @@ describe('AppController (e2e)', () => {
     })
       .overrideProvider(PrismaService)
       .useValue(prismaWithoutDatabase)
+      .overrideProvider(JobsService)
+      .useValue(jobsWithoutRedis)
       .compile();
+
+    expect(moduleFixture.get(JobsService)).toBe(jobsWithoutRedis);
 
     app = moduleFixture.createNestApplication();
     await app.init();

@@ -12,28 +12,52 @@ export function createHealthStatus(): HealthStatus {
   };
 }
 
-export function createApiHealthReport(
-  database: { status: 'ok' } | { status: 'error'; error: string },
-): ApiHealthReport {
-  if (database.status === 'ok') {
+type DependencyCheck = { status: 'ok' } | { status: 'error'; error: string };
+
+export function createApiHealthReport(input: {
+  database: DependencyCheck;
+  redis: DependencyCheck;
+}): ApiHealthReport {
+  const databaseError = failureMessage('Database', input.database);
+  const redisError = failureMessage('Redis', input.redis);
+  const errors = [databaseError, redisError].filter(
+    (message): message is string => message !== undefined,
+  );
+
+  if (errors.length === 0) {
     return {
       name: VITA_SERVICE_NAME,
       status: 'ok',
       service: 'api',
-      checks: { api: 'ok', database: 'ok' },
+      checks: { api: 'ok', database: 'ok', redis: 'ok' },
     };
-  }
-
-  const error = database.error.trim();
-  if (error === '') {
-    throw new Error('Database health error message is empty.');
   }
 
   return {
     name: VITA_SERVICE_NAME,
     status: 'error',
     service: 'api',
-    checks: { api: 'ok', database: 'error' },
-    error,
+    checks: {
+      api: 'ok',
+      database: input.database.status,
+      redis: input.redis.status,
+    },
+    error: errors.join(' '),
   };
+}
+
+function failureMessage(
+  label: string,
+  check: DependencyCheck,
+): string | undefined {
+  if (check.status === 'ok') {
+    return undefined;
+  }
+
+  const error = check.error.trim();
+  if (error === '') {
+    throw new Error(`${label} health error message is empty.`);
+  }
+
+  return error;
 }

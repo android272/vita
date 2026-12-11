@@ -4,6 +4,7 @@
   "globalPassThroughEnv": [
     "CI",
     "DATABASE_URL",
+    "REDIS_URL",
     "DO_NOT_TRACK",
     "NEXT_TELEMETRY_DISABLED",
     "PORT",
@@ -26,7 +27,12 @@
     "test:db": {
       "cache": false,
       "dependsOn": ["^build"],
-      "passThroughEnv": ["DATABASE_URL"]
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL"]
+    },
+    "test:jobs": {
+      "cache": false,
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["REDIS_URL"]
     },
     "dev": {
       "cache": false,

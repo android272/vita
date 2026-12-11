@@ -159,6 +159,8 @@ test('compose defines postgres, redis, api, and web', () => {
   assert.match(postgres, /healthcheck:/);
   assert.match(postgres, /pg_isready/);
   assert.match(redis, /image: redis:7-alpine/);
+  assert.match(redis, /maxmemory-policy/);
+  assert.match(redis, /noeviction/);
   assert.match(redis, /healthcheck:/);
   assert.match(redis, /redis-cli', 'ping'|redis-cli", "ping"/);
 

@@ -10,6 +10,12 @@ export interface HealthStatus {
 
 export type HealthCheckState = 'ok' | 'error';
 
+export interface ApiHealthChecks {
+  api: 'ok';
+  database: HealthCheckState;
+  redis: HealthCheckState;
+}
+
 export type ApiHealthReport =
   | {
       name: VitaServiceName;
@@ -18,15 +24,13 @@ export type ApiHealthReport =
       checks: {
         api: 'ok';
         database: 'ok';
+        redis: 'ok';
       };
     }
   | {
       name: VitaServiceName;
       status: 'error';
       service: 'api';
-      checks: {
-        api: 'ok';
-        database: 'error';
-      };
+      checks: ApiHealthChecks;
       error: string;
     };

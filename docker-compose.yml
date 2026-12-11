@@ -32,6 +32,8 @@ services:
 
   redis:
     image: redis:7-alpine
+    # BullMQ requires noeviction so Redis cannot drop queued jobs.
+    command: ['redis-server', '--maxmemory-policy', 'noeviction']
     ports:
       - '127.0.0.1:${REDIS_PORT:-6379}:6379'
     volumes:
