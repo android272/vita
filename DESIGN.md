@@ -239,6 +239,22 @@ These checks start in Phase 2. Phase 1 still routes data access through the serv
 - One instance has exactly one household. Shared kitchen records (recipes, pantry, meal plans, shopping lists) belong to the household, not to an individual member. Food log entries record which member they belong to and are visible to the household in Phase 1.
 - Extensible metadata fields (JSONB) where future flexibility is needed. Do not add food-log privacy columns in Phase 1.
 
+### 7.1 Nutrition ingestion
+
+Nutrition imports use three layers, the way a system that collects data from many sources translates each source into its own schema.
+
+- **Staging** holds each source’s data in that source’s own shape, plus a record of the source, the dataset version, and when it was loaded. For USDA FoodData Central, that means the bulk files as they arrived.
+- **Translation** is plain code, with one translator per source. A translator reads staging and writes Vita’s own food tables. USDA is the first translator. A later source, or Vita’s own nutrition database, adds its own staging and its own translator.
+- **Vita’s food tables** are what the app reads. Recipes, the pantry, and the food log never read source data directly. Those tables already record the source of each food (issue #21).
+
+If a source changes its layout, only that source’s translator changes. The translation can be rerun from staging without downloading again.
+
+Do not build a general-purpose mapping engine or a configuration language for translations.
+
+USDA FoodData Central remains the first nutrition source, imported from the bulk download. The running app still does not call USDA or any other nutrition service.
+
+Issue #52 tracks building the staging area and the USDA translation. Issue #22 is the USDA bulk importer. It currently describes mapping USDA files straight into the food tables. The importer loads staging, and the USDA translator writes Vita’s food tables.
+
 ---
 
 ## 8. User Experience Principles
@@ -329,6 +345,7 @@ These questions from the 0.1 draft are closed:
 
 Related decisions recorded with them:
 
+- **Nutrition ingestion.** Nutrition imports use three layers (section 7.1), the way a system that collects data from many sources translates each source into its own schema. Staging holds each source’s data in that source’s own shape, plus a record of the source, the dataset version, and when it was loaded. For USDA FoodData Central, that means the bulk files as they arrived. Translation is plain code, with one translator per source. It reads staging and writes Vita’s own food tables. USDA is the first translator. A later source, or Vita’s own nutrition database, adds its own staging and its own translator. Vita’s food tables are what the app reads. Recipes, the pantry, and the food log never read source data directly. Those tables already record the source of each food (issue #21). If a source changes its layout, only that source’s translator changes, and the translation can be rerun from staging without downloading again. Do not build a general-purpose mapping engine or a configuration language for translations. USDA FoodData Central remains the first nutrition source, imported from the bulk download. The running app still does not call USDA or any other nutrition service. Issue #52 tracks building the staging area and the USDA translation. Issue #22 is the USDA bulk importer. It currently describes mapping USDA files straight into the food tables. The importer loads staging, and the USDA translator writes Vita’s food tables.
 - **Clients.** Phase 1 is web + PWA. Flutter is deferred and is not part of Phase 1.
 - **Auth.** Password login is built into Vita. SuperTokens is optional and is not required. Two-factor authentication is optional later.
 - **Units.** All units are supported, with a default system and overrides (module and recipe). The default is guessed from region at setup and can be changed by an admin.

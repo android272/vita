@@ -11,7 +11,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - **Clients:** Phase 1 is web + PWA. Flutter is deferred and is not part of Phase 1. Do not create `/apps/mobile`.
 - **Household:** One instance = one household. Recipes, pantry, meal plans, and shopping lists are shared. Food log entries record which member they belong to and are visible to the household.
 - **Auth:** Password login is built into Vita (admin and member roles). SuperTokens is optional and is not required. 2FA is optional later.
-- **Nutrition:** USDA FoodData Central is the first nutrition source. Import it into PostgreSQL from the bulk download. Do not call USDA, or any nutrition API, at runtime. Custom foods are allowed.
+- **Nutrition:** USDA FoodData Central is the first nutrition source. Import it into PostgreSQL from the bulk download. Do not call USDA, or any nutrition API, at runtime. Custom foods are allowed. Imports use three layers: staging in the source’s own shape, one plain-code translator per source, and Vita’s own food tables (DESIGN.md section 7.1). Recipes, the pantry, and the food log read those tables. Do not build a general-purpose mapping engine or a configuration language for translations.
 - **Units:** All units are supported, with a default system (imperial or metric) and overrides at module and recipe level. There is no per-user unit preference in Phase 1.
 - **Privacy:** Phase 1 has no privacy rules and no permission enforcement. Modules may declare permissions; do not enforce them. Phase 2 adds enforcement and privacy options for the food log. Phase 3 adds locked and hidden modules.
 - **Editing:** Everyone in the household can edit and delete shared items for now, including other members’ food log entries.
