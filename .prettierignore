@@ -1,0 +1,9 @@
+node_modules
+dist
+.next
+coverage
+pnpm-lock.yaml
+*.tsbuildinfo
+DESIGN.md
+LICENSE
+apps/web/next-env.d.ts
