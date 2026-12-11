@@ -3,6 +3,7 @@
   "ui": "stream",
   "globalPassThroughEnv": [
     "CI",
+    "DATABASE_URL",
     "DO_NOT_TRACK",
     "NEXT_TELEMETRY_DISABLED",
     "PORT",
@@ -21,6 +22,11 @@
     },
     "test": {
       "dependsOn": ["^build"]
+    },
+    "test:db": {
+      "cache": false,
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["DATABASE_URL"]
     },
     "dev": {
       "cache": false,

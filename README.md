@@ -30,7 +30,7 @@ Published ports bind to `127.0.0.1`:
 | PostgreSQL | localhost:5432        |
 | Redis      | localhost:6379        |
 
-`GET /` on the API returns a placeholder JSON status. The web app renders a placeholder home page. Redis has no password in this dev stack.
+`GET /` on the API is a process liveness check. `GET /health` reports the API and PostgreSQL: 200 when the database answers, 503 with an error message when it does not. The API container applies Prisma migrations before it listens. The web app renders a placeholder home page. Redis has no password in this dev stack.
 
 `.env.example` lists every variable. The values are local defaults, not production secrets. `.env` is gitignored. Inside Compose, `DATABASE_URL` uses the `postgres` hostname and `REDIS_URL` uses the `redis` hostname. `NEXT_PUBLIC_API_URL` is the URL the browser uses, so it stays on `localhost`.
 
@@ -74,20 +74,46 @@ corepack prepare pnpm@10.33.4 --activate
 
 From the repository root:
 
-| Command          | What it does                                     |
-| ---------------- | ------------------------------------------------ |
-| `pnpm install`   | Install workspace dependencies                   |
-| `pnpm build`     | Build every package and app                      |
-| `pnpm lint`      | Run ESLint through Turborepo, then Prettier      |
-| `pnpm typecheck` | Typecheck through Turborepo                      |
-| `pnpm test`      | Run unit and placeholder tests through Turborepo |
-| `pnpm dev`       | Start the API and the web app together           |
+| Command          | What it does                                   |
+| ---------------- | ---------------------------------------------- |
+| `pnpm install`   | Install workspace dependencies                 |
+| `pnpm build`     | Build every package and app                    |
+| `pnpm lint`      | Run ESLint through Turborepo, then Prettier    |
+| `pnpm typecheck` | Typecheck through Turborepo                    |
+| `pnpm test`      | Run unit tests through Turborepo               |
+| `pnpm test:db`   | Apply Prisma migrations and run database tests |
+| `pnpm dev`       | Start the API and the web app together         |
 
-The API listens on port 3001. `GET /` returns a placeholder JSON status. The web app listens on port 3000 and renders a placeholder home page.
+The API listens on port 3001. `GET /` is liveness. `GET /health` checks PostgreSQL. The web app listens on port 3000 and renders a placeholder home page.
 
 Run one app at a time with `pnpm --filter @vita/api dev` or `pnpm --filter @vita/web dev`.
 
 Next.js telemetry is disabled with `NEXT_TELEMETRY_DISABLED=1` in `apps/web/.env`, the web package scripts, and CI. Turborepo telemetry is disabled with `TURBO_TELEMETRY_DISABLED=1` on the root scripts. Put Compose settings in `.env` and other local secrets in `.env.local`. Both are gitignored.
+
+## Database
+
+PostgreSQL is the source of truth. Prisma lives in `apps/api`. Column conventions, soft delete, and the migration commands are in [docs/data-conventions.md](docs/data-conventions.md).
+
+Create a migration on the host, against the published Postgres port:
+
+```bash
+docker compose up -d postgres
+DATABASE_URL=postgresql://vita:vita@127.0.0.1:5432/vita pnpm --filter @vita/api prisma:migrate
+```
+
+`docker compose up` applies committed migrations with `prisma migrate deploy` before the API listens. Do not use `migrate dev` inside Compose. It can reset the database.
+
+Run the database tests on the host:
+
+```bash
+DATABASE_URL=postgresql://vita:vita@127.0.0.1:5432/vita pnpm test:db
+```
+
+Or inside the API container, which already has `DATABASE_URL` pointed at the `postgres` service:
+
+```bash
+docker compose run --rm api pnpm --filter @vita/api test:db
+```
 
 ## Layout
 

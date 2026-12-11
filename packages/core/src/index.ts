@@ -1,2 +1,2 @@
-export { createHealthStatus } from './health.js';
-export type { HealthStatus } from '@vita/types';
+export { createApiHealthReport, createHealthStatus } from './health.js';
+export type { ApiHealthReport, HealthStatus } from '@vita/types';

@@ -22,6 +22,22 @@ jobs:
     name: Build, lint, typecheck, and test
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: vita
+          POSTGRES_PASSWORD: vita
+          POSTGRES_DB: vita
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vita -d vita"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://vita:vita@localhost:5432/vita
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -55,3 +71,6 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      - name: Test database
+        run: pnpm test:db

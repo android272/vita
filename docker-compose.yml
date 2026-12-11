@@ -75,7 +75,14 @@ services:
         condition: service_healthy
     healthcheck:
       test:
-        ['CMD', 'node', '/usr/local/bin/healthcheck.mjs', '${API_PORT:-3001}']
+        [
+          'CMD',
+          'node',
+          '/usr/local/bin/healthcheck.mjs',
+          '${API_PORT:-3001}',
+          '4000',
+          '/health',
+        ]
       interval: 10s
       timeout: 10s
       retries: 30

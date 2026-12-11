@@ -39,6 +39,37 @@ test('checkLocalHttp rejects ports and timeouts it cannot use', async () => {
     () => checkLocalHttp('3001', 1.5),
     /Invalid healthcheck timeout/,
   );
+  await assert.rejects(
+    () => checkLocalHttp('3001', 2000, 'health'),
+    /Invalid healthcheck path/,
+  );
+  await assert.rejects(
+    () => checkLocalHttp('3001', 2000, 'http://127.0.0.1/health'),
+    /Invalid healthcheck path/,
+  );
+});
+
+test('checkLocalHttp requests the given path', async () => {
+  const server = createServer((request, response) => {
+    if (request.url === '/health') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{"status":"ok"}');
+      return;
+    }
+    response.writeHead(404);
+    response.end('missing');
+  });
+
+  try {
+    const port = await listen(server);
+    await checkLocalHttp(String(port), 2000, '/health');
+    await assert.rejects(
+      () => checkLocalHttp(String(port), 2000, '/missing'),
+      /HTTP 404/,
+    );
+  } finally {
+    server.close();
+  }
 });
 
 test('checkLocalHttp accepts HTTP 200 and rejects other responses', async () => {
