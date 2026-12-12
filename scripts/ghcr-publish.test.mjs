@@ -18,6 +18,7 @@ import {
   ghcrImageName,
   imagetoolsCreateArgs,
   main,
+  parseArgs,
   planRelease,
   publishManifest,
   publishTagNames,
@@ -389,6 +390,106 @@ test('the CLI process exits non-zero for an unknown command', () => {
   assert.match(result.stderr, /Unknown command "ship"/);
 });
 
+/**
+ * Words after `node scripts/ghcr-publish.mjs` on each workflow line that
+ * runs it. Quotes are removed. A `$VAR` inside quotes stays one argument.
+ * @param {string} workflow
+ * @returns {string[][]}
+ */
+function ghcrPublishInvocations(workflow) {
+  const marker = 'node scripts/ghcr-publish.mjs';
+  /** @type {string[][]} */
+  const invocations = [];
+  for (const line of workflow.split('\n')) {
+    const start = line.indexOf(marker);
+    if (start === -1) {
+      continue;
+    }
+    invocations.push(shellWords(line.slice(start + marker.length).trim()));
+  }
+  return invocations;
+}
+
+/**
+ * @param {string} input
+ * @returns {string[]}
+ */
+function shellWords(input) {
+  /** @type {string[]} */
+  const words = [];
+  let current = '';
+  let quote = '';
+  for (const char of input) {
+    if (quote !== '') {
+      if (char === quote) {
+        quote = '';
+      } else {
+        current += char;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (char === ' ' || char === '\t') {
+      if (current !== '') {
+        words.push(current);
+        current = '';
+      }
+      continue;
+    }
+    current += char;
+  }
+  if (quote !== '') {
+    throw new Error(`Unclosed quote in workflow command: ${input}`);
+  }
+  if (current !== '') {
+    words.push(current);
+  }
+  return words;
+}
+
+test('workflow ghcr-publish commands use arguments the CLI accepts', () => {
+  const workflow = read('.github/workflows/publish-images.yml');
+  const invocations = ghcrPublishInvocations(workflow);
+  assert.equal(invocations.length, 4);
+
+  const commands = invocations.map((args) => {
+    return parseArgs(['node', 'scripts/ghcr-publish.mjs', ...args]).command;
+  });
+  assert.deepEqual(commands.sort(), [
+    'manifest',
+    'save-digest',
+    'tags',
+    'tags',
+  ]);
+
+  const manifest = invocations.find((args) => args[0] === 'manifest');
+  const saveDigest = invocations.find((args) => args[0] === 'save-digest');
+  assert.ok(manifest);
+  assert.ok(saveDigest);
+  assert.deepEqual(
+    manifest.filter((arg) => arg.startsWith('--')),
+    ['--image-name', '--tags', '--dir'],
+  );
+  assert.deepEqual(
+    saveDigest.filter((arg) => arg.startsWith('--')),
+    ['--arch', '--digest', '--dir'],
+  );
+  assert.throws(
+    () =>
+      parseArgs([
+        'node',
+        'scripts/ghcr-publish.mjs',
+        'manifest',
+        '--digest-dir',
+        '/tmp/digests',
+      ]),
+    /Unknown argument "--digest-dir"/,
+  );
+});
+
 test('the publish workflow uses GITHUB_TOKEN, both platforms, and the production Dockerfiles', () => {
   const workflow = read('.github/workflows/publish-images.yml');
   const secrets = [...workflow.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map(
@@ -463,7 +564,20 @@ test('docs name the images, tags, platforms, public visibility, and docker login
   assert.match(design, /ghcr\.io\/<username>\/vita-api/);
   assert.match(design, /ghcr\.io\/<username>\/vita-web/);
   assert.match(design, /linux\/amd64/);
-  assert.match(compose, /image: vita-api:local/);
-  assert.match(compose, /image: vita-web:local/);
-  assert.doesNotMatch(compose, /ghcr\.io/);
+  assert.match(design, /docker-compose\.prod\.yml/);
+  assert.match(
+    compose,
+    /image: ghcr\.io\/android272\/vita-api:\$\{VITA_VERSION:-latest\}/,
+  );
+  assert.match(
+    compose,
+    /image: ghcr\.io\/android272\/vita-web:\$\{VITA_VERSION:-latest\}/,
+  );
+  assert.doesNotMatch(compose, /image: vita-api:local/);
+  assert.doesNotMatch(compose, /image: vita-web:local/);
+  const buildOverride = read('docker-compose.prod.build.yml');
+  assert.match(buildOverride, /image: vita-api:local/);
+  assert.match(buildOverride, /image: vita-web:local/);
+  assert.match(buildOverride, /dockerfile: docker\/Dockerfile\.api/);
+  assert.match(buildOverride, /dockerfile: docker\/Dockerfile\.web/);
 });

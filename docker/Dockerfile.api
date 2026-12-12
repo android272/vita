@@ -84,7 +84,12 @@ COPY --from=builder /app/packages/types/dist ./packages/types/dist
 COPY docker/api-entrypoint.sh /usr/local/bin/api-entrypoint.sh
 COPY docker/healthcheck.mjs /usr/local/bin/healthcheck.mjs
 
-RUN chmod 755 /usr/local/bin/api-entrypoint.sh /usr/local/bin/healthcheck.mjs
+# The production Compose file mounts a volume on /app/uploads. Create the
+# directory as node so the first volume is writable by the process.
+# Household files stay on that volume, not in the image layers.
+RUN chmod 755 /usr/local/bin/api-entrypoint.sh /usr/local/bin/healthcheck.mjs \
+    && mkdir -p /app/uploads \
+    && chown node:node /app/uploads
 
 USER node
 

@@ -1,21 +1,47 @@
-# Production stack for a single household.
-# Builds linux/amd64 images (Synology DS1522+ and other x86_64 hosts).
-# Does not pull from a registry. Copy .env.example to .env, set real
-# passwords and the browser URLs, then:
-#   docker compose -f docker-compose.prod.yml up --build -d
+# Household production stack.
 #
-# The API image runs `prisma migrate deploy` before it listens.
+# Pulls the published API and web images. Copy .env.production.example to
+# .env, fill in the blank secrets, then:
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# PostgreSQL and Redis start when COMPOSE_PROFILES includes "bundled"
+# (.env.production.example does). Clear that variable and set DATABASE_URL
+# and REDIS_URL to use servers you already run. Compose still reads the
+# whole file, so those two URLs and SESSION_SECRET are required either way.
+# POSTGRES_PASSWORD and REDIS_PASSWORD are required only when "bundled"
+# is enabled; an empty password makes that container exit.
+#
+# The API omits depends_on for PostgreSQL and Redis. Compose 2.5 (the
+# version in Synology Container Manager on DSM 7.2) rejects a dependency
+# on a service whose profile is off. The API retries migrations until
+# PostgreSQL accepts connections.
+#
+# Synology Container Manager (DSM 7.2): put this file and .env in the
+# project folder. The wizard looks for docker-compose.yml, so copy this
+# file to that name. Leave the repository's development compose file out
+# of that folder. Container Manager reads .env from the project folder,
+# including COMPOSE_PROFILES. The images are linux/amd64 and linux/arm64;
+# this file does not pin a platform, so the NAS pulls amd64.
+#
+# Build from this repository instead of GHCR by adding
+# docker-compose.prod.build.yml. See docs/production.md.
+#
+# The API image runs prisma migrate deploy before it listens.
 # NEXT_PUBLIC_API_URL is read when the web app serves a request.
-# PostgreSQL and Redis stay on the Compose network. They are not published
-# to the host. Secrets come from the environment, not from the images.
+# Secrets come from the environment, not from the images.
 name: vita-prod
 
 services:
   postgres:
+    profiles:
+      - bundled
     image: postgres:17-alpine
+    restart: unless-stopped
+    stop_grace_period: 30s
+    shm_size: 128mb
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-vita}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vita}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       POSTGRES_DB: ${POSTGRES_DB:-vita}
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -25,28 +51,52 @@ services:
       timeout: 5s
       retries: 20
       start_period: 10s
-    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
 
   redis:
+    profiles:
+      - bundled
     image: redis:7-alpine
-    # BullMQ requires noeviction so Redis cannot drop queued jobs.
-    command: ['redis-server', '--maxmemory-policy', 'noeviction']
+    restart: unless-stopped
+    stop_grace_period: 20s
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    # $$ keeps the password in the container environment. Compose would
+    # otherwise write the value into the command line at parse time.
+    command:
+      - sh
+      - -c
+      - |
+        if [ -z "$${REDIS_PASSWORD:-}" ]; then
+          echo "REDIS_PASSWORD is not set. Refusing to start bundled Redis without a password." >&2
+          exit 1
+        fi
+        exec redis-server --maxmemory-policy noeviction --appendonly yes --requirepass "$$REDIS_PASSWORD"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      test:
+        [
+          'CMD-SHELL',
+          'redis-cli --no-auth-warning -a "$$REDIS_PASSWORD" ping | grep -q PONG',
+        ]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 5s
-    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
 
   api:
-    image: vita-api:local
-    platform: linux/amd64
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.api
+    image: ghcr.io/android272/vita-api:${VITA_VERSION:-latest}
+    restart: unless-stopped
     init: true
     environment:
       NODE_ENV: production
@@ -54,16 +104,19 @@ services:
       NEXT_TELEMETRY_DISABLED: '1'
       TURBO_TELEMETRY_DISABLED: '1'
       PORT: ${API_PORT:-3001}
-      DATABASE_URL: ${DATABASE_URL:-postgresql://vita:vita@postgres:5432/vita}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
-      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env}
+      WEB_ORIGIN: ${WEB_ORIGIN:?Set WEB_ORIGIN in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      UPLOADS_DIR: /app/uploads
+    volumes:
+      - uploads_data:/app/uploads
     ports:
       - '${API_PORT:-3001}:${API_PORT:-3001}'
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    # Same-host databases: host.docker.internal is the Docker host.
+    # A server bound only to the host's 127.0.0.1 is not reachable here.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     healthcheck:
       test:
         [
@@ -76,24 +129,41 @@ services:
         ]
       interval: 10s
       timeout: 5s
-      retries: 10
-      start_period: 40s
-    restart: unless-stopped
+      retries: 12
+      start_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    # Optional Traefik labels. The browser calls the API at
+    # NEXT_PUBLIC_API_URL, so the API is its own host, not a path on the
+    # web host. Uncomment these, attach this service to the Traefik
+    # network (and to `default`), and set:
+    #   NEXT_PUBLIC_API_URL=https://api.example.com
+    #   WEB_ORIGIN=https://vita.example.com
+    # Nginx Proxy Manager uses its own UI instead of labels.
+    # See docs/production.md.
+    # labels:
+    #   - traefik.enable=true
+    #   - traefik.http.routers.vita-api.rule=Host(`api.example.com`)
+    #   - traefik.http.routers.vita-api.entrypoints=websecure
+    #   - traefik.http.routers.vita-api.tls.certresolver=letsencrypt
+    #   - traefik.http.services.vita-api.loadbalancer.server.port=3001
+    # networks:
+    #   - default
+    #   - proxy
 
   web:
-    image: vita-web:local
-    platform: linux/amd64
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.web
+    image: ghcr.io/android272/vita-web:${VITA_VERSION:-latest}
+    restart: unless-stopped
     init: true
     environment:
       NODE_ENV: production
       DO_NOT_TRACK: '1'
       NEXT_TELEMETRY_DISABLED: '1'
       PORT: ${WEB_PORT:-3000}
-      # Browser URL of the API. The shell reads this per request.
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL in .env}
     ports:
       - '${WEB_PORT:-3000}:${WEB_PORT:-3000}'
     depends_on:
@@ -113,8 +183,27 @@ services:
       timeout: 5s
       retries: 10
       start_period: 20s
-    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    # labels:
+    #   - traefik.enable=true
+    #   - traefik.http.routers.vita-web.rule=Host(`vita.example.com`)
+    #   - traefik.http.routers.vita-web.entrypoints=websecure
+    #   - traefik.http.routers.vita-web.tls.certresolver=letsencrypt
+    #   - traefik.http.services.vita-web.loadbalancer.server.port=3000
+    # networks:
+    #   - default
+    #   - proxy
 
 volumes:
   postgres_data:
   redis_data:
+  uploads_data:
+
+# networks:
+#   proxy:
+#     external: true
+#     name: traefik

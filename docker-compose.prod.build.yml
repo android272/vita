@@ -1,0 +1,21 @@
+# Optional override. Build the API and web images from this repository
+# instead of pulling ghcr.io/android272/vita-api and ghcr.io/android272/vita-web.
+#
+#   docker compose -f docker-compose.prod.yml -f docker-compose.prod.build.yml up --build -d
+#
+# Household installs that pull published images do not use this file.
+# linux/amd64 matches the Synology DS1522+ and the CI job. Delete the
+# platform lines to build for the machine you are on (linux/arm64 included).
+services:
+  api:
+    image: vita-api:local
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+  web:
+    image: vita-web:local
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web

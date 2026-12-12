@@ -1,7 +1,9 @@
 #!/bin/sh
-# Build is the caller's job. This script recreates the production Compose
-# project with empty database volumes, then checks migrations, health, the
-# module registry, non-root users, and a runtime API URL.
+# Build is the caller's job (docker-compose.prod.build.yml). This script
+# recreates the vita-prod project with empty volumes, then checks that
+# bundled PostgreSQL and Redis refuse blank passwords, migrations apply,
+# health and the module registry answer, uploads and Postgres data survive
+# a restart, and a pg_dump restores a deleted row.
 # It deletes the vita-prod volumes. Do not point it at a household you want
 # to keep.
 set -eu
@@ -9,22 +11,89 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-compose() {
-  docker compose -f docker-compose.prod.yml "$@"
-}
+env_file=${1:-}
+own_env=0
+if [ -z "$env_file" ]; then
+  env_file=$(mktemp)
+  own_env=1
+  sh "$root/scripts/prod-test-env.sh" "$env_file"
+fi
+
+dump=
+restore_log=
+empty_env=
 
 fail() {
   echo "$1" >&2
   exit 1
 }
 
+compose_with() {
+  file=$1
+  shift
+  env \
+    -u COMPOSE_PROFILES \
+    -u VITA_VERSION \
+    -u API_PORT \
+    -u WEB_PORT \
+    -u POSTGRES_USER \
+    -u POSTGRES_PASSWORD \
+    -u POSTGRES_DB \
+    -u DATABASE_URL \
+    -u REDIS_PASSWORD \
+    -u REDIS_URL \
+    -u SESSION_SECRET \
+    -u NEXT_PUBLIC_API_URL \
+    -u WEB_ORIGIN \
+    -u UPLOADS_DIR \
+    docker compose --env-file "$file" \
+    -f docker-compose.prod.yml \
+    -f docker-compose.prod.build.yml \
+    "$@"
+}
+
+compose() {
+  compose_with "$env_file" "$@"
+}
+
+cleanup() {
+  docker rm -f vita-web-urltest >/dev/null 2>&1 || true
+  if [ -n "$dump" ]; then
+    rm -f "$dump"
+  fi
+  if [ -n "$restore_log" ]; then
+    rm -f "$restore_log"
+  fi
+  if [ -n "$empty_env" ]; then
+    rm -f "$empty_env"
+  fi
+  if [ "$own_env" -eq 1 ]; then
+    rm -f "$env_file"
+  fi
+}
+
+trap cleanup EXIT
+
+# shellcheck disable=SC1090
+set -a
+. "$env_file"
+set +a
+
 applied_migrations() {
   raw=$(
     compose exec -T postgres \
-      psql -U "${POSTGRES_USER:-vita}" -d "${POSTGRES_DB:-vita}" -tAc \
+      psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc \
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name;"
   )
   printf '%s' "$raw" | tr -d '\r'
+}
+
+sql_value() {
+  raw=$(
+    compose exec -T postgres \
+      psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"
+  )
+  printf '%s' "$raw" | tr -d '[:space:]'
 }
 
 image_env() {
@@ -59,18 +128,56 @@ wait_http() {
   fail "Timed out waiting for ${url}"
 }
 
+wait_log() {
+  file=$1
+  service=$2
+  pattern=$3
+  i=0
+  while [ "$i" -lt 40 ]; do
+    if compose_with "$file" logs "$service" 2>&1 | grep -q "$pattern"; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  compose_with "$file" logs "$service" >&2 || true
+  fail "Timed out waiting for ${service} to log: ${pattern}"
+}
+
 cleanup_url_probe() {
   docker rm -f vita-web-urltest >/dev/null 2>&1 || true
 }
-
-trap cleanup_url_probe EXIT
 
 echo "Checking image configuration..."
 assert_no_baked_secrets vita-api:local
 assert_no_baked_secrets vita-web:local
 
+empty_env=$(mktemp)
+cat >"$empty_env" <<'EOF'
+COMPOSE_PROFILES=bundled
+API_PORT=3001
+WEB_PORT=3000
+POSTGRES_USER=vita
+POSTGRES_PASSWORD=
+POSTGRES_DB=vita
+DATABASE_URL=postgresql://vita:unused@postgres:5432/vita
+REDIS_PASSWORD=
+REDIS_URL=redis://:unused@redis:6379
+SESSION_SECRET=ci-only-session-secret
+NEXT_PUBLIC_API_URL=http://localhost:3001
+WEB_ORIGIN=http://localhost:3000
+EOF
+
+echo "Checking that blank bundled passwords refuse to start..."
+compose_with "$empty_env" --profile bundled down -v >/dev/null 2>&1 || true
+compose_with "$empty_env" up -d postgres redis
+wait_log "$empty_env" postgres "superuser password is not specified"
+wait_log "$empty_env" redis "REDIS_PASSWORD is not set"
+compose_with "$empty_env" --profile bundled down -v
+rm -f "$empty_env"
+
 echo "Recreating the production stack with empty database volumes..."
-compose down -v
+compose --profile bundled down -v
 compose up -d --wait
 
 api_uid=$(compose exec -T api id -u | tr -d '[:space:]')
@@ -102,6 +209,51 @@ done
 page=$(curl -fsS "http://127.0.0.1:${web_port}/")
 printf '%s\n' "$page" | grep -q 'Vita' || fail "Web home page did not render."
 printf '%s\n' "$page" | grep -q 'localhost:3001' || fail "Web home page did not receive the runtime API URL."
+
+echo "Checking that uploads and Postgres survive a restart..."
+compose exec -T api sh -c 'printf %s backup-marker > /app/uploads/marker.txt'
+compose exec -T postgres \
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c \
+  "INSERT INTO \"UserDataRecord\" (\"updatedAt\", label) VALUES (CURRENT_TIMESTAMP, 'backup-marker');"
+if [ "$(sql_value "SELECT count(*) FROM \"UserDataRecord\" WHERE label = 'backup-marker';")" != "1" ]; then
+  fail "Backup marker was not inserted."
+fi
+
+compose stop
+compose up -d --wait
+upload=$(compose exec -T api cat /app/uploads/marker.txt | tr -d '\r')
+if [ "$upload" != "backup-marker" ]; then
+  fail "Uploads volume did not keep the marker across a restart."
+fi
+if [ "$(sql_value "SELECT count(*) FROM \"UserDataRecord\" WHERE label = 'backup-marker';")" != "1" ]; then
+  fail "Postgres volume did not keep the marker across a restart."
+fi
+
+echo "Checking pg_dump restore..."
+dump=$(mktemp)
+restore_log=$(mktemp)
+compose exec -T postgres \
+  pg_dump --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --clean --if-exists --no-owner --no-privileges \
+  >"$dump"
+compose exec -T postgres \
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c \
+  "DELETE FROM \"UserDataRecord\" WHERE label = 'backup-marker';"
+if [ "$(sql_value "SELECT count(*) FROM \"UserDataRecord\" WHERE label = 'backup-marker';")" != "0" ]; then
+  fail "Backup marker was still present after delete."
+fi
+compose stop api web
+if ! compose exec -T postgres \
+  psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --set ON_ERROR_STOP=1 \
+  <"$dump" >"$restore_log" 2>&1; then
+  cat "$restore_log" >&2
+  fail "pg_dump restore failed."
+fi
+if [ "$(sql_value "SELECT count(*) FROM \"UserDataRecord\" WHERE label = 'backup-marker';")" != "1" ]; then
+  fail "pg_dump restore did not bring the marker back."
+fi
+compose up -d --wait
+health=$(curl -fsS "http://127.0.0.1:${api_port}/health")
+printf '%s\n' "$health" | grep -q '"status":"ok"' || fail "API health failed after restore."
 
 echo "Checking that a second start does not reapply migrations..."
 compose restart api
