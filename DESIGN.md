@@ -41,7 +41,7 @@ One central database and API that owns all personal data. Modules and future plu
 
 ### 2.2 Distribution
 - Source code on GitHub
-- Docker images published to GitHub Container Registry (GHCR)
+- API and web images published to GitHub Container Registry (GHCR)
 - Users install primarily via `docker-compose.yml` that pulls pre-built images
 - Landing page and documentation served from GitHub Pages at myvita.dev
 
@@ -291,7 +291,7 @@ Issue #52 tracks building the staging area and the USDA translation. Issue #22 i
 ## 10. Self-Hosting & Distribution
 
 - Official installation method: Docker Compose
-- Images published to `ghcr.io/<username>/vita`
+- Images published to GHCR as `ghcr.io/<username>/vita-api` and `ghcr.io/<username>/vita-web` (`linux/amd64` and `linux/arm64`). `latest` and `edge` track the default branch. Semver tags track releases. `sha-<commit>` pins the commit.
 - `docker-compose.yml` provided in the repository
 - Optional Traefik / Nginx Proxy Manager labels for reverse proxy
 - Support for Tailscale / Headscale for secure remote access
