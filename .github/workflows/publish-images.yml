@@ -1,0 +1,205 @@
+# Build the API and web images and push them to GHCR.
+#
+# Tags are chosen by scripts/ghcr-publish.mjs:
+#   main            -> latest, edge, sha-<commit>
+#   v1.2.3          -> 1.2.3, 1.2, 1, sha-<commit>
+#   v1.2.3-rc.1     -> 1.2.3-rc.1, sha-<commit>
+#   manual, other   -> sha-<commit>
+#
+# linux/amd64 (Synology DS1522+) and linux/arm64 each build on a native
+# runner. The publish job tags a manifest only when both digests exist and
+# the registry manifest lists both platforms. docker-compose.prod.yml still
+# builds locally.
+
+name: Publish images
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-images-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DO_NOT_TRACK: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+  TURBO_TELEMETRY_DISABLED: '1'
+  DOCKER_BUILD_RECORD_UPLOAD: 'false'
+  VITA_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+jobs:
+  tags:
+    name: Resolve tags
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      api_image: ${{ steps.tags.outputs.api_image }}
+      api_tags: ${{ steps.tags.outputs.api_tags }}
+      web_image: ${{ steps.tags.outputs.web_image }}
+      web_tags: ${{ steps.tags.outputs.web_tags }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Resolve image tags
+        id: tags
+        run: node scripts/ghcr-publish.mjs tags
+
+  build:
+    name: Build ${{ matrix.image }} (${{ matrix.platform }})
+    needs: tags
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      actions: write
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: api
+            dockerfile: docker/Dockerfile.api
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - image: api
+            dockerfile: docker/Dockerfile.api
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: web
+            dockerfile: docker/Dockerfile.web
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - image: web
+            dockerfile: docker/Dockerfile.web
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Resolve image name
+        id: image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: node scripts/ghcr-publish.mjs tags --image "$IMAGE"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ matrix.platform }}
+          pull: true
+          # Attestations wrap a single-platform push in another manifest.
+          # The publish job needs the plain image digest for each architecture.
+          provenance: false
+          sbom: false
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.url=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.title=vita-${{ matrix.image }}
+            org.opencontainers.image.description=Vita ${{ matrix.image }} service
+          outputs: type=image,name=${{ steps.image.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=vita-${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=vita-${{ matrix.image }}-${{ matrix.arch }}
+
+      - name: Record the image digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST_DIR: ${{ runner.temp }}/digests
+        run: node scripts/ghcr-publish.mjs save-digest --arch "$ARCH" --digest "$DIGEST" --dir "$DIGEST_DIR"
+
+      - name: Upload the image digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish ${{ matrix.image }}
+    needs:
+      - tags
+      - build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - api
+          - web
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Download image digests
+        uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-${{ matrix.image }}-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the multi-arch manifest
+        env:
+          IMAGE_NAME: ${{ matrix.image == 'api' && needs.tags.outputs.api_image || needs.tags.outputs.web_image }}
+          IMAGE_TAGS: ${{ matrix.image == 'api' && needs.tags.outputs.api_tags || needs.tags.outputs.web_tags }}
+          DIGEST_DIR: ${{ runner.temp }}/digests
+        run: node scripts/ghcr-publish.mjs manifest --image-name "$IMAGE_NAME" --tags "$IMAGE_TAGS" --digest-dir "$DIGEST_DIR"

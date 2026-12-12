@@ -148,4 +148,4 @@ Feature modules register with the API and can be enabled or disabled for the who
 
 Shared TypeScript, ESLint, and Prettier configuration lives at the repository root (`tsconfig.base.json`, `eslint.config.mjs`, `prettier.config.mjs`).
 
-GitHub Actions runs build, lint, typecheck, unit tests, database tests, and job tests on pull requests to `main`. A separate job builds the production API and web images for linux/amd64 and runs them with `docker-compose.prod.yml` against a fresh database. That job does not publish the images.
+GitHub Actions runs build, lint, typecheck, unit tests, database tests, and job tests on pull requests to `main`. A separate job builds the production API and web images for linux/amd64 and runs them with `docker-compose.prod.yml` against a fresh database. That job does not publish the images. Pushes to `main` and version tags publish `ghcr.io/android272/vita-api` and `ghcr.io/android272/vita-web`. Image names, tags, platforms, and how to pull them are in [docs/production.md](docs/production.md).

@@ -1,10 +1,83 @@
 # Production images
 
-Vita's production images are the API and the web app. Build them on the machine that will run them, or on another x86_64 machine, and start them with Docker Compose. The target is a Synology DS1522+ (`linux/amd64`). The same images run on any other x86_64 Linux host.
+Vita's production images are the API and the web app. GitHub Actions publishes them to GitHub Container Registry for `linux/amd64` and `linux/arm64`. The first deployment target is a Synology DS1522+ (AMD Ryzen, `linux/amd64`).
 
-Publishing to GitHub Container Registry is a separate step. This Compose file builds the images from the repository. It does not pull them.
+`docker-compose.prod.yml` builds `vita-api:local` and `vita-web:local` from this repository. The development stack is unchanged: `docker compose up --build` uses `docker/Dockerfile.dev` and reloads source from the working tree. Production uses `docker-compose.prod.yml`.
 
-The development stack is unchanged. `docker compose up --build` still uses `docker/Dockerfile.dev` and reloads source from the working tree. Production uses `docker-compose.prod.yml`.
+## Published images
+
+[`.github/workflows/publish-images.yml`](../.github/workflows/publish-images.yml) builds `docker/Dockerfile.api` and `docker/Dockerfile.web` and pushes them to GHCR. It runs on every push to `main`, on a version tag (`v1.2.3` or a pre-release such as `v1.2.3-rc.1`), and when the workflow is started by hand. Publishing uses the workflow's `GITHUB_TOKEN` with `packages: write`.
+
+For this repository the names are:
+
+| Image | Name                          |
+| ----- | ----------------------------- |
+| API   | `ghcr.io/android272/vita-api` |
+| Web   | `ghcr.io/android272/vita-web` |
+
+The account in the name is the GitHub user that owns the repository, in lowercase. A fork publishes under that fork's account.
+
+### Tags
+
+The git tag keeps its `v` prefix. The image tag drops it.
+
+| Publish                        | Image tags                          |
+| ------------------------------ | ----------------------------------- |
+| Push to `main`                 | `latest`, `edge`, `sha-<commit>`    |
+| Tag `v1.2.3`                   | `1.2.3`, `1.2`, `1`, `sha-<commit>` |
+| Tag `v1.2.3-rc.1`              | `1.2.3-rc.1`, `sha-<commit>`        |
+| Manual run from another branch | `sha-<commit>` only                 |
+
+`latest` and `edge` both track `main`, and they are the same build. They move when `main` is published. `sha-<commit>` is the full 40-character git commit. `1.2` and `1` move when a stable `v1.2.z` release is published. A pre-release is published as that full version and the commit sha. A tag that is not semver (`v1.2`, `v1.2.3+build`) fails the workflow before it builds.
+
+### Platforms
+
+Each tag is a manifest list:
+
+- `linux/amd64`, built on an x86_64 runner. This is the image for the Synology DS1522+ and any other x86_64 host.
+- `linux/arm64`, built on a native Arm runner, for hosts such as a Raspberry Pi.
+
+Both architectures have to build. If either build fails, the existing tag is left in place.
+
+### Pull an image
+
+```bash
+docker pull ghcr.io/android272/vita-api:latest
+docker pull ghcr.io/android272/vita-web:latest
+```
+
+Docker selects `linux/amd64` or `linux/arm64` from the manifest. Pin a release when the host should stay on that version:
+
+```bash
+docker pull ghcr.io/android272/vita-api:1.2.3
+```
+
+`docker-compose.prod.yml` builds `vita-api:local` and `vita-web:local` from the Dockerfiles in this repository.
+
+### Make the packages public once
+
+After the first successful publish, open each package and confirm the visibility is Public. Anonymous pulls, including Synology Container Manager, succeed when the package is public.
+
+Packages on a personal GitHub account are created private. Visibility is its own package setting. GitHub's Actions documentation says a package created with `GITHUB_TOKEN` inherits the repository visibility, and the package settings documentation says a personal-account package starts private and does not inherit visibility from the linked repository. Check the package page once. That page is the source of truth.
+
+1. Open the package. After a publish from this repository the pages are [vita-api](https://github.com/android272/vita/pkgs/container/vita-api) and [vita-web](https://github.com/android272/vita/pkgs/container/vita-web). If they are missing there, they are on the [account packages tab](https://github.com/android272?tab=packages).
+2. On the package page, open **Package settings**.
+3. Under **Danger Zone**, choose **Change visibility**, then **Public**.
+4. Type the package name (`vita-api` or `vita-web`) and confirm.
+
+Do that for both packages. Later publishes keep the visibility you set. Making a package public is permanent. If the page already says Public, there is nothing to change.
+
+### Log in to pull a private package
+
+While a package is still private, `docker pull` has to authenticate. Create a personal access token (classic) with the `read:packages` scope. Keep the token out of the repository.
+
+```bash
+docker login ghcr.io -u android272
+```
+
+Docker asks for a password. Paste the token.
+
+On the Synology, add a registry in Container Manager for `https://ghcr.io` with the same GitHub username and the token as the password. After the package is public, pulls no longer need that login.
 
 ## Build and start
 
