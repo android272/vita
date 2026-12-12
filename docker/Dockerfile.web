@@ -1,0 +1,93 @@
+# Production image for the Vita web app.
+#
+# Build for the Synology DS1522+ (x86_64):
+#   docker build --platform linux/amd64 -f docker/Dockerfile.web -t vita-web:local .
+#
+# Multi-stage and Turborepo-aware: `turbo prune --docker` keeps the web app
+# and its workspace packages, then `next build` writes a standalone server.
+# The final stage is that server only. The process runs as `node`.
+#
+# NEXT_PUBLIC_API_URL is read on each request (see apps/web/src/lib/api-base-url.ts).
+# The build refuses env files so a host URL cannot be baked into the image.
+# Set NEXT_PUBLIC_API_URL when the container starts. One image serves any host.
+
+FROM node:22-bookworm-slim AS base
+
+ENV DO_NOT_TRACK=1 \
+    NEXT_TELEMETRY_DISABLED=1 \
+    TURBO_TELEMETRY_DISABLED=1 \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    npm_config_package_import_method=copy \
+    PNPM_HOME=/pnpm \
+    PATH="/pnpm:$PATH"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && corepack enable \
+    && corepack prepare pnpm@10.33.4 --activate \
+    && pnpm add --global turbo@2.11.14 \
+    && turbo --version
+
+FROM base AS pruner
+
+WORKDIR /app
+
+COPY . .
+
+RUN turbo prune @vita/web --docker
+
+FROM base AS builder
+
+WORKDIR /app
+
+COPY --from=pruner /app/out/json/ .
+
+RUN pnpm install --frozen-lockfile
+
+COPY --from=pruner /app/out/full/ .
+COPY tsconfig.base.json ./tsconfig.base.json
+
+# Fail closed if a local env file reached the build context. Those files
+# carry NEXT_PUBLIC_API_URL, and Next would copy .env into the standalone
+# output. The URL has to come from the container environment at request time.
+RUN if [ -f apps/web/.env ] || [ -f apps/web/.env.production ] || [ -f apps/web/.env.local ]; then \
+      echo "Refusing to build the web image with an env file in apps/web. Set NEXT_PUBLIC_API_URL at runtime." >&2; \
+      exit 1; \
+    fi \
+    && unset NEXT_PUBLIC_API_URL \
+    && pnpm exec turbo run build --filter=@vita/web --no-update-notifier \
+    && test -f apps/web/.next/standalone/apps/web/server.js \
+    && if find apps/web/.next/standalone -name '.env' -o -name '.env.production' -o -name '.env.local' | grep -q .; then \
+         echo "The standalone web output contains an env file." >&2; \
+         exit 1; \
+       fi \
+    && if grep -R --include='*.js' -F 'http://localhost:3001' apps/web/.next/standalone >/dev/null; then \
+         echo "The web build baked http://localhost:3001. NEXT_PUBLIC_API_URL must stay runtime-only." >&2; \
+         exit 1; \
+       fi
+
+FROM node:22-bookworm-slim AS runner
+
+ENV NODE_ENV=production \
+    DO_NOT_TRACK=1 \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3000
+
+WORKDIR /app
+
+COPY --from=builder /app/apps/web/.next/standalone ./
+COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
+COPY docker/web-entrypoint.sh /usr/local/bin/web-entrypoint.sh
+COPY docker/healthcheck.mjs /usr/local/bin/healthcheck.mjs
+
+RUN chmod 755 /usr/local/bin/web-entrypoint.sh /usr/local/bin/healthcheck.mjs
+
+USER node
+
+EXPOSE 3000
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=10 \
+    CMD node /usr/local/bin/healthcheck.mjs ${PORT:-3000} 4000 /
+
+ENTRYPOINT ["sh", "/usr/local/bin/web-entrypoint.sh"]

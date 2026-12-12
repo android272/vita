@@ -58,6 +58,21 @@ Remove the containers, the network, and named volumes. This deletes Postgres dat
 docker compose down -v
 ```
 
+## Production images
+
+Production is a separate Compose file. It builds linux/amd64 images for a Synology DS1522+ (or any other x86_64 host) and does not mount the source tree. The dev stack above is unchanged.
+
+```bash
+cp .env.example .env
+docker compose -f docker-compose.prod.yml up --build -d
+```
+
+The API container runs `prisma migrate deploy` before it listens. On a fresh database that applies every committed migration. On a later start it applies only pending migrations. If the database cannot be reached, or a migration fails, the API exits and does not serve traffic.
+
+`NEXT_PUBLIC_API_URL` is not baked into the web image. The shell reads it when a request is served, so the same image works for any host. Set it to the URL the browser uses, and set `WEB_ORIGIN` to the origin of the web app. PostgreSQL and Redis stay on the Compose network.
+
+Details, including the non-root user and the healthchecks, are in [docs/production.md](docs/production.md).
+
 ## Prerequisites without Docker
 
 - Node.js 22 (see `.nvmrc`)
@@ -133,4 +148,4 @@ Feature modules register with the API and can be enabled or disabled for the who
 
 Shared TypeScript, ESLint, and Prettier configuration lives at the repository root (`tsconfig.base.json`, `eslint.config.mjs`, `prettier.config.mjs`).
 
-GitHub Actions runs build, lint, typecheck, unit tests, database tests, and job tests on pull requests to `main`.
+GitHub Actions runs build, lint, typecheck, unit tests, database tests, and job tests on pull requests to `main`. A separate job builds the production API and web images for linux/amd64 and runs them with `docker-compose.prod.yml` against a fresh database. That job does not publish the images.
