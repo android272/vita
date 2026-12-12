@@ -18,6 +18,7 @@ import {
   ghcrImageName,
   imagetoolsCreateArgs,
   main,
+  parseArgs,
   planRelease,
   publishManifest,
   publishTagNames,
@@ -387,6 +388,106 @@ test('the CLI process exits non-zero for an unknown command', () => {
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Unknown command "ship"/);
+});
+
+/**
+ * Words after `node scripts/ghcr-publish.mjs` on each workflow line that
+ * runs it. Quotes are removed. A `$VAR` inside quotes stays one argument.
+ * @param {string} workflow
+ * @returns {string[][]}
+ */
+function ghcrPublishInvocations(workflow) {
+  const marker = 'node scripts/ghcr-publish.mjs';
+  /** @type {string[][]} */
+  const invocations = [];
+  for (const line of workflow.split('\n')) {
+    const start = line.indexOf(marker);
+    if (start === -1) {
+      continue;
+    }
+    invocations.push(shellWords(line.slice(start + marker.length).trim()));
+  }
+  return invocations;
+}
+
+/**
+ * @param {string} input
+ * @returns {string[]}
+ */
+function shellWords(input) {
+  /** @type {string[]} */
+  const words = [];
+  let current = '';
+  let quote = '';
+  for (const char of input) {
+    if (quote !== '') {
+      if (char === quote) {
+        quote = '';
+      } else {
+        current += char;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (char === ' ' || char === '\t') {
+      if (current !== '') {
+        words.push(current);
+        current = '';
+      }
+      continue;
+    }
+    current += char;
+  }
+  if (quote !== '') {
+    throw new Error(`Unclosed quote in workflow command: ${input}`);
+  }
+  if (current !== '') {
+    words.push(current);
+  }
+  return words;
+}
+
+test('workflow ghcr-publish commands use arguments the CLI accepts', () => {
+  const workflow = read('.github/workflows/publish-images.yml');
+  const invocations = ghcrPublishInvocations(workflow);
+  assert.equal(invocations.length, 4);
+
+  const commands = invocations.map((args) => {
+    return parseArgs(['node', 'scripts/ghcr-publish.mjs', ...args]).command;
+  });
+  assert.deepEqual(commands.sort(), [
+    'manifest',
+    'save-digest',
+    'tags',
+    'tags',
+  ]);
+
+  const manifest = invocations.find((args) => args[0] === 'manifest');
+  const saveDigest = invocations.find((args) => args[0] === 'save-digest');
+  assert.ok(manifest);
+  assert.ok(saveDigest);
+  assert.deepEqual(
+    manifest.filter((arg) => arg.startsWith('--')),
+    ['--image-name', '--tags', '--dir'],
+  );
+  assert.deepEqual(
+    saveDigest.filter((arg) => arg.startsWith('--')),
+    ['--arch', '--digest', '--dir'],
+  );
+  assert.throws(
+    () =>
+      parseArgs([
+        'node',
+        'scripts/ghcr-publish.mjs',
+        'manifest',
+        '--digest-dir',
+        '/tmp/digests',
+      ]),
+    /Unknown argument "--digest-dir"/,
+  );
 });
 
 test('the publish workflow uses GITHUB_TOKEN, both platforms, and the production Dockerfiles', () => {

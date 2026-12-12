@@ -202,4 +202,4 @@ jobs:
           IMAGE_NAME: ${{ matrix.image == 'api' && needs.tags.outputs.api_image || needs.tags.outputs.web_image }}
           IMAGE_TAGS: ${{ matrix.image == 'api' && needs.tags.outputs.api_tags || needs.tags.outputs.web_tags }}
           DIGEST_DIR: ${{ runner.temp }}/digests
-        run: node scripts/ghcr-publish.mjs manifest --image-name "$IMAGE_NAME" --tags "$IMAGE_TAGS" --digest-dir "$DIGEST_DIR"
+        run: node scripts/ghcr-publish.mjs manifest --image-name "$IMAGE_NAME" --tags "$IMAGE_TAGS" --dir "$DIGEST_DIR"
