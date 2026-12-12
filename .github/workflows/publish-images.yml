@@ -8,8 +8,8 @@
 #
 # linux/amd64 (Synology DS1522+) and linux/arm64 each build on a native
 # runner. The publish job tags a manifest only when both digests exist and
-# the registry manifest lists both platforms. docker-compose.prod.yml still
-# builds locally.
+# the registry manifest lists both platforms. docker-compose.prod.yml pulls
+# these images. CI builds from source with docker-compose.prod.build.yml.
 
 name: Publish images
 

@@ -111,6 +111,8 @@ docker compose up --build
 
 That starts PostgreSQL, Redis, the API, and the web app. The API listens on port 3001 and the web app on port 3000. README.md documents stop, reset, and the published ports.
 
+A household install uses `docker-compose.prod.yml` and `.env.production.example`. That file pulls `ghcr.io/android272/vita-api` and `ghcr.io/android272/vita-web`. Details are in [docs/production.md](docs/production.md).
+
 To run without Docker, from the repository root:
 
 ```bash

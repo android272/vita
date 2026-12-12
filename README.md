@@ -58,20 +58,22 @@ Remove the containers, the network, and named volumes. This deletes Postgres dat
 docker compose down -v
 ```
 
-## Production images
+## Production
 
-Production is a separate Compose file. It builds linux/amd64 images for a Synology DS1522+ (or any other x86_64 host) and does not mount the source tree. The dev stack above is unchanged.
+Household installs use `docker-compose.prod.yml`. It pulls `ghcr.io/android272/vita-api` and `ghcr.io/android272/vita-web` (tags `latest`, `edge`, `sha-<commit>`, and semver on release tags). Copy `.env.production.example` to `.env`, fill in the blank secrets, then:
 
 ```bash
-cp .env.example .env
-docker compose -f docker-compose.prod.yml up --build -d
+cp .env.production.example .env
+docker compose -f docker-compose.prod.yml up -d
 ```
 
-The API container runs `prisma migrate deploy` before it listens. On a fresh database that applies every committed migration. On a later start it applies only pending migrations. If the database cannot be reached, or a migration fails, the API exits and does not serve traffic.
+`.env.example` is the development file. Its database password is public. The production example leaves passwords and `SESSION_SECRET` blank.
 
-`NEXT_PUBLIC_API_URL` is not baked into the web image. The shell reads it when a request is served, so the same image works for any host. Set it to the URL the browser uses, and set `WEB_ORIGIN` to the origin of the web app. PostgreSQL and Redis stay on the Compose network.
+The API container runs `prisma migrate deploy` before it listens, and retries while PostgreSQL is still starting. On a fresh database that applies every committed migration. On a later start it applies only pending migrations. If the database cannot be reached, or a migration fails, the API exits and does not serve traffic.
 
-Details, including the non-root user and the healthchecks, are in [docs/production.md](docs/production.md).
+`NEXT_PUBLIC_API_URL` is set when the web container starts and read on each request, so one image serves any host. Set it to the URL the browser uses, and set `WEB_ORIGIN` to the origin of the web app. With `COMPOSE_PROFILES=bundled`, PostgreSQL 17 and Redis 7 run as their own containers on named volumes and are not published on the host. Clear that profile and point `DATABASE_URL` and `REDIS_URL` at servers you already run. Vita supports PostgreSQL only (13 or newer). Redis 6.2 or newer, with `maxmemory-policy noeviction`.
+
+Building from this repository instead of pulling GHCR is `docker-compose.prod.build.yml`. Synology Container Manager, backup, restore, and reverse-proxy labels are in [docs/production.md](docs/production.md).
 
 ## Prerequisites without Docker
 
@@ -148,4 +150,4 @@ Feature modules register with the API and can be enabled or disabled for the who
 
 Shared TypeScript, ESLint, and Prettier configuration lives at the repository root (`tsconfig.base.json`, `eslint.config.mjs`, `prettier.config.mjs`).
 
-GitHub Actions runs build, lint, typecheck, unit tests, database tests, and job tests on pull requests to `main`. A separate job builds the production API and web images for linux/amd64 and runs them with `docker-compose.prod.yml` against a fresh database. That job does not publish the images. Pushes to `main` and version tags publish `ghcr.io/android272/vita-api` and `ghcr.io/android272/vita-web`. Image names, tags, platforms, and how to pull them are in [docs/production.md](docs/production.md).
+GitHub Actions runs build, lint, typecheck, unit tests, database tests, and job tests on pull requests to `main`. A separate job builds the production API and web images for linux/amd64 with `docker-compose.prod.build.yml`, runs them with `docker-compose.prod.yml` against a fresh database (including a `pg_dump` restore), and repeats the run against external PostgreSQL 13 and Redis 6.2. That job does not publish the images. Pushes to `main` and version tags publish `ghcr.io/android272/vita-api` and `ghcr.io/android272/vita-web`. Image names, tags, platforms, and how to pull them are in [docs/production.md](docs/production.md).

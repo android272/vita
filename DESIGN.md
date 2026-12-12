@@ -290,9 +290,9 @@ Issue #52 tracks building the staging area and the USDA translation. Issue #22 i
 
 ## 10. Self-Hosting & Distribution
 
-- Official installation method: Docker Compose
+- Official installation method: Docker Compose. `docker-compose.prod.yml` pulls the published images. `docker-compose.yml` is the development stack.
 - Images published to GHCR as `ghcr.io/<username>/vita-api` and `ghcr.io/<username>/vita-web` (`linux/amd64` and `linux/arm64`). `latest` and `edge` track the default branch. Semver tags track releases. `sha-<commit>` pins the commit.
-- `docker-compose.yml` provided in the repository
+- Bundled PostgreSQL and Redis, or an existing server selected with `DATABASE_URL` and `REDIS_URL`. Vita supports PostgreSQL only.
 - Optional Traefik / Nginx Proxy Manager labels for reverse proxy
 - Support for Tailscale / Headscale for secure remote access
 - Configuration primarily via environment variables and a settings UI

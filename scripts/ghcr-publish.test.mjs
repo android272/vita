@@ -463,7 +463,20 @@ test('docs name the images, tags, platforms, public visibility, and docker login
   assert.match(design, /ghcr\.io\/<username>\/vita-api/);
   assert.match(design, /ghcr\.io\/<username>\/vita-web/);
   assert.match(design, /linux\/amd64/);
-  assert.match(compose, /image: vita-api:local/);
-  assert.match(compose, /image: vita-web:local/);
-  assert.doesNotMatch(compose, /ghcr\.io/);
+  assert.match(design, /docker-compose\.prod\.yml/);
+  assert.match(
+    compose,
+    /image: ghcr\.io\/android272\/vita-api:\$\{VITA_VERSION:-latest\}/,
+  );
+  assert.match(
+    compose,
+    /image: ghcr\.io\/android272\/vita-web:\$\{VITA_VERSION:-latest\}/,
+  );
+  assert.doesNotMatch(compose, /image: vita-api:local/);
+  assert.doesNotMatch(compose, /image: vita-web:local/);
+  const buildOverride = read('docker-compose.prod.build.yml');
+  assert.match(buildOverride, /image: vita-api:local/);
+  assert.match(buildOverride, /image: vita-web:local/);
+  assert.match(buildOverride, /dockerfile: docker\/Dockerfile\.api/);
+  assert.match(buildOverride, /dockerfile: docker\/Dockerfile\.web/);
 });
