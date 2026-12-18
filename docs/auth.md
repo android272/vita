@@ -92,4 +92,4 @@ Enabling or disabling a module is instance administration. `AdminGuard` on `PATC
 
 ## Browser
 
-The API allows credentialed CORS from `WEB_ORIGIN`, so the browser can store the cookie. The web client sends `credentials: 'include'`. The development `SESSION_SECRET` in `.env.example` is a public value, like the development database password. A household server uses `.env.production.example` and sets its own secret.
+The API allows credentialed CORS from `WEB_ORIGIN`, so the browser can store the cookie. The web client sends `credentials: 'include'`. `.env.example` leaves `SESSION_SECRET` blank so production Compose refuses that file. The development Compose file fills a public default when the variable is empty. A household server uses `.env.production.example` and sets its own secret.
