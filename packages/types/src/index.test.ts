@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  HOUSEHOLD_ROLES,
+  isHouseholdRole,
+  isUserRole,
+  USER_ROLES,
   VITA_SERVICE_NAME,
+  type HouseholdMembership,
+  type HouseholdSummary,
+  type InstanceSettingRecord,
   type ModuleManifest,
   type ModuleSummary,
+  type UserAccount,
 } from './index.js';
 
 describe('VITA_SERVICE_NAME', () => {
@@ -50,5 +58,48 @@ describe('ModuleSummary', () => {
 
     expect(summary.enabled).toBe(false);
     expect(summary.permissions).toEqual([]);
+  });
+});
+
+describe('UserAccount', () => {
+  it('keeps the instance role distinct from the household role', () => {
+    expect(USER_ROLES).toEqual(['ADMIN', 'MEMBER']);
+    expect(HOUSEHOLD_ROLES).toEqual(['ADMIN', 'MEMBER']);
+    expect(isUserRole('ADMIN')).toBe(true);
+    expect(isUserRole('MEMBER')).toBe(true);
+    expect(isUserRole('admin')).toBe(false);
+    expect(isHouseholdRole('ADMIN')).toBe(true);
+    expect(isHouseholdRole('member')).toBe(false);
+  });
+
+  it('describes an account without a password hash', () => {
+    const account: UserAccount = {
+      id: '00000000-0000-4000-8000-000000000001',
+      email: 'ada@example.com',
+      username: null,
+      displayName: 'Ada',
+      role: 'ADMIN',
+      active: true,
+    };
+    const household: HouseholdSummary = {
+      id: '00000000-0000-4000-8000-000000000002',
+      name: 'Ada household',
+    };
+    const membership: HouseholdMembership = {
+      id: '00000000-0000-4000-8000-000000000003',
+      userId: account.id,
+      householdId: household.id,
+      role: 'MEMBER',
+    };
+    const setting: InstanceSettingRecord = {
+      key: 'unitSystem',
+      value: 'metric',
+    };
+
+    expect(account.role).toBe('ADMIN');
+    expect(account).not.toHaveProperty('passwordHash');
+    expect(membership.role).toBe('MEMBER');
+    expect(household.name).toBe('Ada household');
+    expect(setting.value).toBe('metric');
   });
 });

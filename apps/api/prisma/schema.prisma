@@ -14,17 +14,94 @@ datasource db {
   provider = "postgresql"
 }
 
+/// Instance role on User.role. It covers instance settings and modules.
+/// It is not the role inside a household. That is HouseholdRole on HouseholdMember.
+/// Phase 1 stores the role and does not enforce module permissions.
+enum UserRole {
+  ADMIN
+  MEMBER
+}
+
+/// Role of a user inside one household. Distinct from User.role.
+enum HouseholdRole {
+  ADMIN
+  MEMBER
+}
+
+/// Login account for the instance. Deactivation sets active to false.
+/// The row stays, because food log entries will reference the member.
+/// This is not content, so there is no deletedAt.
+/// Membership in a household is HouseholdMember, not a householdId on this row.
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Login identity. At least one of email or username is required.
+  /// The repository stores both trimmed and lowercased.
+  email        String?  @unique
+  username     String?  @unique
+  displayName  String
+  /// Instance administration. Household administration is HouseholdMember.role.
+  role         UserRole
+  active       Boolean  @default(true)
+  /// Argon2id hash, written by the auth layer. This model only stores it.
+  passwordHash String
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+
+  memberships    HouseholdMember[]
+  createdRecords UserDataRecord[]
+}
+
+/// A household on this instance. Phase 1 setup creates one default household.
+/// Further rows are allowed so later household-scoped tables can use householdId.
+model Household {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  members HouseholdMember[]
+}
+
+/// Links a user to a household. userId plus householdId is unique.
+/// role is the household role, not User.role.
+model HouseholdMember {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String        @db.Uuid
+  householdId String        @db.Uuid
+  role        HouseholdRole
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @db.Timestamptz(6)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  household   Household     @relation(fields: [householdId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, householdId])
+  @@index([householdId])
+}
+
+/// Instance-wide configuration as a key and a JSON value. No householdId.
+/// Not user content, so there is no deletedAt.
+/// Keys are case-sensitive. unitSystem and other product keys are written by later features.
+model InstanceSetting {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key       String   @unique
+  value     Json     @db.JsonB
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+}
+
 /// Reference user-data row. Later product tables copy these columns.
 /// This table exists so the shared repository helper can be tested against a
 /// real row. Do not store recipes, pantry items, or other product data here.
 model UserDataRecord {
-  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  createdAt DateTime  @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
-  deletedAt DateTime? @db.Timestamptz(6)
-  /// Household member who owns the row. Nullable, and not a foreign key, until the User model exists.
-  createdById String? @db.Uuid
-  metadata    Json?   @db.JsonB
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt   DateTime? @db.Timestamptz(6)
+  /// Household member who owns the row. Optional. Restrict keeps the member row
+  /// while a record still points at it. Deactivation does not delete the member.
+  createdById String?   @db.Uuid
+  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  metadata    Json?     @db.JsonB
   label       String
 
   @@index([deletedAt])
@@ -33,7 +110,7 @@ model UserDataRecord {
 
 /// Whether a registered module is enabled on this instance.
 /// moduleId is the manifest id. Disabling sets enabled to false.
-/// This is instance configuration, not user content, so there is no deletedAt.
+/// This is instance-wide configuration, so there is no householdId or deletedAt.
 model InstanceModule {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   moduleId  String   @unique

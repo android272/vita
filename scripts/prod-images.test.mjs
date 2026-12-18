@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +10,20 @@ const root = fileURLToPath(rootUrl);
 
 function read(path) {
   return readFileSync(new URL(path, rootUrl), 'utf8');
+}
+
+/** Directories under apps/api/prisma/migrations that contain migration.sql. */
+function committedMigrationNames() {
+  const dir = join(root, 'apps/api/prisma/migrations');
+  return readdirSync(dir)
+    .filter((name) => {
+      try {
+        return statSync(join(dir, name, 'migration.sql')).isFile();
+      } catch {
+        return false;
+      }
+    })
+    .sort();
 }
 
 function serviceBlock(compose, name) {
@@ -196,6 +211,28 @@ test('production Compose pulls GHCR images and keeps data stores unpublished', (
   assert.match(read('.dockerignore'), /^\*\*\/\.env$/m);
 });
 
+test('committed migration names come from directories that contain migration.sql', () => {
+  const expected = committedMigrationNames();
+  assert.ok(expected.length > 0);
+  const listed = spawnSync('sh', ['scripts/committed-migrations.sh'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  assert.equal(listed.status, 0, listed.stderr);
+  const fromScript = listed.stdout.replace(/\r/g, '').trim().split('\n');
+  assert.deepEqual(fromScript, expected);
+  assert.deepEqual(fromScript, [...expected].sort());
+  for (const name of fromScript) {
+    assert.equal(
+      statSync(
+        join(root, 'apps/api/prisma/migrations', name, 'migration.sql'),
+      ).isFile(),
+      true,
+    );
+  }
+  assert.equal(fromScript.includes('migration_lock.toml'), false);
+});
+
 test('the production smoke script is valid shell and covers a fresh database', () => {
   const script = read('scripts/prod-stack-smoke.sh');
   assert.match(script, /^#!\/bin\/sh\n/);
@@ -204,8 +241,8 @@ test('the production smoke script is valid shell and covers a fresh database', (
   assert.match(script, /docker-compose\.prod\.build\.yml/);
   assert.match(script, /down -v/);
   assert.match(script, /_prisma_migrations/);
-  assert.match(script, /20261211054311_init/);
-  assert.match(script, /20261211223000_add_instance_module/);
+  assert.match(script, /scripts\/committed-migrations\.sh/);
+  assert.doesNotMatch(script, /2026\d{10}_/);
   assert.match(script, /files\.example:3999/);
   assert.match(script, /id -u/);
   assert.match(script, /pg_dump/);
@@ -232,6 +269,8 @@ test('the external database smoke script targets PostgreSQL 13 and Redis 6.2', (
   assert.match(script, /noeviction/);
   assert.match(script, /external\.example:3999/);
   assert.match(script, /docker-compose\.prod\.build\.yml/);
+  assert.match(script, /scripts\/committed-migrations\.sh/);
+  assert.doesNotMatch(script, /2026\d{10}_/);
   const syntax = spawnSync('sh', ['-n', 'scripts/prod-external-smoke.sh'], {
     cwd: root,
     encoding: 'utf8',

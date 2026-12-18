@@ -8,6 +8,7 @@ export default defineConfig({
       '**/node_modules/**',
       '**/.git/**',
       'test/database.e2e-spec.ts',
+      'test/accounts.e2e-spec.ts',
       'test/jobs.e2e-spec.ts',
       'test/modules.e2e-spec.ts',
     ],

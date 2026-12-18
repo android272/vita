@@ -4,12 +4,12 @@
 
 Vita is a self-hosted personal kitchen and health platform (myvita.dev). It centers on recipes, pantry inventory, meal planning, shopping lists, and food logging, with optional wellness modules. All data stays under the user’s control. The architecture is designed so new modules (and eventually plugins) can be added while sharing a single central database.
 
-One instance is one household. Phase 1 is the web app plus an installable PWA. Decisions that override older drafts are in [Phase 1 decisions](#phase-1-decisions) below and in DESIGN.md sections 2, 8, 9, 11, and 12. Read those before starting feature work.
+The data model is multi-household ready. Phase 1 UI stays single-household. Phase 1 is the web app plus an installable PWA. Decisions that override older drafts are in [Phase 1 decisions](#phase-1-decisions) below and in DESIGN.md sections 2, 8, 9, 11, and 12. Read those before starting feature work.
 
 ## Phase 1 decisions
 
 - **Clients:** Phase 1 is web + PWA. Flutter is deferred and is not part of Phase 1. Do not create `/apps/mobile`.
-- **Household:** One instance = one household. Recipes, pantry, meal plans, and shopping lists are shared. Food log entries record which member they belong to and are visible to the household.
+- **Household:** The database is multi-household ready. Instance-wide tables (USDA nutrition data, `InstanceSetting`, `InstanceModule`) have no `householdId`. Household-scoped tables (recipes, pantry, meal plans, shopping lists) carry a required `householdId`, and API queries scope them by the signed-in user's active household. Personal tables (food logs) carry `userId`. Phase 1 UI stays single-household: first-run setup creates one default household, new members join it, and a household switcher, invites, and cross-household sharing stay later work. `User.role` is the instance role (instance settings and modules). `HouseholdMember.role` is the role inside one household.
 - **Auth:** Password login is built into Vita (admin and member roles). SuperTokens is optional and is not required. 2FA is optional later.
 - **Nutrition:** USDA FoodData Central is the first nutrition source. Import it into PostgreSQL from the bulk download. Do not call USDA, or any nutrition API, at runtime. Custom foods are allowed. Imports use three layers: staging in the source’s own shape, one plain-code translator per source, and Vita’s own food tables (DESIGN.md section 7.1). Recipes, the pantry, and the food log read those tables. Do not build a general-purpose mapping engine or a configuration language for translations.
 - **Units:** All units are supported, with a default system (imperial or metric) and overrides at module and recipe level. There is no per-user unit preference in Phase 1.
@@ -21,7 +21,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 ## Core Principles
 
 - User owns and controls all data.
-- One instance is one household. Do not build multi-household support.
+- Scope data for multiple households now. Keep Phase 1 UI on one default household. Do not add a household switcher, invites, or cross-household privacy UI in Phase 1.
 - Modules access shared data through a clear service layer (no data silos). Kitchen modules feed each other: bought shopping items go into the pantry by default.
 - Phase 1 does not enforce privacy rules or module permissions. Any household member can edit and delete shared items. Phase 2 adds permission enforcement, admin control of module access, audit logging, and privacy options for the food log. Later phases add password-locked and hidden modules.
 - Self-hosted first. No required cloud account or external service.
@@ -30,7 +30,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 ## Tech Stack
 
 - Backend: NestJS + TypeScript + Prisma
-- Database: PostgreSQL (single source of truth, one household per instance)
+- Database: PostgreSQL (single source of truth; household-scoped rows carry `householdId`)
 - Cache / Jobs: Redis + BullMQ
 - Auth: built-in password login (SuperTokens optional, not required; 2FA optional later)
 - Web: Next.js (App Router) + Tailwind, including a PWA in Phase 1
@@ -57,7 +57,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - Feature flags control which modules are enabled.
 - Prefer extending shared entities over creating private data stores.
 - Design new modules so they could later be extracted as plugins.
-- One instance is one household. Do not scope shared kitchen records per user. Food log entries record the member they belong to and are visible to the household in Phase 1.
+- Instance-wide tables have no `householdId`. Household-scoped tables carry a required `householdId` and are queried for the signed-in user's active household. Personal tables such as food log entries carry `userId` and are visible to that household in Phase 1. Do not scope shared kitchen records by user.
 - Bought shopping items are added to the pantry by default.
 
 ## Coding Rules
@@ -100,6 +100,7 @@ One instance is one household. Phase 1 is the web app plus an installable PWA. D
 - Do not add Flutter or create `/apps/mobile` in Phase 1.
 - Do not require SuperTokens for login.
 - Do not add voting or ratings in Phase 1.
+- Do not add a household switcher, invites, or cross-household sharing UI in Phase 1. Do not omit `householdId` on household-scoped tables.
 
 ## Running Locally
 
