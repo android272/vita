@@ -139,9 +139,7 @@ migrations=$(
     "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name;" \
     | tr -d '\r'
 )
-expected='20261211054311_init
-20261211223000_add_instance_module
-20261218160000_add_user_household_and_instance_settings'
+expected=$(sh "$root/scripts/committed-migrations.sh")
 if [ "$migrations" != "$expected" ]; then
   printf 'Applied migrations:\n%s\n' "$migrations" >&2
   fail "External PostgreSQL did not receive the committed migrations."
