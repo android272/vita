@@ -101,4 +101,21 @@ describe('AppShellFrame', () => {
       screen.getAllByRole('link', { name: 'Home' }).length,
     ).toBeGreaterThan(0);
   });
+
+  it('renders account controls in the header', () => {
+    render(
+      <AppShellFrame
+        currentPath="/"
+        links={shellNavLinks(modules)}
+        status={{ kind: 'ready' }}
+        onRetry={vi.fn()}
+        headerAside={<button type="button">Log out</button>}
+      >
+        <p>Home body</p>
+      </AppShellFrame>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeTruthy();
+    expect(screen.getByText('Home body')).toBeTruthy();
+  });
 });

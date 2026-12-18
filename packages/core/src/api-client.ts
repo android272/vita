@@ -97,6 +97,11 @@ export interface ApiClient {
     input: ResetPasswordInput,
     signal?: AbortSignal,
   ): Promise<PasswordResetResult>;
+  setModuleEnabled(
+    id: string,
+    enabled: boolean,
+    signal?: AbortSignal,
+  ): Promise<ModuleSummary>;
 }
 
 export interface CreateApiClientOptions {
@@ -341,6 +346,41 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       );
       return parsePasswordReset(loaded.body, url, loaded.status);
     },
+
+    async setModuleEnabled(
+      id: string,
+      enabled: boolean,
+      signal?: AbortSignal,
+    ): Promise<ModuleSummary> {
+      const url = `${baseUrl}/modules/${encodeURIComponent(id)}`;
+      if (!MODULE_ID.test(id)) {
+        throw new ApiClientError(
+          `Module id "${id}" must be lowercase kebab-case.`,
+          { status: null, url },
+        );
+      }
+      const loaded = await readJson(fetchImpl, url, 'PATCH /modules/:id', {
+        method: 'PATCH',
+        headers: jsonHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify({ enabled }),
+        signal,
+      });
+      const summary = parseModuleSummary(
+        loaded.body,
+        url,
+        loaded.status,
+        'PATCH /modules/:id',
+      );
+      if (summary.id !== id) {
+        throw new ApiClientError(
+          `PATCH /modules/:id returned "${summary.id}" instead of "${id}".`,
+          { status: loaded.status, url },
+        );
+      }
+      return summary;
+    },
   };
 }
 
@@ -464,7 +504,12 @@ function parseModuleList(
   const modules: ModuleSummary[] = [];
   const seen = new Set<string>();
   for (let index = 0; index < value.length; index += 1) {
-    const summary = parseModuleSummary(value[index], index, url, status);
+    const summary = parseModuleSummary(
+      value[index],
+      url,
+      status,
+      `GET /modules item ${index}`,
+    );
     if (seen.has(summary.id)) {
       throw new ApiClientError(
         `GET /modules listed "${summary.id}" more than once.`,
@@ -479,41 +524,41 @@ function parseModuleList(
 
 function parseModuleSummary(
   value: unknown,
-  index: number,
   url: string,
   status: number,
+  label: string,
 ): ModuleSummary {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new ApiClientError(`GET /modules item ${index} must be an object.`, {
+    throw new ApiClientError(`${label} must be an object.`, {
       status,
       url,
     });
   }
 
   const record = value as Record<string, unknown>;
-  const id = requiredString(record, 'id', index, url, status);
+  const id = requiredString(record, 'id', label, url, status);
   if (!MODULE_ID.test(id)) {
     throw new ApiClientError(
-      `GET /modules item ${index} id "${id}" must be lowercase kebab-case.`,
+      `${label} id "${id}" must be lowercase kebab-case.`,
       { status, url },
     );
   }
 
-  const name = requiredString(record, 'name', index, url, status);
-  const description = requiredString(record, 'description', index, url, status);
-  const version = requiredString(record, 'version', index, url, status);
+  const name = requiredString(record, 'name', label, url, status);
+  const description = requiredString(record, 'description', label, url, status);
+  const version = requiredString(record, 'version', label, url, status);
   if (!MODULE_VERSION.test(version)) {
     throw new ApiClientError(
-      `GET /modules item ${index} version "${version}" must be major.minor.patch.`,
+      `${label} version "${version}" must be major.minor.patch.`,
       { status, url },
     );
   }
 
   if (typeof record.enabled !== 'boolean') {
-    throw new ApiClientError(
-      `GET /modules item ${index} enabled must be a boolean.`,
-      { status, url },
-    );
+    throw new ApiClientError(`${label} enabled must be a boolean.`, {
+      status,
+      url,
+    });
   }
 
   return {
@@ -521,7 +566,7 @@ function parseModuleSummary(
     name,
     description,
     version,
-    permissions: parsePermissions(record.permissions, index, url, status),
+    permissions: parsePermissions(record.permissions, label, url, status),
     enabled: record.enabled,
   };
 }
@@ -529,29 +574,29 @@ function parseModuleSummary(
 function requiredString(
   record: Record<string, unknown>,
   key: 'id' | 'name' | 'description' | 'version',
-  index: number,
+  label: string,
   url: string,
   status: number,
 ): string {
   const value = record[key];
   if (typeof value !== 'string' || value.trim() === '') {
-    throw new ApiClientError(
-      `GET /modules item ${index} ${key} must be a non-empty string.`,
-      { status, url },
-    );
+    throw new ApiClientError(`${label} ${key} must be a non-empty string.`, {
+      status,
+      url,
+    });
   }
   return value;
 }
 
 function parsePermissions(
   value: unknown,
-  index: number,
+  label: string,
   url: string,
   status: number,
 ): string[] {
   if (!Array.isArray(value)) {
     throw new ApiClientError(
-      `GET /modules item ${index} permissions must be an array of strings.`,
+      `${label} permissions must be an array of strings.`,
       { status, url },
     );
   }
@@ -560,7 +605,7 @@ function parsePermissions(
   for (const entry of value) {
     if (typeof entry !== 'string' || entry.trim() === '') {
       throw new ApiClientError(
-        `GET /modules item ${index} permissions must be an array of strings.`,
+        `${label} permissions must be an array of strings.`,
         { status, url },
       );
     }

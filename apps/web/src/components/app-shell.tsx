@@ -9,6 +9,7 @@ import {
 import {
   AppShellFrame,
   shellNavLinks,
+  type NavLink,
   type NavLinkRenderProps,
   type ShellStatus,
 } from '@vita/ui';
@@ -32,6 +33,10 @@ export interface AppShellProps {
   configError?: string | null;
   /** Tests pass a client. The shell otherwise builds one from apiBaseUrl. */
   client?: ApiClient;
+  /** Extra links after the module list. Instance admins get Users and Settings. */
+  accountLinks?: readonly NavLink[];
+  /** Signed-in account controls, such as the logout button. */
+  headerAside?: ReactNode;
 }
 
 interface LoadState {
@@ -45,6 +50,8 @@ export function AppShell({
   apiBaseUrl,
   configError = null,
   client,
+  accountLinks = [],
+  headerAside = null,
 }: AppShellProps): ReactElement {
   const pathname = usePathname() ?? '/';
   const abortRef = useRef<AbortController | null>(null);
@@ -108,11 +115,19 @@ export function AppShell({
     };
   }, [apiBaseUrl, client, configError, load, pathname]);
 
-  const links = useMemo(
-    () =>
-      state.modules === null ? shellNavLinks([]) : shellNavLinks(state.modules),
-    [state.modules],
-  );
+  const applyModule = useCallback((module: ModuleSummary) => {
+    setState((current) => ({
+      ...current,
+      modules: replaceModule(current.modules, module),
+      error: null,
+    }));
+  }, []);
+
+  const links = useMemo(() => {
+    const moduleLinks =
+      state.modules === null ? shellNavLinks([]) : shellNavLinks(state.modules);
+    return [...moduleLinks, ...accountLinks];
+  }, [accountLinks, state.modules]);
   const status = shellStatus(state);
   const contextValue = useMemo(
     () => ({
@@ -122,8 +137,9 @@ export function AppShell({
       reload: () => {
         void load();
       },
+      applyModule,
     }),
-    [load, state.error, state.loading, state.modules],
+    [applyModule, load, state.error, state.loading, state.modules],
   );
 
   return (
@@ -144,6 +160,7 @@ export function AppShell({
           void load();
         }}
         linkComponent={ShellLink}
+        headerAside={headerAside}
       >
         {children}
       </AppShellFrame>
@@ -197,6 +214,27 @@ function resolveApi(
     throw new Error('API base URL is not configured.');
   }
   return createApiClient({ baseUrl: apiBaseUrl });
+}
+
+function replaceModule(
+  modules: readonly ModuleSummary[] | null,
+  module: ModuleSummary,
+): ModuleSummary[] {
+  if (modules === null) {
+    return [module];
+  }
+  let found = false;
+  const next = modules.map((current) => {
+    if (current.id !== module.id) {
+      return current;
+    }
+    found = true;
+    return module;
+  });
+  if (!found) {
+    next.push(module);
+  }
+  return next;
 }
 
 function shellStatus(state: LoadState): ShellStatus {

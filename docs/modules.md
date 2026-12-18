@@ -124,3 +124,5 @@ The web shell reads `GET /modules` through the hand-written client in `packages/
 Navigation lists modules whose `enabled` flag is true, in the order `GET /modules` returns them. A module that is turned off is left out of the sidebar and the phone tab bar. Home stays. Opening a turned-off module by URL shows that it is off. An id that is not registered shows that no module has that id.
 
 The browser calls `NEXT_PUBLIC_API_URL`. The server reads that variable when it renders the shell, and the page passes the URL to the client. `WEB_ORIGIN` is the origin the API sends in `Access-Control-Allow-Origin`. It must be the origin of the web app, including the port. Requests with no `Origin` header, such as curl, are unchanged.
+
+Instance admins turn modules on and off from Settings, on the Modules tab. That page calls `PATCH /modules/:id` through `createApiClient`. The shell replaces that module in the list it already loaded, so the sidebar and the phone tab bar update with the response. A member does not see Settings. The client method is `setModuleEnabled`.

@@ -8,6 +8,8 @@ export interface ModulesContextValue {
   errorMessage: string | null;
   loading: boolean;
   reload: () => void;
+  /** Replaces one module in the list the shell already loaded. */
+  applyModule: (module: ModuleSummary) => void;
 }
 
 export const ModulesContext = createContext<ModulesContextValue | null>(null);

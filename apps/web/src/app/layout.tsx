@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { AppShell } from '../components/app-shell';
+import { AuthGate } from '../components/auth-gate';
 import { readWebApiBaseUrl } from '../lib/api-base-url';
 import './globals.css';
 
@@ -20,12 +20,12 @@ export default function RootLayout({
   return (
     <html lang="en" className="h-full antialiased">
       <body className="min-h-dvh">
-        <AppShell
+        <AuthGate
           apiBaseUrl={config.apiBaseUrl}
           configError={config.configError}
         >
           {children}
-        </AppShell>
+        </AuthGate>
       </body>
     </html>
   );

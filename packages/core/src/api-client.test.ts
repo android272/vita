@@ -318,4 +318,45 @@ describe('createApiClient', () => {
       }).listUsers(),
     ).rejects.toThrow(/password hash/);
   });
+
+  it('enables a module with the exact enabled body', async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const fetchImpl: ApiFetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      return jsonResponse({ ...sample, enabled: true });
+    };
+
+    const updated = await createApiClient({
+      baseUrl: 'http://localhost:3001',
+      fetch: fetchImpl,
+    }).setModuleEnabled('sample', true);
+
+    expect(updated.enabled).toBe(true);
+    expect(updated.id).toBe('sample');
+    expect(calls[0]?.url).toBe('http://localhost:3001/modules/sample');
+    expect(calls[0]?.init?.method).toBe('PATCH');
+    expect(calls[0]?.init?.credentials).toBe('include');
+    expect(calls[0]?.init?.body).toBe('{"enabled":true}');
+  });
+
+  it('reports a module toggle failure and rejects a bad id', async () => {
+    const fetchImpl: ApiFetch = async () =>
+      jsonResponse({ message: 'Admin role is required.' }, 403);
+
+    await expect(
+      createApiClient({
+        baseUrl: 'http://localhost:3001',
+        fetch: fetchImpl,
+      }).setModuleEnabled('sample', false),
+    ).rejects.toThrow(
+      /PATCH \/modules\/:id failed \(403\): Admin role is required/,
+    );
+
+    await expect(
+      createApiClient({
+        baseUrl: 'http://localhost:3001',
+        fetch: fetchImpl,
+      }).setModuleEnabled('Not A Module', true),
+    ).rejects.toThrow(/lowercase kebab-case/);
+  });
 });

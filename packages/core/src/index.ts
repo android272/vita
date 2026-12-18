@@ -10,4 +10,15 @@ export type {
   UpdateUserInput,
 } from './api-client.js';
 export { createApiHealthReport, createHealthStatus } from './health.js';
-export type { ApiHealthReport, HealthStatus, ModuleSummary } from '@vita/types';
+export { isUserRole } from '@vita/types';
+export type {
+  ApiHealthReport,
+  AuthProfile,
+  CreatedUserResult,
+  HealthStatus,
+  ModuleSummary,
+  PasswordResetResult,
+  SetupResult,
+  UserAccount,
+  UserRole,
+} from '@vita/types';
