@@ -87,7 +87,7 @@ A module that is not one of the five core kitchen ids starts disabled until an a
 
 `PATCH /modules/:id` changes one module. The body is `{ "enabled": true }` or `{ "enabled": false }`. Anything else is `400`. An id that is not registered is `404` with `Module <id> is not registered.` An id that is not lowercase kebab-case is `400`.
 
-The route is admin-only. Household login is not built yet, so a request with no role is allowed. When auth sets `request.user.role`, only `admin` is allowed. Any other role gets `403` with `Admin role is required to enable or disable modules.` The guard is `AdminGuard` in `apps/api/src/registry/admin.guard.ts`. Replace the role lookup when password login lands. Do not add a second auth check beside it.
+The route is admin-only. Household login is not built yet, so a request with no role is allowed. Account roles stored on `User` are `ADMIN` and `MEMBER`. This stub still checks the placeholder `admin` until password login replaces the lookup. When auth sets `request.user.role`, only `admin` is allowed. Any other role gets `403` with `Admin role is required to enable or disable modules.` The guard is `AdminGuard` in `apps/api/src/registry/admin.guard.ts`. Replace the role lookup when password login lands. Do not add a second auth check beside it.
 
 If the database cannot be read, module routes and `GET /modules` return `503` with `Module registry could not read enabled state: ...`. The API stays up so `GET /health` can still report the outage. The error redacts `postgresql://` and `redis://` URLs. A missing enabled row is the same `503`. The registry does not guess the default once startup has finished.
 

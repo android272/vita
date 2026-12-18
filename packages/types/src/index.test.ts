@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isUserRole,
+  USER_ROLES,
   VITA_SERVICE_NAME,
+  type HouseholdSummary,
+  type InstanceSettingRecord,
   type ModuleManifest,
   type ModuleSummary,
+  type UserAccount,
 } from './index.js';
 
 describe('VITA_SERVICE_NAME', () => {
@@ -50,5 +55,38 @@ describe('ModuleSummary', () => {
 
     expect(summary.enabled).toBe(false);
     expect(summary.permissions).toEqual([]);
+  });
+});
+
+describe('UserAccount', () => {
+  it('recognizes the stored household roles', () => {
+    expect(USER_ROLES).toEqual(['ADMIN', 'MEMBER']);
+    expect(isUserRole('ADMIN')).toBe(true);
+    expect(isUserRole('MEMBER')).toBe(true);
+    expect(isUserRole('admin')).toBe(false);
+    expect(isUserRole('member')).toBe(false);
+  });
+
+  it('describes a member without a password hash', () => {
+    const account: UserAccount = {
+      id: '00000000-0000-4000-8000-000000000001',
+      email: 'ada@example.com',
+      username: null,
+      displayName: 'Ada',
+      role: 'MEMBER',
+      active: true,
+    };
+    const household: HouseholdSummary = {
+      id: '00000000-0000-4000-8000-000000000002',
+      name: 'Ada household',
+    };
+    const setting: InstanceSettingRecord = {
+      key: 'unitSystem',
+      value: 'metric',
+    };
+
+    expect(account).not.toHaveProperty('passwordHash');
+    expect(household.name).toBe('Ada household');
+    expect(setting.value).toBe('metric');
   });
 });

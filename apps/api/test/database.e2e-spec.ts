@@ -9,6 +9,7 @@ import {
   RecordNotFoundError,
   UserDataRecordRepository,
 } from '../src/repository/user-data-record.repository.js';
+import { UserRepository } from '../src/repository/user.repository.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -27,13 +28,22 @@ if (redisUrl === undefined || redisUrl.trim() === '') {
 describe('PostgreSQL', () => {
   let prisma: PrismaService;
   let repository: UserDataRecordRepository;
+  let users: UserRepository;
   const label = `convention-${crypto.randomUUID()}`;
-  const createdById = crypto.randomUUID();
+  let createdById = '';
 
   beforeAll(async () => {
     prisma = new PrismaService();
     await prisma.$connect();
     repository = new UserDataRecordRepository(prisma);
+    users = new UserRepository(prisma);
+    const owner = await users.create({
+      username: `owner-${label}`,
+      displayName: 'Record owner',
+      role: 'MEMBER',
+      passwordHash: 'stored-hash-value',
+    });
+    createdById = owner.id;
   });
 
   afterAll(async () => {
@@ -41,6 +51,9 @@ describe('PostgreSQL', () => {
       return;
     }
     await prisma.userDataRecord.deleteMany({ where: { label } });
+    if (createdById !== '') {
+      await prisma.user.delete({ where: { id: createdById } });
+    }
     await prisma.$disconnect();
   });
 
@@ -78,6 +91,13 @@ describe('PostgreSQL', () => {
     });
     expect(stored).not.toBeNull();
     expect(stored?.deletedAt).toBeInstanceOf(Date);
+
+    await expect(
+      repository.create({
+        label: `${label}-missing-owner`,
+        createdById: crypto.randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: 'P2003' });
   });
 
   it('GET /health returns 200 when PostgreSQL is reachable', async () => {

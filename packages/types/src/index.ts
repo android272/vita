@@ -63,3 +63,40 @@ export interface ModuleSummary {
   permissions: string[];
   enabled: boolean;
 }
+
+/** Household login role. Phase 1 stores it and does not enforce module permissions. */
+export const USER_ROLES = ['ADMIN', 'MEMBER'] as const;
+
+export type UserRole = (typeof USER_ROLES)[number];
+
+export function isUserRole(value: string): value is UserRole {
+  return (USER_ROLES as readonly string[]).includes(value);
+}
+
+/**
+ * Household member as shown to clients.
+ * The password hash is never part of this type.
+ */
+export interface UserAccount {
+  id: string;
+  email: string | null;
+  username: string | null;
+  displayName: string;
+  role: UserRole;
+  active: boolean;
+}
+
+/** The one household on this instance. */
+export interface HouseholdSummary {
+  id: string;
+  name: string;
+}
+
+export type JsonValue =
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+/** One instance setting. `value` is the JSON stored for `key`. */
+export interface InstanceSettingRecord {
+  key: string;
+  value: JsonValue;
+}

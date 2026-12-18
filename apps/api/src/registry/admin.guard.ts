@@ -13,6 +13,8 @@ interface RequestWithUser {
 
 /**
  * Household auth does not exist yet, so a request with no role is allowed.
+ * Stored account roles are ADMIN and MEMBER. This stub still checks the
+ * placeholder `admin` until password login replaces the lookup.
  * When auth sets `request.user.role`, only `admin` may change modules.
  * Any other role is rejected here.
  */

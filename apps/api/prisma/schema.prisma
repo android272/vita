@@ -14,17 +14,70 @@ datasource db {
   provider = "postgresql"
 }
 
+/// Household login role. Phase 1 stores the role and does not enforce module permissions.
+enum UserRole {
+  ADMIN
+  MEMBER
+}
+
+/// Single allowed value. Household.singleton is unique, so the table can hold one row.
+enum HouseholdSingleton {
+  ONLY
+}
+
+/// Household member account. Deactivation sets active to false.
+/// The row stays, because food log entries will reference the member.
+/// This is not content, so there is no deletedAt.
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Login identity. At least one of email or username is required.
+  /// The repository stores both trimmed and lowercased.
+  email        String?  @unique
+  username     String?  @unique
+  displayName  String
+  role         UserRole
+  active       Boolean  @default(true)
+  /// Argon2id hash, written by the auth layer. This model only stores it.
+  passwordHash String
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+
+  createdRecords UserDataRecord[]
+}
+
+/// The one household on this instance. singleton is always ONLY and unique,
+/// which is what rejects a second row. Shared kitchen data is not keyed by household.
+model Household {
+  id        String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  singleton HouseholdSingleton @unique @default(ONLY)
+  name      String
+  createdAt DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime           @updatedAt @db.Timestamptz(6)
+}
+
+/// Instance configuration as a key and a JSON value. Not user content, so there is no deletedAt.
+/// Keys are case-sensitive. unitSystem and other product keys are written by later features.
+model InstanceSetting {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key       String   @unique
+  value     Json     @db.JsonB
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+}
+
 /// Reference user-data row. Later product tables copy these columns.
 /// This table exists so the shared repository helper can be tested against a
 /// real row. Do not store recipes, pantry items, or other product data here.
 model UserDataRecord {
-  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  createdAt DateTime  @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
-  deletedAt DateTime? @db.Timestamptz(6)
-  /// Household member who owns the row. Nullable, and not a foreign key, until the User model exists.
-  createdById String? @db.Uuid
-  metadata    Json?   @db.JsonB
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt   DateTime? @db.Timestamptz(6)
+  /// Household member who owns the row. Optional. Restrict keeps the member row
+  /// while a record still points at it. Deactivation does not delete the member.
+  createdById String?   @db.Uuid
+  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  metadata    Json?     @db.JsonB
   label       String
 
   @@index([deletedAt])

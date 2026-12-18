@@ -41,17 +41,49 @@ Imported reference data, including USDA FoodData Central rows, is not user data.
 
 `InstanceModule` stores whether a registered module is enabled on this instance. It uses a UUID primary key, `createdAt`, and `updatedAt`. It does not use `deletedAt` or `createdById`. Disabling a module sets `enabled` to false and keeps the row, so the choice survives a restart. The manifest id lives in `moduleId`. See [modules.md](modules.md).
 
+`InstanceSetting` stores other instance configuration as a case-sensitive `key` and a JSONB `value`. It uses the same id and timestamps, and it does not use `deletedAt` or `createdById`. Keys are trimmed and cannot contain whitespace. `unitSystem` and other product keys are written by later features. This table does not ship with default rows.
+
+## Accounts
+
+`User` is a household member. One instance has one household, so a user is not scoped to a household id.
+
+| Column         | Meaning                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| `email`        | Optional login identity. Unique. Stored trimmed and lowercased.                                   |
+| `username`     | Optional login identity. Unique. Stored trimmed and lowercased.                                   |
+| `displayName`  | Name shown to the household. Required.                                                            |
+| `role`         | `ADMIN` or `MEMBER`. Phase 1 stores the role and does not enforce module permissions.             |
+| `active`       | `true` until the member is deactivated. The row stays so later food log entries can reference it. |
+| `passwordHash` | Stored hash. The auth layer writes an argon2id hash. This table does not hash passwords.          |
+
+At least one of `email` or `username` is required. The user repository rejects a row with neither. PostgreSQL unique indexes allow many nulls, so several members can omit email, or omit username, as long as the other identity is unique.
+
+Accounts are not soft-deleted. Deactivate sets `active` to false, and reactivate sets it back to true. That matches member management, which turns a member off and on again. Content tables still use `deletedAt`. The repository does not enforce last-admin protection. That belongs to the admin service.
+
+`UserRepository` creates a member, finds one by id, email, or username (including inactive members), and deactivates or reactivates. HTTP handlers must return `UserAccount` from `@vita/types`, which has no `passwordHash`. Do not log the hash.
+
+The module admin stub still checks the placeholder role `admin` until password login replaces that lookup. Stored roles are `ADMIN` and `MEMBER`.
+
+## Household
+
+`Household` is a single row: the household name, a UUID id, and timestamps. It is instance configuration, so it has no `deletedAt`.
+
+The column `singleton` is a one-value enum, `ONLY`, and it is unique. PostgreSQL therefore rejects a second row. Shared kitchen rows do not store a household id. Do not add one.
+
+`bootstrapHousehold` in `apps/api/src/repository/bootstrap-household.ts` is the seed and bootstrap helper. It inserts the row when the instance has none. A later call returns that row and does not change the name. Rename with `HouseholdRepository.rename`. First-run setup will pass the name the admin chooses. Do not insert a household from a migration.
+
 ## Ownership
 
 When a household member owns a row, store:
 
 ```prisma
 createdById String? @db.Uuid
+createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: Restrict)
 ```
 
-The foreign key to `User` arrives with the user model. Until then the column is a nullable UUID and is not a relation.
+`createdById` is an optional foreign key to `User`. `ON DELETE RESTRICT` keeps the member while a row still points at them. Deactivation does not delete the member, so owned rows keep their author.
 
-Shared kitchen records (recipes, pantry, meal plans, shopping lists) belong to the household, not to one member. Give them `createdById` only when a member actually owns that row. Food log entries record the member they belong to. Do not add food-log privacy columns in Phase 1.
+Shared kitchen records (recipes, pantry, meal plans, shopping lists) belong to the household, not to one member. Give them `createdById` only when a member actually owns that row. Food log entries are the exception that records the member they belong to, with `userId`, and they are visible to the household in Phase 1. Do not add `userId` to shared kitchen rows to scope them. Do not add food-log privacy columns in Phase 1.
 
 One instance is one household. Do not add a household id to shared kitchen rows.
 
@@ -112,7 +144,7 @@ Connection errors are logged. Messages returned by `/health` redact `postgresql:
 
 ## Tests
 
-`pnpm test` does not need PostgreSQL or Redis. `pnpm test:db` applies migrations and then checks that `PrismaService` connects and that `UserDataRecordRepository` hides a soft-deleted row. It also requests `GET /health`, which checks Redis, so Redis has to be up.
+`pnpm test` does not need PostgreSQL or Redis. It checks account input rules, the public user view (no password hash), and the household and setting validators. `pnpm test:db` applies migrations and then checks that `PrismaService` connects, that `UserDataRecordRepository` hides a soft-deleted row, and that a `createdById` must reference a real user. It also checks the single household row, user create/find/deactivate, and instance settings. It requests `GET /health`, which checks Redis, so Redis has to be up.
 
 ```bash
 docker compose up -d postgres redis
