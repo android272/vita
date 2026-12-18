@@ -206,6 +206,10 @@ test('the production smoke script is valid shell and covers a fresh database', (
   assert.match(script, /_prisma_migrations/);
   assert.match(script, /20261211054311_init/);
   assert.match(script, /20261211223000_add_instance_module/);
+  assert.match(
+    script,
+    /20261218160000_add_user_household_and_instance_settings/,
+  );
   assert.match(script, /files\.example:3999/);
   assert.match(script, /id -u/);
   assert.match(script, /pg_dump/);

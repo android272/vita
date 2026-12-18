@@ -140,7 +140,8 @@ migrations=$(
     | tr -d '\r'
 )
 expected='20261211054311_init
-20261211223000_add_instance_module'
+20261211223000_add_instance_module
+20261218160000_add_user_household_and_instance_settings'
 if [ "$migrations" != "$expected" ]; then
   printf 'Applied migrations:\n%s\n' "$migrations" >&2
   fail "External PostgreSQL did not receive the committed migrations."
