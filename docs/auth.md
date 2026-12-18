@@ -2,13 +2,78 @@
 
 Password login is built into the API. SuperTokens is not required. Two-factor authentication is not part of Phase 1. Login runs through a list of `LoginFactor`s in `apps/api/src/auth/login-factor.ts`. Password is the only factor. A later TOTP factor implements the same interface and is added to that list. A session is created only after every required factor accepts the attempt.
 
-There is no account-registration route here. First-run setup creates the first admin. This document covers signing in, the session cookie, and the admin check.
+A fresh database has no login. `POST /setup` creates the first admin. After that, an instance admin creates the other accounts. This document covers setup, user management, signing in, the session cookie, and the admin check.
 
 ## Passwords
 
 Passwords are hashed with Argon2id (19 MiB of memory, 2 passes, 1 lane) by `PasswordHasher`. The hash is stored on `User.passwordHash`. The API never returns it and does not write the password or the hash to logs. A failed login says `Invalid credentials.` for a wrong password, an unknown identifier, and an inactive account.
 
 An identifier that contains `@` is the email. Anything else is the username. Both are trimmed and lowercased before lookup.
+
+## Password policy for new accounts
+
+Login checks the stored hash and does not apply this policy to passwords that are already saved. Setup, creating a user, and resetting a password do.
+
+A password that the caller sends must be 12 to 1024 characters, must not contain control characters, and must not be a guessable password or the account's email, username, or display name. Guessable means a short blocklist (`password`, `admin`, `changeme`, `vita`, `secret`, and the other entries in `apps/api/src/auth/password-policy.ts`), that word plus up to six trailing digits, an all-digit password, or a password made of one repeated character. Spaces are removed only for that comparison, so a passphrase can contain spaces. The error does not repeat the password.
+
+There is no default password. Omit `password` and the API generates a 24-character password with `crypto.randomInt`, returns it once in the response, and stores only the Argon2id hash. Sending `""` or `null` is `400`. A later `GET` does not return the password. The web client omits the field when the caller did not set one, so it does not invent one either.
+
+## First-run setup
+
+`GET /setup/status` is public. It returns `{ "complete": false }` until any user with instance role `ADMIN` exists, including an admin who was later marked inactive. It returns `{ "complete": true }` after that. It does not require a session.
+
+`POST /setup` is public only until setup completes. The body is:
+
+```json
+{
+  "displayName": "Ada",
+  "householdName": "Home",
+  "email": "ada@example.com",
+  "username": "ada",
+  "password": "correct horse battery staple"
+}
+```
+
+`email` and `username` are optional, and at least one is required. `password` is optional and follows the policy above. `role` is ignored. The new user is always instance `ADMIN`, and the household membership is always household `ADMIN`. Those are different columns.
+
+The call creates the admin, creates the default household when the instance has none, and otherwise renames the earliest household to `householdName`. It links the admin to that household. The three writes commit in one transaction. An advisory lock (`vita.setup`) serializes concurrent calls, and the second call sees the admin and returns `409` with `Setup is already complete.` A race cannot create two admins. Setup stays closed after that, including when the only admin is inactive. Deactivating the last active admin through the admin API is refused, so a normal install keeps one active admin.
+
+- `201` with `user`, `household`, and `membership`. `password` is included only when the server generated it.
+- `400` for a bad body or a password that fails the policy.
+- `409` when an admin already exists, or when the email or username is already taken.
+- The response never includes `passwordHash` or a password the caller sent.
+
+The response does not sign the admin in. They use `POST /auth/login`.
+
+## Managing users
+
+These routes need a session whose instance role is `ADMIN`. `AuthGuard` and `AdminGuard` both run. A household admin who is an instance member is forbidden. No session is `401` with `Authentication is required.` An instance member is `403` with `Admin role is required.`
+
+`GET /users` lists every account, including inactive ones, earliest first. The list is `UserAccount` objects. It has no password and no password hash.
+
+`POST /users` creates an account and links it to the default household (the earliest one). Phase 1 has that one household, so the new person can sign in and land there. The body is:
+
+```json
+{
+  "displayName": "Sam",
+  "role": "MEMBER",
+  "username": "sam",
+  "householdRole": "ADMIN",
+  "password": "correct horse battery staple"
+}
+```
+
+`role` is `User.role`, the instance role, and it is required. `householdRole` is `HouseholdMember.role`. When it is omitted, the membership uses the same value as `role`. Sending a different `householdRole` stores the two roles independently. Changing `User.role` later does not change `HouseholdMember.role`. `password` follows the same generate-or-require rule as setup. The response is `user`, `membership`, and `password` only when generated.
+
+`PATCH /users/:id` changes `displayName`, `role`, or both. It does not change the household role.
+
+`POST /users/:id/deactivate` sets `active` to false and revokes every open session in the same transaction, so an existing cookie stops working. `POST /users/:id/reactivate` sets `active` back to true and does not clear `revokedAt`. The person signs in again. A deactivated user who tries to log in gets the same `401` `Invalid credentials.` as a wrong password.
+
+`POST /users/:id/password` sets a new password. The body is `{ "password": "..." }` or `{}` to generate one. The hash is Argon2id. Open sessions are revoked in the same transaction. The old password stops working.
+
+The last active instance admin cannot be demoted (`role` set to `MEMBER`) or deactivated. The check counts `User.role = ADMIN` and `active = true` inside a transaction locked with `vita.instance-admins`, so two parallel demotions cannot remove both of the last two admins. The response is `409`. Updating that admin's display name is allowed. Accounts are not deleted. Deactivation is how an admin turns a person off.
+
+Creating a user before setup is not available to an anonymous caller (`401`). After setup, a missing default household is `409`. An unknown user id is `404`. A duplicate email or username is `409`.
 
 ## Sessions
 
@@ -81,7 +146,7 @@ Household-scoped queries use this id. Phase 1 has no household switcher. `active
 Enabling or disabling a module is instance administration. `AdminGuard` on `PATCH /modules/:id` requires a session whose instance role is `ADMIN`.
 
 - No session: `401` `Authentication is required.`
-- Instance `MEMBER`: `403` `Admin role is required to enable or disable modules.` A household admin who is an instance member is still forbidden.
+- Instance `MEMBER`: `403` `Admin role is required.` A household admin who is an instance member is still forbidden. The same guard protects user management.
 - Instance `ADMIN`: allowed, including when their household role is `MEMBER`.
 
 `GET /modules` stays available without a session so the shell can list modules. Phase 1 still does not enforce module permission declarations.

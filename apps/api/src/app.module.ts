@@ -7,9 +7,18 @@ import { HealthService } from './health.service.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RegistryModule } from './registry/registry.module.js';
+import { SetupModule } from './setup/setup.module.js';
+import { UsersModule } from './users/users.module.js';
 
 @Module({
-  imports: [PrismaModule, JobsModule, RegistryModule, AuthModule],
+  imports: [
+    PrismaModule,
+    JobsModule,
+    RegistryModule,
+    AuthModule,
+    SetupModule,
+    UsersModule,
+  ],
   controllers: [AppController, HealthController],
   providers: [AppService, HealthService],
 })

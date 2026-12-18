@@ -15,6 +15,7 @@ export default defineConfig({
       'test/auth.e2e-spec.ts',
       'test/jobs.e2e-spec.ts',
       'test/modules.e2e-spec.ts',
+      'test/setup.e2e-spec.ts',
     ],
   },
 });

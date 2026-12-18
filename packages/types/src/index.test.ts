@@ -11,6 +11,9 @@ import {
   type ModuleManifest,
   type ModuleSummary,
   type AuthProfile,
+  type CreatedUserResult,
+  type SetupResult,
+  type SetupStatus,
   type UserAccount,
 } from './index.js';
 
@@ -112,5 +115,23 @@ describe('UserAccount', () => {
     expect(membership.role).toBe('MEMBER');
     expect(household.name).toBe('Ada household');
     expect(setting.value).toBe('metric');
+
+    const status: SetupStatus = { complete: false };
+    const setup: SetupResult = {
+      user: account,
+      household,
+      membership: { ...membership, role: 'ADMIN' },
+    };
+    const created: CreatedUserResult = {
+      user: { ...account, role: 'MEMBER' },
+      membership,
+      password: 'issued-once',
+    };
+    expect(status.complete).toBe(false);
+    expect(setup.membership.role).toBe('ADMIN');
+    expect(setup.password).toBeUndefined();
+    expect(created.user.role).toBe('MEMBER');
+    expect(created.membership.role).toBe('MEMBER');
+    expect(created.password).toBe('issued-once');
   });
 });

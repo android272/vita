@@ -78,6 +78,16 @@ export class UserRepository {
   }
 
   /**
+   * Every account, including inactive ones, earliest first.
+   * HTTP handlers map these through toUserAccount so the hash stays here.
+   */
+  list(): Promise<User[]> {
+    return this.prisma.user.findMany({
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  /**
    * Login lookup. Email when the identifier contains `@`, otherwise username.
    * Includes inactive accounts. The auth layer decides whether they can sign in.
    */
@@ -115,6 +125,16 @@ export class UserRepository {
       data: { active },
     });
   }
+}
+
+/** Maps a unique-constraint failure to the public already-exists error. */
+export function userConflict(
+  error: unknown,
+): UserAlreadyExistsError | undefined {
+  if (!isUniqueConstraintError(error)) {
+    return undefined;
+  }
+  return new UserAlreadyExistsError(identityField(error));
 }
 
 function identityField(error: unknown): 'email' | 'username' | undefined {

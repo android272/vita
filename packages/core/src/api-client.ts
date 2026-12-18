@@ -1,4 +1,22 @@
-import type { AuthProfile, ModuleSummary } from '@vita/types';
+import type {
+  AuthProfile,
+  CreatedUserResult,
+  HouseholdRole,
+  ModuleSummary,
+  PasswordResetResult,
+  SetupResult,
+  SetupStatus,
+  UserAccount,
+  UserRole,
+} from '@vita/types';
+import {
+  parseCreatedUser,
+  parsePasswordReset,
+  parseSetupResult,
+  parseSetupStatus,
+  parseUserAccount,
+  parseUserList,
+} from './account-response.js';
 import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuthProfile } from './auth-profile.js';
@@ -26,11 +44,59 @@ export interface LoginInput {
   password: string;
 }
 
+export interface SetupInput {
+  displayName: string;
+  householdName: string;
+  email?: string;
+  username?: string;
+  /** Omit to have the server generate a password and return it once. */
+  password?: string;
+}
+
+export interface CreateUserInput {
+  displayName: string;
+  role: UserRole;
+  email?: string;
+  username?: string;
+  householdRole?: HouseholdRole;
+  /** Omit to have the server generate a password and return it once. */
+  password?: string;
+}
+
+export interface UpdateUserInput {
+  displayName?: string;
+  role?: UserRole;
+}
+
+export interface ResetPasswordInput {
+  /** Omit to have the server generate a password and return it once. */
+  password?: string;
+}
+
 export interface ApiClient {
   listModules(signal?: AbortSignal): Promise<ModuleSummary[]>;
   login(input: LoginInput, signal?: AbortSignal): Promise<AuthProfile>;
   logout(signal?: AbortSignal): Promise<void>;
   me(signal?: AbortSignal): Promise<AuthProfile>;
+  setupStatus(signal?: AbortSignal): Promise<SetupStatus>;
+  setup(input: SetupInput, signal?: AbortSignal): Promise<SetupResult>;
+  listUsers(signal?: AbortSignal): Promise<UserAccount[]>;
+  createUser(
+    input: CreateUserInput,
+    signal?: AbortSignal,
+  ): Promise<CreatedUserResult>;
+  updateUser(
+    id: string,
+    input: UpdateUserInput,
+    signal?: AbortSignal,
+  ): Promise<UserAccount>;
+  deactivateUser(id: string, signal?: AbortSignal): Promise<UserAccount>;
+  reactivateUser(id: string, signal?: AbortSignal): Promise<UserAccount>;
+  resetUserPassword(
+    id: string,
+    input: ResetPasswordInput,
+    signal?: AbortSignal,
+  ): Promise<PasswordResetResult>;
 }
 
 export interface CreateApiClientOptions {
@@ -156,7 +222,181 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       });
       return readAuthProfile(response, url);
     },
+
+    async setupStatus(signal?: AbortSignal): Promise<SetupStatus> {
+      const url = `${baseUrl}/setup/status`;
+      const loaded = await readJson(fetchImpl, url, 'GET /setup/status', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      return parseSetupStatus(loaded.body, url, loaded.status);
+    },
+
+    async setup(input: SetupInput, signal?: AbortSignal): Promise<SetupResult> {
+      const url = `${baseUrl}/setup`;
+      const loaded = await readJson(fetchImpl, url, 'POST /setup', {
+        method: 'POST',
+        headers: jsonHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify({
+          displayName: input.displayName,
+          householdName: input.householdName,
+          email: input.email,
+          username: input.username,
+          password: input.password,
+        }),
+        signal,
+      });
+      return parseSetupResult(loaded.body, url, loaded.status);
+    },
+
+    async listUsers(signal?: AbortSignal): Promise<UserAccount[]> {
+      const url = `${baseUrl}/users`;
+      const loaded = await readJson(fetchImpl, url, 'GET /users', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      return parseUserList(loaded.body, url, loaded.status);
+    },
+
+    async createUser(
+      input: CreateUserInput,
+      signal?: AbortSignal,
+    ): Promise<CreatedUserResult> {
+      const url = `${baseUrl}/users`;
+      const loaded = await readJson(fetchImpl, url, 'POST /users', {
+        method: 'POST',
+        headers: jsonHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify({
+          displayName: input.displayName,
+          role: input.role,
+          email: input.email,
+          username: input.username,
+          householdRole: input.householdRole,
+          password: input.password,
+        }),
+        signal,
+      });
+      return parseCreatedUser(loaded.body, url, loaded.status);
+    },
+
+    async updateUser(
+      id: string,
+      input: UpdateUserInput,
+      signal?: AbortSignal,
+    ): Promise<UserAccount> {
+      const url = `${baseUrl}/users/${encodeURIComponent(id)}`;
+      const loaded = await readJson(fetchImpl, url, 'PATCH /users/:id', {
+        method: 'PATCH',
+        headers: jsonHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify(input),
+        signal,
+      });
+      return parseUserAccount(loaded.body, url, loaded.status, 'Updated user');
+    },
+
+    async deactivateUser(
+      id: string,
+      signal?: AbortSignal,
+    ): Promise<UserAccount> {
+      return postUserAction(fetchImpl, baseUrl, id, 'deactivate', signal);
+    },
+
+    async reactivateUser(
+      id: string,
+      signal?: AbortSignal,
+    ): Promise<UserAccount> {
+      return postUserAction(fetchImpl, baseUrl, id, 'reactivate', signal);
+    },
+
+    async resetUserPassword(
+      id: string,
+      input: ResetPasswordInput,
+      signal?: AbortSignal,
+    ): Promise<PasswordResetResult> {
+      const url = `${baseUrl}/users/${encodeURIComponent(id)}/password`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /users/:id/password',
+        {
+          method: 'POST',
+          headers: jsonHeaders(),
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ password: input.password }),
+          signal,
+        },
+      );
+      return parsePasswordReset(loaded.body, url, loaded.status);
+    },
   };
+}
+
+function jsonHeaders(): Record<string, string> {
+  return {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+}
+
+async function postUserAction(
+  fetchImpl: ApiFetch,
+  baseUrl: string,
+  id: string,
+  action: 'deactivate' | 'reactivate',
+  signal: AbortSignal | undefined,
+): Promise<UserAccount> {
+  const url = `${baseUrl}/users/${encodeURIComponent(id)}/${action}`;
+  const label = `POST /users/:id/${action}`;
+  const loaded = await readJson(fetchImpl, url, label, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    credentials: 'include',
+    cache: 'no-store',
+    signal,
+  });
+  return parseUserAccount(loaded.body, url, loaded.status, label);
+}
+
+async function readJson(
+  fetchImpl: ApiFetch,
+  url: string,
+  label: string,
+  init: RequestInit,
+): Promise<{ body: unknown; status: number }> {
+  const response = await send(fetchImpl, url, init);
+  if (!response.ok) {
+    const detail = await readErrorDetail(response);
+    throw new ApiClientError(`${label} failed (${response.status})${detail}.`, {
+      status: response.status,
+      url,
+    });
+  }
+
+  try {
+    return { body: await response.json(), status: response.status };
+  } catch (error: unknown) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+    throw new ApiClientError(`${label} returned a body that is not JSON.`, {
+      status: response.status,
+      url,
+      cause: error,
+    });
+  }
 }
 
 async function send(
