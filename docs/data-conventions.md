@@ -60,7 +60,7 @@ At least one of `email` or `username` is required. The user repository rejects a
 
 Accounts are not soft-deleted. Deactivate sets `active` to false, and reactivate sets it back to true. That matches member management, which turns a member off and on again. Content tables still use `deletedAt`. The repository does not enforce last-admin protection. That belongs to the admin service.
 
-`UserRepository` creates a member, finds one by id, email, or username (including inactive members), and deactivates or reactivates. HTTP handlers must return `UserAccount` from `@vita/types`, which has no `passwordHash`. Do not log the hash.
+`UserRepository` creates a member, finds one by id, email, or username (including inactive members), lists accounts, and deactivates or reactivates. HTTP handlers must return `UserAccount` from `@vita/types`, which has no `passwordHash`. Do not log the hash. Last-admin protection, session revocation, and the password policy live in the setup and user services, not in this repository.
 
 `User.role` is the instance role, `ADMIN` or `MEMBER`. Password login and the session cookie are documented in [auth.md](auth.md). The module route uses that session and allows only instance `ADMIN`.
 
@@ -70,7 +70,7 @@ Accounts are not soft-deleted. Deactivate sets `active` to false, and reactivate
 
 `HouseholdMember` links `userId` to `householdId`. The pair is unique. `HouseholdMember.role` is `ADMIN` or `MEMBER` inside that household. It is a different column from `User.role`. The same person can belong to more than one household and hold a different role in each.
 
-`bootstrapHousehold` in `apps/api/src/repository/bootstrap-household.ts` is the Phase 1 seed helper. It creates the earliest household when the instance has none, and a later call returns that household without renaming it. `HouseholdRepository.create` adds another household. `HouseholdRepository.addMember` adds a user to a household. First-run setup passes the default household name. Do not insert a household from a migration.
+`bootstrapHousehold` in `apps/api/src/repository/bootstrap-household.ts` is the Phase 1 seed helper. It creates the earliest household when the instance has none, and a later call returns that household without renaming it. `HouseholdRepository.create` adds another household. `HouseholdRepository.addMember` adds a user to a household. `POST /setup` is what names the household for a new install: it creates the earliest household, or renames that household when one already exists, and links the first admin to it. Do not insert a household from a migration.
 
 Phase 1 UI uses that default household. New members join it. A household switcher, invites, and cross-household sharing stay later work.
 
@@ -154,7 +154,7 @@ Connection errors are logged. Messages returned by `/health` redact `postgresql:
 
 ## Tests
 
-`pnpm test` does not need PostgreSQL or Redis. It checks account input rules, the public user view (no password hash), password hashing, session cookies, the login rate limit, and the household and setting validators. `pnpm test:db` applies migrations and then checks that `PrismaService` connects, that `UserDataRecordRepository` hides a soft-deleted row, and that a `createdById` must reference a real user. It also checks the default household, a second household, memberships, user create/find/deactivate, instance settings, and password login. It requests `GET /health`, which checks Redis, so Redis has to be up.
+`pnpm test` does not need PostgreSQL or Redis. It checks account input rules, the public user view (no password hash), password hashing, the password policy, session cookies, the login rate limit, and the household and setting validators. `pnpm test:db` applies migrations and then checks that `PrismaService` connects, that `UserDataRecordRepository` hides a soft-deleted row, and that a `createdById` must reference a real user. It also checks the default household, a second household, memberships, user create/find/deactivate, instance settings, password login, first-run setup, and admin user management. It requests `GET /health`, which checks Redis, so Redis has to be up.
 
 ```bash
 docker compose up -d postgres redis

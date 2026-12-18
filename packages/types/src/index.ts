@@ -131,6 +131,39 @@ export interface AuthProfile {
   memberships: HouseholdMembership[];
 }
 
+/** `GET /setup/status`. True once any instance admin exists. */
+export interface SetupStatus {
+  complete: boolean;
+}
+
+/**
+ * `POST /setup`. `password` is present only when the server generated it.
+ * It is returned once and is not stored.
+ */
+export interface SetupResult {
+  user: UserAccount;
+  household: HouseholdSummary;
+  membership: HouseholdMembership;
+  password?: string;
+}
+
+/**
+ * `POST /users`. `user.role` is the instance role.
+ * `membership.role` is the household role. They can differ.
+ * `password` is present only when the server generated it.
+ */
+export interface CreatedUserResult {
+  user: UserAccount;
+  membership: HouseholdMembership;
+  password?: string;
+}
+
+/** `POST /users/:id/password`. `password` is present only when generated. */
+export interface PasswordResetResult {
+  user: UserAccount;
+  password?: string;
+}
+
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 

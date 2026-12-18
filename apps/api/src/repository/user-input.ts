@@ -36,6 +36,18 @@ export interface NewUserInput {
   passwordHash: string;
 }
 
+export interface AccountIdentityInput {
+  email?: string | null;
+  username?: string | null;
+  displayName: string;
+}
+
+export interface NormalizedAccountIdentity {
+  email: string | null;
+  username: string | null;
+  displayName: string;
+}
+
 export interface NormalizedNewUser {
   email: string | null;
   username: string | null;
@@ -48,11 +60,13 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Normalizes a new member before insert.
+ * Normalizes email, username, and display name.
  * Email and username are trimmed and lowercased. At least one is required.
- * The password hash is stored as given. This layer does not hash passwords.
+ * This does not hash a password or choose a role.
  */
-export function normalizeNewUser(input: NewUserInput): NormalizedNewUser {
+export function normalizeAccountIdentity(
+  input: AccountIdentityInput,
+): NormalizedAccountIdentity {
   const email = normalizeEmail(input.email);
   const username = normalizeUsername(input.username);
   if (email === null && username === null) {
@@ -66,7 +80,17 @@ export function normalizeNewUser(input: NewUserInput): NormalizedNewUser {
     email,
     username,
     displayName: normalizeDisplayName(input.displayName),
-    role: normalizeRole(input.role),
+  };
+}
+
+/**
+ * Normalizes a new member before insert.
+ * The password hash is stored as given. This layer does not hash passwords.
+ */
+export function normalizeNewUser(input: NewUserInput): NormalizedNewUser {
+  return {
+    ...normalizeAccountIdentity(input),
+    role: normalizeInstanceRole(input.role),
     passwordHash: normalizePasswordHash(input.passwordHash),
   };
 }
@@ -155,7 +179,7 @@ function normalizeUsername(username: string | null | undefined): string | null {
   return normalized;
 }
 
-function normalizeDisplayName(displayName: string): string {
+export function normalizeDisplayName(displayName: string): string {
   const trimmed = displayName.trim();
   if (trimmed === '') {
     throw new InvalidUserInputError('displayName', 'Display name is empty.');
@@ -175,7 +199,7 @@ function normalizeDisplayName(displayName: string): string {
   return trimmed;
 }
 
-function normalizeRole(role: UserRole): UserRole {
+export function normalizeInstanceRole(role: UserRole): UserRole {
   if (!isUserRole(role)) {
     throw new InvalidUserInputError(
       'role',

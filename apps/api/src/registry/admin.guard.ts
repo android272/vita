@@ -15,7 +15,7 @@ interface RequestWithUser {
 }
 
 /**
- * Module enablement is instance administration.
+ * Instance administration: module enablement and user management.
  * `ADMIN` is `User.role`. `HouseholdMember.role` does not grant this route.
  * A missing user is unauthenticated. Any other instance role is forbidden.
  */
@@ -25,7 +25,7 @@ export function instanceAdminDenial(
   if (role === 'ADMIN') {
     return undefined;
   }
-  return 'Admin role is required to enable or disable modules.';
+  return 'Admin role is required.';
 }
 
 @Injectable()

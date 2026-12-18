@@ -216,4 +216,106 @@ describe('createApiClient', () => {
       }),
     ).rejects.toThrow(/password field/);
   });
+
+  it('runs setup and user admin calls without inventing a password', async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const user = {
+      id: 'user-1',
+      email: 'ada@example.com',
+      username: 'ada',
+      displayName: 'Ada',
+      role: 'ADMIN',
+      active: true,
+    };
+    const membership = {
+      id: 'member-1',
+      userId: 'user-1',
+      householdId: 'home',
+      role: 'ADMIN',
+    };
+    const fetchImpl: ApiFetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      const url = String(input);
+      if (url.endsWith('/setup/status')) {
+        return jsonResponse({ complete: false });
+      }
+      if (url.endsWith('/setup')) {
+        return jsonResponse(
+          {
+            user,
+            household: { id: 'home', name: 'Home' },
+            membership,
+            password: 'generated-once-value',
+          },
+          201,
+        );
+      }
+      if (url.endsWith('/users') && init?.method === 'GET') {
+        return jsonResponse([user]);
+      }
+      if (url.endsWith('/users') && init?.method === 'POST') {
+        return jsonResponse(
+          {
+            user: { ...user, role: 'MEMBER', displayName: 'Sam' },
+            membership: { ...membership, role: 'MEMBER' },
+          },
+          201,
+        );
+      }
+      return jsonResponse({ message: 'no' }, 500);
+    };
+
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3001',
+      fetch: fetchImpl,
+    });
+
+    await expect(client.setupStatus()).resolves.toEqual({ complete: false });
+    const setup = await client.setup({
+      displayName: 'Ada',
+      householdName: 'Home',
+      username: 'ada',
+    });
+    expect(setup.password).toBe('generated-once-value');
+    expect(setup.user.role).toBe('ADMIN');
+    expect(setup.membership.role).toBe('ADMIN');
+    const setupBody = String(calls[1]?.init?.body);
+    expect(setupBody).not.toContain('password');
+    expect(setupBody).not.toContain('changeme');
+
+    const created = await client.createUser({
+      displayName: 'Sam',
+      role: 'MEMBER',
+      username: 'sam',
+      password: 'correct-horse-battery',
+    });
+    expect(created.password).toBeUndefined();
+    expect(created.user).not.toHaveProperty('passwordHash');
+    expect(String(calls[2]?.init?.body)).toContain('correct-horse-battery');
+    expect(String(calls[2]?.init?.body)).not.toContain('passwordHash');
+
+    await expect(client.listUsers()).resolves.toEqual([user]);
+  });
+
+  it('rejects an account payload that includes a password hash', async () => {
+    const fetchImpl: ApiFetch = async () =>
+      jsonResponse([
+        {
+          id: 'user-1',
+          email: null,
+          username: 'ada',
+          displayName: 'Ada',
+          role: 'ADMIN',
+          active: true,
+          passwordHash: 'secret-hash',
+        },
+      ]);
+
+    await expect(
+      createApiClient({
+        baseUrl: 'http://localhost:3001',
+        fetch: fetchImpl,
+      }).listUsers(),
+    ).rejects.toThrow(/password hash/);
+  });
 });
