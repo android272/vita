@@ -30,7 +30,7 @@ One central database and API that owns all personal data. Modules and future plu
 - **Monorepo** (Turborepo + pnpm recommended)
 - **Shared Core API** (NestJS + TypeScript + Prisma)
 - **Single PostgreSQL database** as the source of truth
-- **One instance = one household.** A deployment has a single household. Recipes, pantry, meal plans, and shopping lists are shared by everyone on that instance. Food log entries record which member they belong to.
+- **Households.** The database is multi-household ready. Instance-wide tables (USDA nutrition data, instance settings, module enablement) have no `householdId`. Household-scoped tables (recipes, pantry, meal plans, shopping lists) carry a required `householdId`, and API queries scope them by the signed-in user's active household. Personal tables, including food log entries, carry `userId`. Phase 1 UI stays single-household: first-run setup creates one default household, and new members join it. A household switcher, invites, and cross-household sharing stay later work. `User.role` is the instance role. `HouseholdMember.role` is the role inside one household.
 - **Web frontend** (Next.js App Router), including an installable PWA. This is the Phase 1 client.
 - **Mobile + Desktop frontend** (Flutter — one codebase for Android, iOS, Windows, macOS, Linux) is deferred. Flutter is not part of Phase 1, and Phase 1 does not add an `/apps/mobile` app.
 - **Background workers** (Redis + BullMQ)
@@ -236,8 +236,8 @@ These checks start in Phase 2. Phase 1 still routes data access through the serv
 - Modules may add their own tables, but they must reference shared entities where appropriate.
 - Soft deletes preferred for user data.
 - Timestamps on nearly all records.
-- One instance has exactly one household. Shared kitchen records (recipes, pantry, meal plans, shopping lists) belong to the household, not to an individual member. Food log entries record which member they belong to and are visible to the household in Phase 1.
-- Extensible metadata fields (JSONB) where future flexibility is needed. Do not add food-log privacy columns in Phase 1.
+- The database is multi-household ready. Instance-wide tables have no `householdId`. Household-scoped tables (recipes, pantry, meal plans, shopping lists) carry a required `householdId` and are read and written for the signed-in user's active household. Personal tables, including food log entries, carry `userId` and are visible to that household in Phase 1. Phase 1 UI stays on the default household created at first-run setup. Do not add food-log privacy columns in Phase 1.
+- Extensible metadata fields (JSONB) where future flexibility is needed.
 
 ### 7.1 Nutrition ingestion
 
@@ -276,7 +276,7 @@ Issue #52 tracks building the staging area and the USDA translation. Issue #22 i
 |--------------------|-------------------------------------|-------|
 | Monorepo           | Turborepo + pnpm                    | Proven for this style of app |
 | Backend            | NestJS + TypeScript + Prisma        | Structure, type safety |
-| Database           | PostgreSQL                          | Single source of truth. One instance, one household. |
+| Database           | PostgreSQL                          | Single source of truth. Household-scoped rows carry `householdId`. |
 | Cache / Jobs       | Redis + BullMQ                      | Background tasks, including the nutrition import job |
 | Auth               | Built-in password login             | Admin and member roles. SuperTokens is optional and not required. 2FA is optional later. |
 | Web                | Next.js (App Router) + Tailwind + PWA | Phase 1 client, including an installable PWA |
@@ -305,7 +305,7 @@ Issue #52 tracks building the staging area and the USDA translation. Issue #22 i
 - Recipes, Pantry, Meal Planning, Shopping Lists, Food Log
 - Web app and installable PWA. Flutter is deferred and is not part of Phase 1.
 - Built-in password auth, with admin and member roles. SuperTokens is not required. 2FA is optional later, not in this phase.
-- One household per instance. Every member can edit and delete shared items. Food log entries are visible to the household.
+- Multi-household data model, with Phase 1 UI on one default household. Every member of that household can edit and delete its shared items. Food log entries carry `userId` and are visible to the household.
 - Unit system: all units supported, with a default system (imperial or metric) and module or recipe overrides
 - USDA FoodData Central as the first nutrition source, imported into the local database
 - Bought shopping items added to the pantry by default
@@ -341,7 +341,7 @@ Issue #52 tracks building the staging area and the USDA translation. Issue #22 i
 These questions from the 0.1 draft are closed:
 
 - **Nutrition source.** USDA FoodData Central is the first nutrition source. It is public domain (CC0) and is imported from the bulk download into PostgreSQL (Foundation Foods and SR Legacy first; Branded Foods only behind an explicit flag). The running application does not call USDA or any other nutrition service. Custom, user-entered foods are allowed. Open Food Facts is not the first source.
-- **Household model.** One instance is one household. The instance has a single household, and everyone on it shares recipes, pantry, meal plans, and shopping lists. Multiple households on one instance are out of scope. Food log entries record which member they belong to and, in Phase 1, are visible to the whole household.
+- **Household model.** The database is multi-household ready. Instance-wide tables have no `householdId`. Household-scoped tables carry a required `householdId`, and API queries scope them by the signed-in user's active household. Personal tables, including food log entries, carry `userId`. Phase 1 UI stays single-household: first-run setup creates one default household, new members join it, and a household switcher, invites, and cross-household sharing stay later work. `User.role` (`ADMIN` or `MEMBER`) is the instance role for instance settings and modules. `HouseholdMember.role` is the role inside one household. In Phase 1, food log entries are visible to the household.
 
 Related decisions recorded with them:
 

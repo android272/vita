@@ -1,5 +1,7 @@
 import {
+  isHouseholdRole,
   isUserRole,
+  type HouseholdMembership,
   type HouseholdSummary,
   type InstanceSettingRecord,
   type JsonValue,
@@ -15,7 +17,9 @@ export function toUserAccount(user: {
   active: boolean;
 }): UserAccount {
   if (!isUserRole(user.role)) {
-    throw new Error(`User ${user.id} has an unknown role "${user.role}".`);
+    throw new Error(
+      `User ${user.id} has an unknown instance role "${user.role}".`,
+    );
   }
   return {
     id: user.id,
@@ -34,6 +38,25 @@ export function toHouseholdSummary(household: {
   return {
     id: household.id,
     name: household.name,
+  };
+}
+
+export function toHouseholdMembership(membership: {
+  id: string;
+  userId: string;
+  householdId: string;
+  role: string;
+}): HouseholdMembership {
+  if (!isHouseholdRole(membership.role)) {
+    throw new Error(
+      `Membership ${membership.id} has an unknown household role "${membership.role}".`,
+    );
+  }
+  return {
+    id: membership.id,
+    userId: membership.userId,
+    householdId: membership.householdId,
+    role: membership.role,
   };
 }
 

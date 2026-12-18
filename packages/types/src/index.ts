@@ -64,7 +64,12 @@ export interface ModuleSummary {
   enabled: boolean;
 }
 
-/** Household login role. Phase 1 stores it and does not enforce module permissions. */
+/**
+ * Instance role stored on `User.role`.
+ * It covers instance settings and module administration.
+ * It is not the role inside a household. That is `HouseholdRole`.
+ * Phase 1 stores the role and does not enforce module permissions.
+ */
 export const USER_ROLES = ['ADMIN', 'MEMBER'] as const;
 
 export type UserRole = (typeof USER_ROLES)[number];
@@ -74,7 +79,21 @@ export function isUserRole(value: string): value is UserRole {
 }
 
 /**
- * Household member as shown to clients.
+ * Role of a user inside one household, stored on `HouseholdMember.role`.
+ * A person can be an instance admin and a member of a household, and can
+ * hold a different household role in each household they belong to.
+ */
+export const HOUSEHOLD_ROLES = ['ADMIN', 'MEMBER'] as const;
+
+export type HouseholdRole = (typeof HOUSEHOLD_ROLES)[number];
+
+export function isHouseholdRole(value: string): value is HouseholdRole {
+  return (HOUSEHOLD_ROLES as readonly string[]).includes(value);
+}
+
+/**
+ * Account as shown to clients.
+ * `role` is the instance role. Household membership is `HouseholdMembership`.
  * The password hash is never part of this type.
  */
 export interface UserAccount {
@@ -86,10 +105,18 @@ export interface UserAccount {
   active: boolean;
 }
 
-/** The one household on this instance. */
+/** One household. Phase 1 setup uses the earliest row as the default. */
 export interface HouseholdSummary {
   id: string;
   name: string;
+}
+
+/** Membership of one user in one household. `role` is the household role. */
+export interface HouseholdMembership {
+  id: string;
+  userId: string;
+  householdId: string;
+  role: HouseholdRole;
 }
 
 export type JsonValue =

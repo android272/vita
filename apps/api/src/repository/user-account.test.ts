@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  toHouseholdMembership,
   toHouseholdSummary,
   toInstanceSettingRecord,
   toJsonValue,
@@ -30,7 +31,7 @@ describe('account views', () => {
     expect(account).not.toHaveProperty('passwordHash');
   });
 
-  it('rejects an unknown stored role', () => {
+  it('rejects an unknown instance role', () => {
     expect(() =>
       toUserAccount({
         id: '00000000-0000-4000-8000-000000000001',
@@ -40,14 +41,37 @@ describe('account views', () => {
         role: 'admin',
         active: true,
       }),
-    ).toThrow(/unknown role/);
+    ).toThrow(/unknown instance role/);
   });
 
-  it('returns the household name without the singleton column', () => {
+  it('copies a household membership and rejects an unknown household role', () => {
+    expect(
+      toHouseholdMembership({
+        id: '00000000-0000-4000-8000-000000000003',
+        userId: '00000000-0000-4000-8000-000000000001',
+        householdId: '00000000-0000-4000-8000-000000000002',
+        role: 'MEMBER',
+      }),
+    ).toEqual({
+      id: '00000000-0000-4000-8000-000000000003',
+      userId: '00000000-0000-4000-8000-000000000001',
+      householdId: '00000000-0000-4000-8000-000000000002',
+      role: 'MEMBER',
+    });
+    expect(() =>
+      toHouseholdMembership({
+        id: '00000000-0000-4000-8000-000000000003',
+        userId: '00000000-0000-4000-8000-000000000001',
+        householdId: '00000000-0000-4000-8000-000000000002',
+        role: 'admin',
+      }),
+    ).toThrow(/unknown household role/);
+  });
+
+  it('returns the household name', () => {
     const stored = {
       id: '00000000-0000-4000-8000-000000000002',
       name: 'Ada household',
-      singleton: 'ONLY',
     };
     const summary = toHouseholdSummary(stored);
 

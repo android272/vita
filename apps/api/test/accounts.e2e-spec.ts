@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { bootstrapHousehold } from '../src/repository/bootstrap-household.js';
 import {
+  HouseholdMembershipExistsError,
   HouseholdNotFoundError,
   HouseholdRepository,
 } from '../src/repository/household.repository.js';
@@ -49,6 +50,7 @@ describe('accounts', () => {
     await prisma.instanceSetting.deleteMany({
       where: { key: { startsWith: settingPrefix } },
     });
+    await prisma.householdMember.deleteMany();
     await prisma.household.deleteMany();
     const owned = await prisma.user.findMany({
       where: {
@@ -72,6 +74,7 @@ describe('accounts', () => {
     if (prisma === undefined) {
       return;
     }
+    await prisma.householdMember.deleteMany();
     await prisma.household.deleteMany();
     if (previousHouseholdName !== null) {
       await prisma.household.create({ data: { name: previousHouseholdName } });
@@ -84,44 +87,46 @@ describe('accounts', () => {
       SELECT table_name
       FROM information_schema.tables
       WHERE table_schema = 'public'
-        AND table_name IN ('User', 'Household', 'InstanceSetting')
+        AND table_name IN ('User', 'Household', 'HouseholdMember', 'InstanceSetting')
       ORDER BY table_name
     `;
 
     expect(tables.map((row) => row.table_name)).toEqual([
       'Household',
+      'HouseholdMember',
       'InstanceSetting',
       'User',
     ]);
   });
 
-  it('keeps exactly one household row', async () => {
+  it('bootstraps a default household and still allows another household', async () => {
     const created = await bootstrapHousehold(prisma, '  First Home  ');
     const again = await bootstrapHousehold(prisma, 'Second Home');
+    const extra = await households.create('  Second Home  ');
 
     expect(again.id).toBe(created.id);
     expect(again.name).toBe('First Home');
-    expect(await prisma.household.count()).toBe(1);
+    expect(extra.id).not.toBe(created.id);
+    expect(extra.name).toBe('Second Home');
+    expect(await prisma.household.count()).toBe(2);
+    expect((await households.findDefault())?.id).toBe(created.id);
 
-    await expect(
-      prisma.household.create({ data: { name: 'Second' } }),
-    ).rejects.toMatchObject({ code: 'P2002' });
-    expect(await prisma.household.count()).toBe(1);
-
-    const renamed = await households.rename('  Renamed Home  ');
+    const renamed = await households.rename(created.id, '  Renamed Home  ');
     expect(renamed.id).toBe(created.id);
     expect(renamed.name).toBe('Renamed Home');
+    expect((await households.findById(extra.id))?.name).toBe('Second Home');
 
+    await prisma.householdMember.deleteMany();
     await prisma.household.deleteMany();
-    await expect(households.rename('Home')).rejects.toBeInstanceOf(
-      HouseholdNotFoundError,
-    );
+    await expect(
+      households.rename('00000000-0000-4000-8000-000000000099', 'Home'),
+    ).rejects.toBeInstanceOf(HouseholdNotFoundError);
     await expect(bootstrapHousehold(prisma, '   ')).rejects.toThrow(
       /Household name is empty/,
     );
   });
 
-  it('resolves a raced bootstrap to the single household row', async () => {
+  it('resolves a raced bootstrap to the default household', async () => {
     const [left, right] = await Promise.all([
       bootstrapHousehold(prisma, 'Left Home'),
       bootstrapHousehold(prisma, 'Right Home'),
@@ -130,6 +135,86 @@ describe('accounts', () => {
     expect(left.id).toBe(right.id);
     expect(right.name).toBe(left.name);
     expect(await prisma.household.count()).toBe(1);
+  });
+
+  it('stores memberships separately from the instance role', async () => {
+    const home = await households.create('Home');
+    const other = await households.create('Other');
+    const ada = await users.create({
+      email: `Ada${emailSuffix}`,
+      username: `${usernamePrefix}ada`,
+      displayName: 'Ada',
+      role: 'ADMIN',
+      passwordHash: 'stored-hash-value',
+    });
+    const grace = await users.create({
+      username: `${usernamePrefix}grace`,
+      displayName: 'Grace',
+      role: 'MEMBER',
+      passwordHash: 'stored-hash-value',
+    });
+
+    const adaHome = await households.addMember({
+      userId: ada.id,
+      householdId: home.id,
+      role: 'MEMBER',
+    });
+    const adaOther = await households.addMember({
+      userId: ada.id,
+      householdId: other.id,
+      role: 'ADMIN',
+    });
+    const graceHome = await households.addMember({
+      userId: grace.id,
+      householdId: home.id,
+      role: 'MEMBER',
+    });
+
+    expect(ada.role).toBe('ADMIN');
+    expect(adaHome.role).toBe('MEMBER');
+    expect(adaOther.role).toBe('ADMIN');
+    expect(adaHome.householdId).toBe(home.id);
+    expect((await households.findMembership(ada.id, home.id))?.id).toBe(
+      adaHome.id,
+    );
+    expect(
+      (await households.listMembers(home.id)).map((row) => row.id),
+    ).toEqual([adaHome.id, graceHome.id]);
+
+    const duplicate = households.addMember({
+      userId: ada.id,
+      householdId: home.id,
+      role: 'ADMIN',
+    });
+    await expect(duplicate).rejects.toBeInstanceOf(
+      HouseholdMembershipExistsError,
+    );
+    expect(await prisma.householdMember.count()).toBe(3);
+
+    await expect(
+      prisma.householdMember.create({
+        data: {
+          userId: ada.id,
+          householdId: home.id,
+          role: 'ADMIN',
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'P2002' });
+
+    await expect(
+      households.addMember({
+        userId: '00000000-0000-4000-8000-000000000088',
+        householdId: home.id,
+        role: 'MEMBER',
+      }),
+    ).rejects.toBeInstanceOf(UserNotFoundError);
+    await expect(
+      households.addMember({
+        userId: ada.id,
+        householdId: '00000000-0000-4000-8000-000000000077',
+        role: 'MEMBER',
+      }),
+    ).rejects.toBeInstanceOf(HouseholdNotFoundError);
   });
 
   it('creates, finds, and deactivates a user', async () => {

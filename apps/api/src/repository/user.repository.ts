@@ -38,7 +38,8 @@ export class UserAlreadyExistsError extends Error {
 }
 
 /**
- * Household member accounts. Reads include inactive members.
+ * Instance accounts. `role` is the instance role, not a household role.
+ * Reads include inactive accounts.
  * Deactivation keeps the row. Last-admin protection belongs to the admin service.
  * Returned rows include passwordHash for the auth layer. HTTP handlers must
  * send toUserAccount instead, which omits the hash.

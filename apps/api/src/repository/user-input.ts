@@ -159,7 +159,10 @@ function normalizeDisplayName(displayName: string): string {
 
 function normalizeRole(role: UserRole): UserRole {
   if (!isUserRole(role)) {
-    throw new InvalidUserInputError('role', 'Role must be ADMIN or MEMBER.');
+    throw new InvalidUserInputError(
+      'role',
+      'Instance role must be ADMIN or MEMBER.',
+    );
   }
   return role;
 }

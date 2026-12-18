@@ -3,13 +3,14 @@ import type { PrismaService } from '../prisma/prisma.service.js';
 import { HouseholdRepository } from './household.repository.js';
 
 /**
- * Seed and bootstrap helper for the one household row.
- * Creates the row when the instance has none. A later call returns that row
- * and leaves its name unchanged. The database still rejects a second insert.
+ * Phase 1 seed and bootstrap helper.
+ * Creates the default household when the instance has none. A later call
+ * returns that household and leaves its name unchanged. Additional
+ * households are created with HouseholdRepository.create.
  */
 export function bootstrapHousehold(
   prisma: PrismaService,
   name: string,
 ): Promise<Household> {
-  return new HouseholdRepository(prisma).ensure(name);
+  return new HouseholdRepository(prisma).ensureDefault(name);
 }

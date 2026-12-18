@@ -45,16 +45,16 @@ Imported reference data, including USDA FoodData Central rows, is not user data.
 
 ## Accounts
 
-`User` is a household member. One instance has one household, so a user is not scoped to a household id.
+`User` is an instance login. It has no `householdId`. Membership in a household is `HouseholdMember`.
 
-| Column         | Meaning                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------- |
-| `email`        | Optional login identity. Unique. Stored trimmed and lowercased.                                   |
-| `username`     | Optional login identity. Unique. Stored trimmed and lowercased.                                   |
-| `displayName`  | Name shown to the household. Required.                                                            |
-| `role`         | `ADMIN` or `MEMBER`. Phase 1 stores the role and does not enforce module permissions.             |
-| `active`       | `true` until the member is deactivated. The row stays so later food log entries can reference it. |
-| `passwordHash` | Stored hash. The auth layer writes an argon2id hash. This table does not hash passwords.          |
+| Column         | Meaning                                                                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `email`        | Optional login identity. Unique. Stored trimmed and lowercased.                                                                                                                |
+| `username`     | Optional login identity. Unique. Stored trimmed and lowercased.                                                                                                                |
+| `displayName`  | Name shown to people. Required.                                                                                                                                                |
+| `role`         | Instance role, `ADMIN` or `MEMBER`. It covers instance settings and modules. It is not the role inside a household. Phase 1 stores it and does not enforce module permissions. |
+| `active`       | `true` until the member is deactivated. The row stays so later food log entries can reference it.                                                                              |
+| `passwordHash` | Stored hash. The auth layer writes an argon2id hash. This table does not hash passwords.                                                                                       |
 
 At least one of `email` or `username` is required. The user repository rejects a row with neither. PostgreSQL unique indexes allow many nulls, so several members can omit email, or omit username, as long as the other identity is unique.
 
@@ -62,15 +62,23 @@ Accounts are not soft-deleted. Deactivate sets `active` to false, and reactivate
 
 `UserRepository` creates a member, finds one by id, email, or username (including inactive members), and deactivates or reactivates. HTTP handlers must return `UserAccount` from `@vita/types`, which has no `passwordHash`. Do not log the hash.
 
-The module admin stub still checks the placeholder role `admin` until password login replaces that lookup. Stored roles are `ADMIN` and `MEMBER`.
+The module admin stub still checks the placeholder role `admin` until password login replaces that lookup. `User.role` is the instance role, `ADMIN` or `MEMBER`.
 
-## Household
+## Households
 
-`Household` is a single row: the household name, a UUID id, and timestamps. It is instance configuration, so it has no `deletedAt`.
+`Household` is a name, a UUID id, and timestamps. PostgreSQL allows more than one row. There is no `deletedAt`.
 
-The column `singleton` is a one-value enum, `ONLY`, and it is unique. PostgreSQL therefore rejects a second row. Shared kitchen rows do not store a household id. Do not add one.
+`HouseholdMember` links `userId` to `householdId`. The pair is unique. `HouseholdMember.role` is `ADMIN` or `MEMBER` inside that household. It is a different column from `User.role`. The same person can belong to more than one household and hold a different role in each.
 
-`bootstrapHousehold` in `apps/api/src/repository/bootstrap-household.ts` is the seed and bootstrap helper. It inserts the row when the instance has none. A later call returns that row and does not change the name. Rename with `HouseholdRepository.rename`. First-run setup will pass the name the admin chooses. Do not insert a household from a migration.
+`bootstrapHousehold` in `apps/api/src/repository/bootstrap-household.ts` is the Phase 1 seed helper. It creates the earliest household when the instance has none, and a later call returns that household without renaming it. `HouseholdRepository.create` adds another household. `HouseholdRepository.addMember` adds a user to a household. First-run setup passes the default household name. Do not insert a household from a migration.
+
+Phase 1 UI uses that default household. New members join it. A household switcher, invites, and cross-household sharing stay later work.
+
+## Data scoping
+
+- Instance-wide tables, including USDA nutrition data, `InstanceSetting`, and `InstanceModule`, have no `householdId`.
+- Household-scoped tables (recipes, pantry, meal plans, shopping lists, and later shared kitchen records) carry a required `householdId`. API queries scope them by the signed-in user's active household.
+- Personal tables, including food log entries, carry `userId`. In Phase 1 those entries are visible to the household. Do not add food-log privacy columns in Phase 1.
 
 ## Ownership
 
@@ -83,9 +91,7 @@ createdBy   User?   @relation(fields: [createdById], references: [id], onDelete:
 
 `createdById` is an optional foreign key to `User`. `ON DELETE RESTRICT` keeps the member while a row still points at them. Deactivation does not delete the member, so owned rows keep their author.
 
-Shared kitchen records (recipes, pantry, meal plans, shopping lists) belong to the household, not to one member. Give them `createdById` only when a member actually owns that row. Food log entries are the exception that records the member they belong to, with `userId`, and they are visible to the household in Phase 1. Do not add `userId` to shared kitchen rows to scope them. Do not add food-log privacy columns in Phase 1.
-
-One instance is one household. Do not add a household id to shared kitchen rows.
+Shared kitchen records belong to a household. Give them `createdById` only when a member actually owns that row, and give them a required `householdId`. Do not put `userId` on those rows to scope them. Food log entries carry `userId`.
 
 ## Metadata
 
@@ -144,7 +150,7 @@ Connection errors are logged. Messages returned by `/health` redact `postgresql:
 
 ## Tests
 
-`pnpm test` does not need PostgreSQL or Redis. It checks account input rules, the public user view (no password hash), and the household and setting validators. `pnpm test:db` applies migrations and then checks that `PrismaService` connects, that `UserDataRecordRepository` hides a soft-deleted row, and that a `createdById` must reference a real user. It also checks the single household row, user create/find/deactivate, and instance settings. It requests `GET /health`, which checks Redis, so Redis has to be up.
+`pnpm test` does not need PostgreSQL or Redis. It checks account input rules, the public user view (no password hash), and the household and setting validators. `pnpm test:db` applies migrations and then checks that `PrismaService` connects, that `UserDataRecordRepository` hides a soft-deleted row, and that a `createdById` must reference a real user. It also checks the default household, a second household, memberships, user create/find/deactivate, and instance settings. It requests `GET /health`, which checks Redis, so Redis has to be up.
 
 ```bash
 docker compose up -d postgres redis

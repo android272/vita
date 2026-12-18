@@ -60,7 +60,7 @@ describe('Prisma migrations', () => {
     expect(sql).not.toContain('"deletedAt"');
   });
 
-  it('adds accounts, one household, and instance settings', () => {
+  it('adds accounts, households, memberships, and instance settings', () => {
     const sql = readFileSync(
       join(
         migrationsDir,
@@ -70,7 +70,10 @@ describe('Prisma migrations', () => {
       'utf8',
     );
     expect(sql).toContain(`CREATE TYPE "UserRole" AS ENUM ('ADMIN', 'MEMBER')`);
-    expect(sql).toContain(`CREATE TYPE "HouseholdSingleton" AS ENUM ('ONLY')`);
+    expect(sql).toContain(
+      `CREATE TYPE "HouseholdRole" AS ENUM ('ADMIN', 'MEMBER')`,
+    );
+    expect(sql).not.toContain('HouseholdSingleton');
     expect(sql).toContain('CREATE TABLE "User"');
     expect(sql).toContain('"email" TEXT');
     expect(sql).toContain('"username" TEXT');
@@ -81,10 +84,14 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('CREATE UNIQUE INDEX "User_email_key"');
     expect(sql).toContain('CREATE UNIQUE INDEX "User_username_key"');
     expect(sql).toContain('CREATE TABLE "Household"');
+    expect(sql).not.toContain('"singleton"');
+    expect(sql).toContain('CREATE TABLE "HouseholdMember"');
+    expect(sql).toContain('"userId" UUID NOT NULL');
+    expect(sql).toContain('"householdId" UUID NOT NULL');
+    expect(sql).toContain('"role" "HouseholdRole" NOT NULL');
     expect(sql).toContain(
-      `"singleton" "HouseholdSingleton" NOT NULL DEFAULT 'ONLY'`,
+      'CREATE UNIQUE INDEX "HouseholdMember_userId_householdId_key" ON "HouseholdMember"("userId", "householdId")',
     );
-    expect(sql).toContain('CREATE UNIQUE INDEX "Household_singleton_key"');
     expect(sql).toContain('CREATE TABLE "InstanceSetting"');
     expect(sql).toContain('"key" TEXT NOT NULL');
     expect(sql).toContain('"value" JSONB NOT NULL');
@@ -96,12 +103,29 @@ describe('Prisma migrations', () => {
     );
   });
 
-  it('does not scope shared rows with a user id or a household id', () => {
+  it('keeps instance tables free of household and user ids', () => {
     const schema = readFileSync(
       fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url)),
       'utf8',
     );
-    expect(schema).not.toMatch(/\buserId\b/);
-    expect(schema).not.toMatch(/\bhouseholdId\b/);
+    for (const name of ['InstanceSetting', 'InstanceModule']) {
+      const block = modelBlock(schema, name);
+      expect(block).not.toMatch(/^\s*householdId\s/m);
+      expect(block).not.toMatch(/^\s*userId\s/m);
+    }
+    const membership = modelBlock(schema, 'HouseholdMember');
+    expect(membership).toMatch(/^\s*userId\s/m);
+    expect(membership).toMatch(/^\s*householdId\s/m);
+    expect(membership).toMatch(/@@unique\(\[userId, householdId\]\)/);
+    const user = modelBlock(schema, 'User');
+    expect(user).not.toMatch(/^\s*householdId\s/m);
   });
 });
+
+function modelBlock(schema: string, name: string): string {
+  const match = schema.match(new RegExp(`model ${name} \\{[\\s\\S]*?\\n\\}`));
+  if (match?.[0] === undefined) {
+    throw new Error(`Prisma model ${name} was not found.`);
+  }
+  return match[0];
+}
