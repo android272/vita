@@ -1,0 +1,25 @@
+import type { ApiClient } from '@vita/core';
+
+function unimplemented(name: string): () => Promise<never> {
+  return () => Promise.reject(new Error(`The test did not implement ${name}.`));
+}
+
+/** A full client whose methods fail until a test replaces them. */
+export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
+  return {
+    listModules: unimplemented('listModules'),
+    login: unimplemented('login'),
+    logout: unimplemented('logout'),
+    me: unimplemented('me'),
+    setupStatus: unimplemented('setupStatus'),
+    setup: unimplemented('setup'),
+    listUsers: unimplemented('listUsers'),
+    createUser: unimplemented('createUser'),
+    updateUser: unimplemented('updateUser'),
+    deactivateUser: unimplemented('deactivateUser'),
+    reactivateUser: unimplemented('reactivateUser'),
+    resetUserPassword: unimplemented('resetUserPassword'),
+    setModuleEnabled: unimplemented('setModuleEnabled'),
+    ...overrides,
+  };
+}

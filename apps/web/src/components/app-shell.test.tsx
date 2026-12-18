@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApiClientError, type ApiClient, type ModuleSummary } from '@vita/core';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubApiClient } from '../test/stub-api-client';
 import { AppShell } from './app-shell';
 import { ModuleScreen } from './module-screen';
 
@@ -27,27 +28,7 @@ vi.mock('next/link', () => ({
 }));
 
 function shellClient(listModules: ApiClient['listModules']): ApiClient {
-  return {
-    listModules,
-    login: () => Promise.reject(new Error('The shell does not log in.')),
-    logout: () => Promise.reject(new Error('The shell does not log out.')),
-    me: () => Promise.reject(new Error('The shell does not read the session.')),
-    setupStatus: () =>
-      Promise.reject(new Error('The shell does not read setup status.')),
-    setup: () => Promise.reject(new Error('The shell does not run setup.')),
-    listUsers: () =>
-      Promise.reject(new Error('The shell does not list users.')),
-    createUser: () =>
-      Promise.reject(new Error('The shell does not create users.')),
-    updateUser: () =>
-      Promise.reject(new Error('The shell does not update users.')),
-    deactivateUser: () =>
-      Promise.reject(new Error('The shell does not deactivate users.')),
-    reactivateUser: () =>
-      Promise.reject(new Error('The shell does not reactivate users.')),
-    resetUserPassword: () =>
-      Promise.reject(new Error('The shell does not reset passwords.')),
-  };
+  return stubApiClient({ listModules });
 }
 
 function module(id: string, name: string, enabled: boolean): ModuleSummary {

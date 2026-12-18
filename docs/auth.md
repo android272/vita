@@ -158,3 +158,16 @@ Enabling or disabling a module is instance administration. `AdminGuard` on `PATC
 ## Browser
 
 The API allows credentialed CORS from `WEB_ORIGIN`, so the browser can store the cookie. The web client sends `credentials: 'include'`. `.env.example` leaves `SESSION_SECRET` blank so production Compose refuses that file. The development Compose file fills a public default when the variable is empty. A household server uses `.env.production.example` and sets its own secret.
+
+## Web pages
+
+The web app reads `GET /setup/status` before it shows a page.
+
+- When that says setup is not complete, every route opens `/setup`. The wizard collects the admin display name, an email or username, the household name, and either a password or a request to generate one. `POST /setup` does not sign the admin in. A generated password stays on the page until they continue to `/login`. It is not stored in the browser beyond that screen.
+- When setup is complete and there is no session, other routes open `/login`. `POST /auth/login` stores the cookie. A wrong password, an unknown identifier, and an inactive account all show the same failure.
+- Signed-in routes redirect to `/login` after `POST /auth/logout`. The header shows the display name, the active household, and Log out.
+- `/users` and `/settings` are instance administration. The nav shows them only when `user.role` is `ADMIN`. A household admin whose instance role is `MEMBER` does not see them, and opening the URL returns them home. Phase 1 has one household: the wizard names it, new people join it, and there is no household switcher.
+
+`/users` lists every account, including inactive ones. Add, edit display name, change instance role, deactivate, reactivate, and reset password call the user routes. Omitting the password asks the server to generate one and the page shows that password once. The last active admin cannot be demoted or deactivated; the page shows that error.
+
+`/settings` is a skeleton with a Modules tab. The tab calls `PATCH /modules/:id`. The shell updates the sidebar and the phone tab bar from that response.
