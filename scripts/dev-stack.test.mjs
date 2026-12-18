@@ -63,6 +63,7 @@ const requiredKeys = [
   'POSTGRES_DB',
   'DATABASE_URL',
   'REDIS_URL',
+  'SESSION_SECRET',
   'NODE_ENV',
   'NEXT_PUBLIC_API_URL',
   'WEB_ORIGIN',

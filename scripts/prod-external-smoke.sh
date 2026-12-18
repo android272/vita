@@ -58,7 +58,7 @@ API_PORT=3001
 WEB_PORT=3000
 DATABASE_URL=postgresql://vita:${pg_pass}@host.docker.internal:55432/vita
 REDIS_URL=redis://:${redis_pass}@host.docker.internal:56379
-SESSION_SECRET=ci-only-external-session-secret
+SESSION_SECRET=ci-only-external-session-secret-01
 NEXT_PUBLIC_API_URL=http://external.example:3999
 WEB_ORIGIN=http://external.example:3000
 EOF

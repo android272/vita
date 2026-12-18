@@ -50,6 +50,7 @@ describe('accounts', () => {
     await prisma.instanceSetting.deleteMany({
       where: { key: { startsWith: settingPrefix } },
     });
+    await prisma.session.deleteMany();
     await prisma.householdMember.deleteMany();
     await prisma.household.deleteMany();
     const owned = await prisma.user.findMany({
@@ -63,6 +64,7 @@ describe('accounts', () => {
     });
     if (owned.length > 0) {
       const ids = owned.map((user) => user.id);
+      await prisma.session.deleteMany({ where: { userId: { in: ids } } });
       await prisma.userDataRecord.deleteMany({
         where: { createdById: { in: ids } },
       });
@@ -74,6 +76,7 @@ describe('accounts', () => {
     if (prisma === undefined) {
       return;
     }
+    await prisma.session.deleteMany();
     await prisma.householdMember.deleteMany();
     await prisma.household.deleteMany();
     if (previousHouseholdName !== null) {
@@ -116,6 +119,7 @@ describe('accounts', () => {
     expect(renamed.name).toBe('Renamed Home');
     expect((await households.findById(extra.id))?.name).toBe('Second Home');
 
+    await prisma.session.deleteMany();
     await prisma.householdMember.deleteMany();
     await prisma.household.deleteMany();
     await expect(

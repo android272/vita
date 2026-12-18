@@ -3,7 +3,10 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
+import { PasswordHasher } from '../src/auth/password-hasher.js';
+import { SESSION_COOKIE_NAME } from '../src/auth/session-cookie.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { UserRepository } from '../src/repository/user.repository.js';
 import { InstanceModuleRepository } from '../src/registry/instance-module.repository.js';
 import {
   loadMonorepoModules,
@@ -31,6 +34,8 @@ describe('module registry database', () => {
   let prisma: PrismaService;
   let app: INestApplication;
   let moduleRef: TestingModule;
+  let adminId = '';
+  let adminCookie = '';
 
   beforeAll(async () => {
     prisma = new PrismaService();
@@ -42,6 +47,21 @@ describe('module registry database', () => {
     }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
+
+    const username = `modules-${crypto.randomUUID()}`;
+    const password = 'modules-admin-password';
+    const admin = await new UserRepository(prisma).create({
+      username,
+      displayName: 'Modules Admin',
+      role: 'ADMIN',
+      passwordHash: await new PasswordHasher().hash(password),
+    });
+    adminId = admin.id;
+    const login = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ identifier: username, password });
+    expect(login.status).toBe(200);
+    adminCookie = sessionCookie(login.headers['set-cookie']);
   });
 
   afterAll(async () => {
@@ -50,6 +70,10 @@ describe('module registry database', () => {
     }
     if (prisma !== undefined) {
       await prisma.instanceModule.deleteMany();
+      if (adminId !== '') {
+        await prisma.session.deleteMany({ where: { userId: adminId } });
+        await prisma.user.delete({ where: { id: adminId } });
+      }
       await prisma.$disconnect();
     }
   });
@@ -84,6 +108,7 @@ describe('module registry database', () => {
 
     const enable = await request(server)
       .patch('/modules/sample')
+      .set('Cookie', adminCookie)
       .send({ enabled: true });
     expect(enable.status).toBe(200);
     expect(enable.body.enabled).toBe(true);
@@ -94,6 +119,7 @@ describe('module registry database', () => {
 
     const disable = await request(server)
       .patch('/modules/sample')
+      .set('Cookie', adminCookie)
       .send({ enabled: false });
     expect(disable.status).toBe(200);
 
@@ -106,6 +132,7 @@ describe('module registry database', () => {
     const server = app.getHttpServer();
     const disable = await request(server)
       .patch('/modules/recipes')
+      .set('Cookie', adminCookie)
       .send({ enabled: false });
     expect(disable.status).toBe(200);
 
@@ -135,8 +162,25 @@ describe('module registry database', () => {
     } finally {
       const restore = await request(server)
         .patch('/modules/recipes')
+        .set('Cookie', adminCookie)
         .send({ enabled: true });
       expect(restore.status).toBe(200);
     }
   });
 });
+
+function sessionCookie(setCookie: string | string[] | undefined): string {
+  const headers = Array.isArray(setCookie)
+    ? setCookie
+    : setCookie === undefined
+      ? []
+      : [setCookie];
+  const match = headers.find((value) =>
+    value.startsWith(`${SESSION_COOKIE_NAME}=`),
+  );
+  const pair = match?.split(';')[0];
+  if (pair === undefined || pair === '') {
+    throw new Error('Login did not set a session cookie.');
+  }
+  return pair;
+}

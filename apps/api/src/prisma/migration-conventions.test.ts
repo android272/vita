@@ -103,6 +103,27 @@ describe('Prisma migrations', () => {
     );
   });
 
+  it('stores login sessions without the raw token', () => {
+    const sql = readFileSync(
+      join(migrationsDir, '20261218183000_add_session', 'migration.sql'),
+      'utf8',
+    );
+    expect(sql).toContain('CREATE TABLE "Session"');
+    expect(sql).toContain('"tokenHash" TEXT NOT NULL');
+    expect(sql).toContain('"householdId" UUID');
+    expect(sql).toContain('"expiresAt" TIMESTAMPTZ(6) NOT NULL');
+    expect(sql).toContain('"revokedAt" TIMESTAMPTZ(6)');
+    expect(sql).toContain('CREATE UNIQUE INDEX "Session_tokenHash_key"');
+    expect(sql).toContain(
+      'FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT',
+    );
+    expect(sql).toContain(
+      'FOREIGN KEY ("householdId") REFERENCES "Household"("id") ON DELETE RESTRICT',
+    );
+    expect(sql).not.toContain('"deletedAt"');
+    expect(sql).not.toContain('"token" TEXT');
+  });
+
   it('keeps instance tables free of household and user ids', () => {
     const schema = readFileSync(
       fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url)),

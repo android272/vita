@@ -52,6 +52,7 @@ describe('PostgreSQL', () => {
     }
     await prisma.userDataRecord.deleteMany({ where: { label } });
     if (createdById !== '') {
+      await prisma.session.deleteMany({ where: { userId: createdById } });
       await prisma.user.delete({ where: { id: createdById } });
     }
     await prisma.$disconnect();

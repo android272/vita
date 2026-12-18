@@ -3,12 +3,16 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'node',
+    env: {
+      SESSION_SECRET: 'test-only-session-secret-do-not-use-live',
+    },
     include: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'test/**/*.e2e-spec.ts'],
     exclude: [
       '**/node_modules/**',
       '**/.git/**',
       'test/database.e2e-spec.ts',
       'test/accounts.e2e-spec.ts',
+      'test/auth.e2e-spec.ts',
       'test/jobs.e2e-spec.ts',
       'test/modules.e2e-spec.ts',
     ],

@@ -49,6 +49,7 @@ model User {
 
   memberships    HouseholdMember[]
   createdRecords UserDataRecord[]
+  sessions       Session[]
 }
 
 /// A household on this instance. Phase 1 setup creates one default household.
@@ -59,7 +60,8 @@ model Household {
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 
-  members HouseholdMember[]
+  members  HouseholdMember[]
+  sessions Session[]
 }
 
 /// Links a user to a household. userId plus householdId is unique.
@@ -76,6 +78,29 @@ model HouseholdMember {
 
   @@unique([userId, householdId])
   @@index([householdId])
+}
+
+/// Server-side login session. The cookie holds a random token.
+/// tokenHash is the SHA-256 of that token. The raw token is never stored.
+/// Logout sets revokedAt. The row stays so the cookie cannot be reused.
+/// householdId is the active household for this session.
+/// Null when the user has no household membership.
+/// This is not user content, so there is no deletedAt.
+model Session {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String     @db.Uuid
+  tokenHash   String     @unique
+  householdId String?    @db.Uuid
+  expiresAt   DateTime   @db.Timestamptz(6)
+  revokedAt   DateTime?  @db.Timestamptz(6)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(6)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  household   Household? @relation(fields: [householdId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([householdId])
+  @@index([expiresAt])
 }
 
 /// Instance-wide configuration as a key and a JSON value. No householdId.

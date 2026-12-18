@@ -45,7 +45,7 @@ describe('module HTTP routes', () => {
   });
 
   it('hides a disabled module route and restores it when enabled', async () => {
-    app = await createApp();
+    app = await createApp('ADMIN');
     const server = app.getHttpServer();
 
     const disabled = await request(server).get('/sample');
@@ -82,7 +82,7 @@ describe('module HTTP routes', () => {
   });
 
   it('does not enforce a module permission declaration', async () => {
-    app = await createApp();
+    app = await createApp('ADMIN');
     const server = app.getHttpServer();
 
     await request(server).patch('/modules/sample').send({ enabled: true });
@@ -92,8 +92,16 @@ describe('module HTTP routes', () => {
     expect(response.body).toEqual({ moduleId: 'sample', status: 'ok' });
   });
 
-  it('rejects a member and a malformed update', async () => {
-    app = await createApp('member');
+  it('rejects a missing session, a member, and a malformed update', async () => {
+    app = await createApp();
+    const anonymous = await request(app.getHttpServer())
+      .patch('/modules/sample')
+      .send({ enabled: true });
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.body.message).toBe('Authentication is required.');
+
+    await app.close();
+    app = await createApp('MEMBER');
     const forbidden = await request(app.getHttpServer())
       .patch('/modules/sample')
       .send({ enabled: true });
@@ -101,7 +109,7 @@ describe('module HTTP routes', () => {
     expect(forbidden.body.message).toMatch(/Admin role is required/);
 
     await app.close();
-    app = await createApp();
+    app = await createApp('ADMIN');
     const server = app.getHttpServer();
 
     const unknown = await request(server)

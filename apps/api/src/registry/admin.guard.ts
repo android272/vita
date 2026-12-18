@@ -3,25 +3,26 @@ import {
   type ExecutionContext,
   ForbiddenException,
   Injectable,
+  UnauthorizedException,
 } from '@nestjs/common';
 
 interface RequestWithUser {
   user?: {
+    /** Instance role. Household role is a different field and is not read here. */
     role?: string;
+    householdRole?: string;
   };
 }
 
 /**
- * Household auth does not exist yet, so a request with no role is allowed.
- * Stored account roles are ADMIN and MEMBER. This stub still checks the
- * placeholder `admin` until password login replaces the lookup.
- * When auth sets `request.user.role`, only `admin` may change modules.
- * Any other role is rejected here.
+ * Module enablement is instance administration.
+ * `ADMIN` is `User.role`. `HouseholdMember.role` does not grant this route.
+ * A missing user is unauthenticated. Any other instance role is forbidden.
  */
-export function moduleAdminDenial(
+export function instanceAdminDenial(
   role: string | undefined,
 ): string | undefined {
-  if (role === undefined || role === 'admin') {
+  if (role === 'ADMIN') {
     return undefined;
   }
   return 'Admin role is required to enable or disable modules.';
@@ -31,7 +32,10 @@ export function moduleAdminDenial(
 export class AdminGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<RequestWithUser>();
-    const denial = moduleAdminDenial(request.user?.role);
+    if (request.user === undefined) {
+      throw new UnauthorizedException('Authentication is required.');
+    }
+    const denial = instanceAdminDenial(request.user.role);
     if (denial !== undefined) {
       throw new ForbiddenException(denial);
     }

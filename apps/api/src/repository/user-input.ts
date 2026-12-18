@@ -89,6 +89,24 @@ export function normalizeUsernameLookup(username: string): string {
   return normalized;
 }
 
+/**
+ * Login identifier. An `@` selects email. Anything else selects username.
+ * Both are trimmed and lowercased, matching how they are stored.
+ */
+export function normalizeLoginIdentifier(identifier: string): {
+  kind: 'email' | 'username';
+  value: string;
+} {
+  const value = identifier.trim().toLowerCase();
+  if (value === '') {
+    throw new InvalidUserInputError('identity', 'Identifier is empty.');
+  }
+  if (value.includes('@')) {
+    return { kind: 'email', value };
+  }
+  return { kind: 'username', value };
+}
+
 export function requireUserId(id: string): string {
   const trimmed = id.trim();
   if (!UUID_PATTERN.test(trimmed)) {

@@ -50,7 +50,7 @@ describe('webCorsOptions', () => {
     expect(allow('http://localhost:3000')).toBe(true);
     expect(allow('http://evil.example')).toBe(false);
     expect(allow(undefined)).toBe(false);
-    expect(webCorsOptions(undefined).credentials).toBe(false);
+    expect(webCorsOptions(undefined).credentials).toBe(true);
     expect(webCorsOptions(undefined).methods).toContain('GET');
   });
 });

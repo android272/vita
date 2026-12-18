@@ -7,6 +7,7 @@ import {
 } from './prisma-error.js';
 import {
   normalizeEmailLookup,
+  normalizeLoginIdentifier,
   normalizeNewUser,
   normalizeUsernameLookup,
   requireUserId,
@@ -74,6 +75,18 @@ export class UserRepository {
   async findByUsername(username: string): Promise<User | null> {
     const normalized = normalizeUsernameLookup(username);
     return this.prisma.user.findUnique({ where: { username: normalized } });
+  }
+
+  /**
+   * Login lookup. Email when the identifier contains `@`, otherwise username.
+   * Includes inactive accounts. The auth layer decides whether they can sign in.
+   */
+  async findByIdentifier(identifier: string): Promise<User | null> {
+    const login = normalizeLoginIdentifier(identifier);
+    if (login.kind === 'email') {
+      return this.findByEmail(login.value);
+    }
+    return this.findByUsername(login.value);
   }
 
   /** Sets active to false. Succeeds when the member is already inactive. */

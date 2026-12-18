@@ -102,7 +102,7 @@ From the repository root:
 | `pnpm test:jobs` | Run the BullMQ job runner tests against Redis  |
 | `pnpm dev`       | Start the API and the web app together         |
 
-The API listens on port 3001. `GET /` is liveness. `GET /health` checks PostgreSQL and Redis. The web app listens on port 3000 and renders the household shell. Its navigation lists enabled modules from `GET /modules`. The typed API client is hand-written in `packages/core` (`createApiClient`); the API does not publish an OpenAPI document. See [docs/modules.md](docs/modules.md).
+The API listens on port 3001. `GET /` is liveness. `GET /health` checks PostgreSQL and Redis. Password login is `POST /auth/login`, with the session stored in PostgreSQL and returned as an httpOnly cookie. See [docs/auth.md](docs/auth.md). The web app listens on port 3000 and renders the household shell. Its navigation lists enabled modules from `GET /modules`. The typed API client is hand-written in `packages/core` (`createApiClient`); the API does not publish an OpenAPI document. See [docs/modules.md](docs/modules.md).
 
 Run one app at a time with `pnpm --filter @vita/api dev` or `pnpm --filter @vita/web dev`.
 

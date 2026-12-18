@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { AuthModule } from './auth/auth.module.js';
 import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
 import { JobsModule } from './jobs/jobs.module.js';
@@ -8,7 +9,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { RegistryModule } from './registry/registry.module.js';
 
 @Module({
-  imports: [PrismaModule, JobsModule, RegistryModule],
+  imports: [PrismaModule, JobsModule, RegistryModule, AuthModule],
   controllers: [AppController, HealthController],
   providers: [AppService, HealthService],
 })
