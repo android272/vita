@@ -26,6 +26,15 @@ vi.mock('next/link', () => ({
   ),
 }));
 
+function shellClient(listModules: ApiClient['listModules']): ApiClient {
+  return {
+    listModules,
+    login: () => Promise.reject(new Error('The shell does not log in.')),
+    logout: () => Promise.reject(new Error('The shell does not log out.')),
+    me: () => Promise.reject(new Error('The shell does not read the session.')),
+  };
+}
+
 function module(id: string, name: string, enabled: boolean): ModuleSummary {
   return {
     id,
@@ -44,14 +53,10 @@ describe('AppShell', () => {
 
   it('hides a disabled module and removes it after the API turns it off', async () => {
     let recipesEnabled = true;
-    const client: ApiClient = {
-      async listModules() {
-        return [
-          module('recipes', 'Recipes', recipesEnabled),
-          module('sample', 'Sample', false),
-        ];
-      },
-    };
+    const client = shellClient(async () => [
+      module('recipes', 'Recipes', recipesEnabled),
+      module('sample', 'Sample', false),
+    ]);
 
     render(
       <AppShell apiBaseUrl="http://127.0.0.1:3001" client={client}>
@@ -79,17 +84,15 @@ describe('AppShell', () => {
 
   it('shows the API error and retries', async () => {
     let fail = true;
-    const client: ApiClient = {
-      async listModules() {
-        if (fail) {
-          throw new ApiClientError('GET /modules failed (503).', {
-            status: 503,
-            url: 'http://127.0.0.1:3001/modules',
-          });
-        }
-        return [module('pantry', 'Pantry', true)];
-      },
-    };
+    const client = shellClient(async () => {
+      if (fail) {
+        throw new ApiClientError('GET /modules failed (503).', {
+          status: 503,
+          url: 'http://127.0.0.1:3001/modules',
+        });
+      }
+      return [module('pantry', 'Pantry', true)];
+    });
 
     render(
       <AppShell apiBaseUrl="http://127.0.0.1:3001" client={client}>
@@ -133,14 +136,10 @@ describe('ModuleScreen', () => {
   });
 
   function client(): ApiClient {
-    return {
-      async listModules() {
-        return [
-          module('recipes', 'Recipes', true),
-          module('sample', 'Sample', false),
-        ];
-      },
-    };
+    return shellClient(async () => [
+      module('recipes', 'Recipes', true),
+      module('sample', 'Sample', false),
+    ]);
   }
 
   it('renders an enabled module from the registry', async () => {

@@ -35,7 +35,7 @@ POSTGRES_DB=vita
 DATABASE_URL=postgresql://vita:ci-only-postgres-password@postgres:5432/vita
 REDIS_PASSWORD=ci-only-redis-password
 REDIS_URL=redis://:ci-only-redis-password@redis:6379
-SESSION_SECRET=ci-only-session-secret
+SESSION_SECRET=ci-only-session-secret-0123456789abcd
 NEXT_PUBLIC_API_URL=http://localhost:3001
 WEB_ORIGIN=http://localhost:3000
 `;
@@ -138,7 +138,10 @@ test('a filled production env resolves GHCR images, volumes, and no published da
       envValue(api, 'REDIS_URL'),
       'redis://:ci-only-redis-password@redis:6379',
     );
-    assert.equal(envValue(api, 'SESSION_SECRET'), 'ci-only-session-secret');
+    assert.equal(
+      envValue(api, 'SESSION_SECRET'),
+      'ci-only-session-secret-0123456789abcd',
+    );
     assert.equal(envValue(api, 'UPLOADS_DIR'), '/app/uploads');
     assert.equal(envValue(web, 'NEXT_PUBLIC_API_URL'), 'http://localhost:3001');
     assert.equal(
@@ -193,7 +196,7 @@ API_PORT=3001
 WEB_PORT=3000
 DATABASE_URL=postgresql://vita:external-password@db.example:5432/vita
 REDIS_URL=redis://:external-password@redis.example:6379
-SESSION_SECRET=ci-only-session-secret
+SESSION_SECRET=ci-only-session-secret-0123456789abcd
 NEXT_PUBLIC_API_URL=http://external.example:3999
 WEB_ORIGIN=http://external.example:3000
 `);
@@ -252,7 +255,10 @@ test('blank required settings and the development env file are refused', () => {
   }
 
   const missingSession = writeEnv(
-    bundledEnv.replace('SESSION_SECRET=ci-only-session-secret\n', ''),
+    bundledEnv.replace(
+      'SESSION_SECRET=ci-only-session-secret-0123456789abcd\n',
+      '',
+    ),
   );
   try {
     const result = spawnCompose(missingSession.path, ['config', '--quiet']);

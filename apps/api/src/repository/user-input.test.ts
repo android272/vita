@@ -3,6 +3,7 @@ import {
   DISPLAY_NAME_MAX_LENGTH,
   InvalidUserInputError,
   normalizeEmailLookup,
+  normalizeLoginIdentifier,
   normalizeNewUser,
   normalizeUsernameLookup,
   PASSWORD_HASH_MAX_LENGTH,
@@ -159,5 +160,19 @@ describe('user lookups', () => {
       '00000000-0000-4000-8000-000000000001',
     );
     expect(() => requireUserId('not-a-uuid')).toThrow(/UUID/);
+  });
+
+  it('treats an @ as email and anything else as a username', () => {
+    expect(normalizeLoginIdentifier('  Ada@Example.com ')).toEqual({
+      kind: 'email',
+      value: 'ada@example.com',
+    });
+    expect(normalizeLoginIdentifier(' Ada ')).toEqual({
+      kind: 'username',
+      value: 'ada',
+    });
+    expect(() => normalizeLoginIdentifier('   ')).toThrow(
+      InvalidUserInputError,
+    );
   });
 });

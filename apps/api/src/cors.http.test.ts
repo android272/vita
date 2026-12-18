@@ -47,9 +47,7 @@ describe('web CORS', () => {
     expect(response.headers['access-control-allow-origin']).toBe(
       'http://localhost:3000',
     );
-    expect(
-      response.headers['access-control-allow-credentials'],
-    ).toBeUndefined();
+    expect(response.headers['access-control-allow-credentials']).toBe('true');
   });
 
   it('does not grant a different origin access', async () => {
@@ -74,5 +72,6 @@ describe('web CORS', () => {
       'http://localhost:3000',
     );
     expect(response.headers['access-control-allow-methods']).toMatch(/GET/);
+    expect(response.headers['access-control-allow-credentials']).toBe('true');
   });
 });

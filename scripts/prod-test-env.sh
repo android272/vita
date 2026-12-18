@@ -16,7 +16,7 @@ POSTGRES_DB=vita
 DATABASE_URL=postgresql://vita:ci-only-postgres-password@postgres:5432/vita
 REDIS_PASSWORD=ci-only-redis-password
 REDIS_URL=redis://:ci-only-redis-password@redis:6379
-SESSION_SECRET=ci-only-session-secret
+SESSION_SECRET=ci-only-session-secret-0123456789abcd
 NEXT_PUBLIC_API_URL=http://localhost:3001
 WEB_ORIGIN=http://localhost:3000
 EOF

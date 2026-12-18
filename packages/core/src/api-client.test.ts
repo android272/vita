@@ -50,6 +50,7 @@ describe('createApiClient', () => {
     expect(calls[0]?.url).toBe('http://localhost:3001/modules');
     expect(calls[0]?.init?.method).toBe('GET');
     expect(calls[0]?.init?.cache).toBe('no-store');
+    expect(calls[0]?.init?.credentials).toBe('include');
     expect(calls[0]?.init?.headers).toEqual({ Accept: 'application/json' });
   });
 
@@ -157,5 +158,62 @@ describe('createApiClient', () => {
     expect(() =>
       createApiClient({ baseUrl: 'http://vita:secret@localhost:3001' }),
     ).toThrow(/credentials/);
+  });
+
+  it('logs in with the session cookie and rejects a password field', async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const profile = {
+      user: {
+        id: 'user-1',
+        email: 'ada@example.com',
+        username: null,
+        displayName: 'Ada',
+        role: 'ADMIN',
+        active: true,
+      },
+      activeHousehold: { id: 'home', name: 'Home' },
+      householdRole: 'MEMBER',
+      memberships: [
+        {
+          id: 'member-1',
+          userId: 'user-1',
+          householdId: 'home',
+          role: 'MEMBER',
+        },
+      ],
+    };
+    const fetchImpl: ApiFetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      const body = init?.body === undefined ? '' : String(init.body);
+      if (body.includes('passwordHash')) {
+        return jsonResponse({ ...profile, passwordHash: 'secret-hash' }, 200);
+      }
+      return jsonResponse(profile);
+    };
+
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3001',
+      fetch: fetchImpl,
+    });
+    const loggedIn = await client.login({
+      identifier: 'ada@example.com',
+      password: 'super-secret-zebra',
+    });
+
+    expect(loggedIn.user.role).toBe('ADMIN');
+    expect(loggedIn.householdRole).toBe('MEMBER');
+    expect(loggedIn).not.toHaveProperty('passwordHash');
+    expect(calls[0]?.url).toBe('http://localhost:3001/auth/login');
+    expect(calls[0]?.init?.credentials).toBe('include');
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(String(calls[0]?.init?.body)).toContain('super-secret-zebra');
+    expect(String(calls[0]?.init?.body)).not.toContain('passwordHash');
+
+    await expect(
+      client.login({
+        identifier: 'ada@example.com',
+        password: 'passwordHash',
+      }),
+    ).rejects.toThrow(/password field/);
   });
 });

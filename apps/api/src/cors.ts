@@ -10,6 +10,7 @@ const METHODS = ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] as const;
  * A request with no Origin header (curl, server-side tests) is left alone.
  * A matching Origin is reflected. Any other Origin gets no CORS header, and
  * the response itself still succeeds.
+ * Credentials are allowed so the browser can store the session cookie.
  */
 export interface WebCorsOptions {
   origin: (
@@ -18,7 +19,7 @@ export interface WebCorsOptions {
   ) => void;
   methods: readonly string[];
   allowedHeaders: readonly string[];
-  credentials: false;
+  credentials: boolean;
 }
 
 export function readAllowedWebOrigin(value: string | undefined): string {
@@ -32,7 +33,7 @@ export function readAllowedWebOrigin(value: string | undefined): string {
 export function webCorsOptions(webOrigin: string | undefined): WebCorsOptions {
   const allowed = readAllowedWebOrigin(webOrigin);
   return {
-    credentials: false,
+    credentials: true,
     methods: METHODS,
     allowedHeaders: ['Accept', 'Content-Type'],
     origin(requestOrigin, callback) {

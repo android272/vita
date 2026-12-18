@@ -34,7 +34,7 @@ One central database and API that owns all personal data. Modules and future plu
 - **Web frontend** (Next.js App Router), including an installable PWA. This is the Phase 1 client.
 - **Mobile + Desktop frontend** (Flutter — one codebase for Android, iOS, Windows, macOS, Linux) is deferred. Flutter is not part of Phase 1, and Phase 1 does not add an `/apps/mobile` app.
 - **Background workers** (Redis + BullMQ)
-- **Authentication:** password login built into Vita, with admin and member roles. SuperTokens is optional and is not required. Two-factor authentication is optional later.
+- **Authentication:** password login built into Vita, with admin and member roles. Sessions are stored in PostgreSQL and sent as an httpOnly cookie. The instance role and the household role stay distinct. The session records the active household. SuperTokens is optional and is not required. Two-factor authentication is optional later.
 - **Units:** all units are supported. The household has a default unit system, and a module or an individual recipe can override it.
 - **Nutrition:** USDA FoodData Central is the first nutrition source. It is imported into PostgreSQL from the bulk download. The running app does not call USDA.
 - **Phase 1 access:** no privacy rules and no permission enforcement. Every household member can edit and delete shared items. Phase 2 adds permission enforcement and privacy options for the food log.
@@ -278,7 +278,7 @@ Issue #52 tracks building the staging area and the USDA translation. Issue #22 i
 | Backend            | NestJS + TypeScript + Prisma        | Structure, type safety |
 | Database           | PostgreSQL                          | Single source of truth. Household-scoped rows carry `householdId`. |
 | Cache / Jobs       | Redis + BullMQ                      | Background tasks, including the nutrition import job |
-| Auth               | Built-in password login             | Admin and member roles. SuperTokens is optional and not required. 2FA is optional later. |
+| Auth               | Built-in password login             | Admin and member roles. Server-side sessions, httpOnly cookie. SuperTokens is optional and not required. 2FA is optional later. |
 | Web                | Next.js (App Router) + Tailwind + PWA | Phase 1 client, including an installable PWA |
 | Mobile / Desktop   | Flutter (deferred)                  | Not part of Phase 1. A single native codebase can come later. |
 | Units              | Shared units package                | All units. Default system, plus module and recipe overrides. |

@@ -1,10 +1,14 @@
-import type { ModuleSummary } from '@vita/types';
+import type { AuthProfile, ModuleSummary } from '@vita/types';
 import { normalizeApiBaseUrl } from './api-base-url.js';
+import { ApiClientError, isAbortError } from './api-error.js';
+import { parseAuthProfile } from './auth-profile.js';
+
+export { ApiClientError, isAbortError };
 
 /**
  * Hand-written Vita API client.
  * The API does not publish an OpenAPI document, so this client is maintained
- * against the JSON returned by GET /modules (see docs/modules.md).
+ * against the JSON returned by the API (see docs/modules.md and docs/auth.md).
  */
 
 /** Same rule as the module registry: lowercase kebab-case. */
@@ -17,40 +21,21 @@ export type ApiFetch = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-export class ApiClientError extends Error {
-  readonly status: number | null;
-  readonly url: string;
-
-  constructor(
-    message: string,
-    options: { status: number | null; url: string; cause?: unknown },
-  ) {
-    super(
-      message,
-      options.cause === undefined ? undefined : { cause: options.cause },
-    );
-    this.name = 'ApiClientError';
-    this.status = options.status;
-    this.url = options.url;
-  }
+export interface LoginInput {
+  identifier: string;
+  password: string;
 }
 
 export interface ApiClient {
   listModules(signal?: AbortSignal): Promise<ModuleSummary[]>;
+  login(input: LoginInput, signal?: AbortSignal): Promise<AuthProfile>;
+  logout(signal?: AbortSignal): Promise<void>;
+  me(signal?: AbortSignal): Promise<AuthProfile>;
 }
 
 export interface CreateApiClientOptions {
   baseUrl: string;
   fetch?: ApiFetch;
-}
-
-export function isAbortError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'name' in error &&
-    error.name === 'AbortError'
-  );
 }
 
 export function createApiClient(options: CreateApiClientOptions): ApiClient {
@@ -69,6 +54,7 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
         response = await fetchImpl(url, {
           method: 'GET',
           headers: { Accept: 'application/json' },
+          credentials: 'include',
           cache: 'no-store',
           signal,
         });
@@ -121,7 +107,106 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
 
       return parseModuleList(body, url, response.status);
     },
+
+    async login(input: LoginInput, signal?: AbortSignal): Promise<AuthProfile> {
+      const url = `${baseUrl}/auth/login`;
+      const response = await send(fetchImpl, url, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify({
+          identifier: input.identifier,
+          password: input.password,
+        }),
+        signal,
+      });
+      return readAuthProfile(response, url);
+    },
+
+    async logout(signal?: AbortSignal): Promise<void> {
+      const url = `${baseUrl}/auth/logout`;
+      const response = await send(fetchImpl, url, {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      if (!response.ok) {
+        const detail = await readErrorDetail(response);
+        throw new ApiClientError(
+          `POST /auth/logout failed (${response.status})${detail}.`,
+          { status: response.status, url },
+        );
+      }
+    },
+
+    async me(signal?: AbortSignal): Promise<AuthProfile> {
+      const url = `${baseUrl}/auth/me`;
+      const response = await send(fetchImpl, url, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      return readAuthProfile(response, url);
+    },
   };
+}
+
+async function send(
+  fetchImpl: ApiFetch,
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  try {
+    return await fetchImpl(url, init);
+  } catch (error: unknown) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+    throw new ApiClientError(`Could not reach the Vita API at ${url}.`, {
+      status: null,
+      url,
+      cause: error,
+    });
+  }
+}
+
+async function readAuthProfile(
+  response: Response,
+  url: string,
+): Promise<AuthProfile> {
+  if (!response.ok) {
+    const detail = await readErrorDetail(response);
+    const route = url.endsWith('/auth/me')
+      ? 'GET /auth/me'
+      : 'POST /auth/login';
+    throw new ApiClientError(`${route} failed (${response.status})${detail}.`, {
+      status: response.status,
+      url,
+    });
+  }
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (error: unknown) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+    throw new ApiClientError('Auth response was not JSON.', {
+      status: response.status,
+      url,
+      cause: error,
+    });
+  }
+  return parseAuthProfile(body, url, response.status);
 }
 
 function parseModuleList(

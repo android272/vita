@@ -119,6 +119,18 @@ export interface HouseholdMembership {
   role: HouseholdRole;
 }
 
+/**
+ * Signed-in user returned by `POST /auth/login` and `GET /auth/me`.
+ * `user.role` is the instance role. `householdRole` is the role in
+ * `activeHousehold`. The password hash is never part of this type.
+ */
+export interface AuthProfile {
+  user: UserAccount;
+  activeHousehold: HouseholdSummary | null;
+  householdRole: HouseholdRole | null;
+  memberships: HouseholdMembership[];
+}
+
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 

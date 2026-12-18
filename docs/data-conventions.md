@@ -62,7 +62,7 @@ Accounts are not soft-deleted. Deactivate sets `active` to false, and reactivate
 
 `UserRepository` creates a member, finds one by id, email, or username (including inactive members), and deactivates or reactivates. HTTP handlers must return `UserAccount` from `@vita/types`, which has no `passwordHash`. Do not log the hash.
 
-The module admin stub still checks the placeholder role `admin` until password login replaces that lookup. `User.role` is the instance role, `ADMIN` or `MEMBER`.
+`User.role` is the instance role, `ADMIN` or `MEMBER`. Password login and the session cookie are documented in [auth.md](auth.md). The module route uses that session and allows only instance `ADMIN`.
 
 ## Households
 
@@ -73,6 +73,10 @@ The module admin stub still checks the placeholder role `admin` until password l
 `bootstrapHousehold` in `apps/api/src/repository/bootstrap-household.ts` is the Phase 1 seed helper. It creates the earliest household when the instance has none, and a later call returns that household without renaming it. `HouseholdRepository.create` adds another household. `HouseholdRepository.addMember` adds a user to a household. First-run setup passes the default household name. Do not insert a household from a migration.
 
 Phase 1 UI uses that default household. New members join it. A household switcher, invites, and cross-household sharing stay later work.
+
+## Sessions
+
+`Session` is a login session, not user content. It has no `deletedAt`. `tokenHash` is the SHA-256 of the cookie token. The raw token is not stored. `householdId` is the active household for that session and is null when the user has no membership. Logout sets `revokedAt` and keeps the row. Expired rows are ignored. See [auth.md](auth.md).
 
 ## Data scoping
 
@@ -150,7 +154,7 @@ Connection errors are logged. Messages returned by `/health` redact `postgresql:
 
 ## Tests
 
-`pnpm test` does not need PostgreSQL or Redis. It checks account input rules, the public user view (no password hash), and the household and setting validators. `pnpm test:db` applies migrations and then checks that `PrismaService` connects, that `UserDataRecordRepository` hides a soft-deleted row, and that a `createdById` must reference a real user. It also checks the default household, a second household, memberships, user create/find/deactivate, and instance settings. It requests `GET /health`, which checks Redis, so Redis has to be up.
+`pnpm test` does not need PostgreSQL or Redis. It checks account input rules, the public user view (no password hash), password hashing, session cookies, the login rate limit, and the household and setting validators. `pnpm test:db` applies migrations and then checks that `PrismaService` connects, that `UserDataRecordRepository` hides a soft-deleted row, and that a `createdById` must reference a real user. It also checks the default household, a second household, memberships, user create/find/deactivate, instance settings, and password login. It requests `GET /health`, which checks Redis, so Redis has to be up.
 
 ```bash
 docker compose up -d postgres redis

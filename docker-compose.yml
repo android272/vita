@@ -57,6 +57,9 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql://vita:vita@postgres:5432/vita}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      # Empty in .env.example so production compose still refuses that file.
+      # A household server sets SESSION_SECRET in its production env file.
+      SESSION_SECRET: ${SESSION_SECRET:-dev-only-session-secret-not-for-production}
     ports:
       - '127.0.0.1:${API_PORT:-3001}:${API_PORT:-3001}'
     volumes:

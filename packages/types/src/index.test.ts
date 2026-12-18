@@ -10,6 +10,7 @@ import {
   type InstanceSettingRecord,
   type ModuleManifest,
   type ModuleSummary,
+  type AuthProfile,
   type UserAccount,
 } from './index.js';
 
@@ -96,8 +97,18 @@ describe('UserAccount', () => {
       value: 'metric',
     };
 
+    const profile: AuthProfile = {
+      user: account,
+      activeHousehold: household,
+      householdRole: 'MEMBER',
+      memberships: [membership],
+    };
+
     expect(account.role).toBe('ADMIN');
     expect(account).not.toHaveProperty('passwordHash');
+    expect(profile.user.role).toBe('ADMIN');
+    expect(profile.householdRole).toBe('MEMBER');
+    expect(profile).not.toHaveProperty('passwordHash');
     expect(membership.role).toBe('MEMBER');
     expect(household.name).toBe('Ada household');
     expect(setting.value).toBe('metric');

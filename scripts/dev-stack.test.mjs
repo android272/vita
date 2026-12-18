@@ -63,6 +63,7 @@ const requiredKeys = [
   'POSTGRES_DB',
   'DATABASE_URL',
   'REDIS_URL',
+  'SESSION_SECRET',
   'NODE_ENV',
   'NEXT_PUBLIC_API_URL',
   'WEB_ORIGIN',
@@ -130,6 +131,11 @@ test('.env.example lists the dev stack variables and no live secrets', () => {
   assert.equal(values.NEXT_TELEMETRY_DISABLED, '1');
   assert.equal(values.TURBO_TELEMETRY_DISABLED, '1');
   assert.equal(values.DO_NOT_TRACK, '1');
+  assert.equal(values.SESSION_SECRET, '');
+  assert.match(
+    compose,
+    /SESSION_SECRET: \$\{SESSION_SECRET:-dev-only-session-secret-not-for-production\}/,
+  );
 
   assert.doesNotMatch(example, /AKIA[0-9A-Z]{16}/);
   assert.doesNotMatch(example, /-----BEGIN [A-Z ]+PRIVATE KEY-----/);

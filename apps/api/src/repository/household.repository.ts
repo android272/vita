@@ -159,6 +159,25 @@ export class HouseholdRepository {
     });
   }
 
+  /**
+   * Memberships for one user, earliest household first.
+   * Login uses the first row as the active household when the session
+   * does not already point at a household this user still belongs to.
+   */
+  listForUser(
+    userId: string,
+  ): Promise<Array<HouseholdMember & { household: Household }>> {
+    const memberUserId = requireUserId(userId);
+    return this.prisma.householdMember.findMany({
+      where: { userId: memberUserId },
+      include: { household: true },
+      orderBy: [
+        { household: { createdAt: 'asc' } },
+        { household: { id: 'asc' } },
+      ],
+    });
+  }
+
   async listMembers(householdId: string): Promise<HouseholdMember[]> {
     const memberHouseholdId = requireHouseholdId(householdId);
     const household = await this.prisma.household.findUnique({
