@@ -22,6 +22,14 @@ export {
 export { formatAmount, formatQuantity, type FormatOptions } from './format.js';
 export { parseQuantity } from './parse.js';
 export {
+  guessUnitSystem,
+  IMPERIAL_REGIONS,
+  regionFromLocale,
+  resolveUnitSystem,
+  type ImperialRegion,
+  type UnitSystemResolution,
+} from './system.js';
+export {
   COUNT_UNIT_IDS,
   DIMENSIONS,
   MASS_UNIT_IDS,

@@ -1,5 +1,10 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { ModuleManifest, ModuleSummary } from '@vita/types';
+import {
+  InvalidUnitSystemError,
+  isUnitSystem,
+  type UnitSystem,
+} from '@vita/units';
 import { moduleDefaultsToEnabled } from './core-kitchen.js';
 import {
   INSTANCE_MODULE_STORE,
@@ -123,6 +128,83 @@ export class ModuleRegistryService implements OnModuleInit {
       }
     }
     return this.toSummary(manifest, enabled);
+  }
+
+  async listUnitSystems(): Promise<
+    { id: string; unitSystem: UnitSystem | null }[]
+  > {
+    this.assertReady();
+    const stored = await this.readAll();
+    const byId = new Map(stored.map((row) => [row.moduleId, row.unitSystem]));
+    const systems: { id: string; unitSystem: UnitSystem | null }[] = [];
+    for (const manifest of this.sortedManifests()) {
+      const unitSystem = byId.get(manifest.id);
+      if (unitSystem === undefined) {
+        throw new ModuleRegistryUnavailableError(
+          new Error(
+            `Enabled state for module ${manifest.id} is missing from the database.`,
+          ),
+        );
+      }
+      systems.push({
+        id: manifest.id,
+        unitSystem: requireStoredUnitSystem(unitSystem),
+      });
+    }
+    return systems;
+  }
+
+  async getUnitSystem(moduleId: string): Promise<UnitSystem | null> {
+    this.assertReady();
+    if (!this.manifests.has(moduleId)) {
+      throw new ModuleNotRegisteredError(moduleId);
+    }
+    const stored = await this.readOne(moduleId);
+    if (stored === null) {
+      throw new ModuleRegistryUnavailableError(
+        new Error(
+          `Enabled state for module ${moduleId} is missing from the database.`,
+        ),
+      );
+    }
+    return requireStoredUnitSystem(stored.unitSystem);
+  }
+
+  async setUnitSystem(
+    moduleId: string,
+    unitSystem: UnitSystem | null,
+  ): Promise<{ id: string; unitSystem: UnitSystem | null }> {
+    this.assertReady();
+    if (!this.manifests.has(moduleId)) {
+      throw new ModuleNotRegisteredError(moduleId);
+    }
+    if (unitSystem !== null && !isUnitSystem(unitSystem)) {
+      throw new InvalidUnitSystemError(
+        typeof unitSystem === 'string' ? unitSystem : '',
+      );
+    }
+
+    const existing = await this.readOne(moduleId);
+    if (existing === null) {
+      throw new ModuleRegistryUnavailableError(
+        new Error(
+          `Enabled state for module ${moduleId} is missing from the database.`,
+        ),
+      );
+    }
+    if (existing.unitSystem === unitSystem) {
+      return { id: moduleId, unitSystem };
+    }
+
+    try {
+      const updated = await this.store.updateUnitSystem(moduleId, unitSystem);
+      return {
+        id: moduleId,
+        unitSystem: requireStoredUnitSystem(updated.unitSystem),
+      };
+    } catch (error: unknown) {
+      throw this.asUnavailable(error);
+    }
   }
 
   async requireEnabled(moduleId: string): Promise<void> {
@@ -258,4 +340,14 @@ export class ModuleRegistryService implements OnModuleInit {
       enabled,
     };
   }
+}
+
+function requireStoredUnitSystem(value: UnitSystem | null): UnitSystem | null {
+  if (value === null) {
+    return null;
+  }
+  if (isUnitSystem(value)) {
+    return value;
+  }
+  throw new InvalidUnitSystemError(typeof value === 'string' ? value : '');
 }

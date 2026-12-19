@@ -16,6 +16,7 @@ export default defineConfig({
       'test/jobs.e2e-spec.ts',
       'test/modules.e2e-spec.ts',
       'test/setup.e2e-spec.ts',
+      'test/unit-system.e2e-spec.ts',
     ],
   },
 });

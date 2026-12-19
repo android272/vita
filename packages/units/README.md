@@ -2,7 +2,7 @@
 
 Pure TypeScript cooking units for Vita. The package has no I/O, no network access, and no runtime dependency on `apps/api`, `apps/web`, or the other workspace packages.
 
-Recipes, the pantry, and the food log can share this code later. Nothing here reads the household's default system. Callers pass `IMPERIAL` or `METRIC` when they want a display choice.
+Recipes, the pantry, and the food log can share this code later. Nothing here reads stored settings. Callers pass `IMPERIAL` or `METRIC` when they want a display choice. `guessUnitSystem` and `resolveUnitSystem` only look at the values they are given.
 
 ## Units
 
@@ -97,8 +97,37 @@ Consequences:
 
 `formatAmount` rounds the exact rational of the binary64 value it receives. It does not re-parse the decimal you originally typed.
 
+## Default system
+
+`guessUnitSystem` maps a browser locale or a region code to `IMPERIAL` or `METRIC`. `US`, `LR`, and `MM` (including locales such as `en-US`, `en_LR`, and `my-MM`) are imperial. Every other region is metric. A missing, blank, or unparseable value is metric. A language with no region, such as `en`, is metric. The function does not expand a language-only tag into a region.
+
+`resolveUnitSystem` picks one system from three levels:
+
+1. `recipeOverride` when it is `IMPERIAL` or `METRIC`
+2. otherwise `moduleOverride` when it is `IMPERIAL` or `METRIC`
+3. otherwise `instanceDefault`
+
+`null` and `undefined` mean that level is unset. An instance default is required. A value that is present and is not `IMPERIAL` or `METRIC` throws `InvalidUnitSystemError`, including an override that a higher level would have shadowed.
+
+```ts
+import { guessUnitSystem, resolveUnitSystem } from '@vita/units';
+
+guessUnitSystem('en-US'); // 'IMPERIAL'
+guessUnitSystem('fr-FR'); // 'METRIC'
+guessUnitSystem(null); // 'METRIC'
+
+resolveUnitSystem({
+  recipeOverride: null,
+  moduleOverride: 'IMPERIAL',
+  instanceDefault: 'METRIC',
+});
+// 'IMPERIAL'
+```
+
+The app stores the instance default and the module override. This package does not.
+
 ## What this package does not do
 
-- It does not read or store the household default, or a module or recipe override. Those settings belong to the app. Pass the system you want into `displayQuantity`.
+- It does not read or store the instance default, or a module or recipe override. Pass those values into `resolveUnitSystem`, and pass the result into `displayQuantity`.
 - It does not guess a density, and it does not convert pinch, dash, clove, slice, or each.
 - It does not call a network service or read the filesystem.

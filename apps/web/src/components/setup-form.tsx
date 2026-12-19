@@ -32,6 +32,18 @@ interface SetupDraft {
   confirmPassword: string;
 }
 
+function browserLocale(): string | undefined {
+  if (typeof navigator === 'undefined') {
+    return undefined;
+  }
+  const language = navigator.language;
+  if (typeof language !== 'string') {
+    return undefined;
+  }
+  const trimmed = language.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
 const EMPTY_DRAFT: SetupDraft = {
   displayName: '',
   email: '',
@@ -67,7 +79,10 @@ export function SetupForm(): ReactElement {
     setFormError(null);
     setSubmitting(true);
     try {
-      const created = await client.setup(parsed.value);
+      const locale = browserLocale();
+      const created = await client.setup(
+        locale === undefined ? parsed.value : { ...parsed.value, locale },
+      );
       setResult(created);
     } catch (error: unknown) {
       if (isAbortError(error)) {

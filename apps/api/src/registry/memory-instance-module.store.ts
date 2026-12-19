@@ -1,3 +1,4 @@
+import type { UnitSystem } from '@vita/units';
 import {
   InstanceModuleAlreadyExistsError,
   InstanceModuleNotFoundError,
@@ -29,7 +30,11 @@ export class MemoryInstanceModuleStore implements InstanceModuleStore {
     if (this.rows.has(moduleId)) {
       throw new InstanceModuleAlreadyExistsError(moduleId);
     }
-    const row = { moduleId, enabled };
+    const row: StoredInstanceModule = {
+      moduleId,
+      enabled,
+      unitSystem: null,
+    };
     this.rows.set(moduleId, row);
     return { ...row };
   }
@@ -38,10 +43,32 @@ export class MemoryInstanceModuleStore implements InstanceModuleStore {
     moduleId: string,
     enabled: boolean,
   ): Promise<StoredInstanceModule> {
-    if (!this.rows.has(moduleId)) {
+    const existing = this.rows.get(moduleId);
+    if (existing === undefined) {
       throw new InstanceModuleNotFoundError(moduleId);
     }
-    const row = { moduleId, enabled };
+    const row: StoredInstanceModule = {
+      moduleId,
+      enabled,
+      unitSystem: existing.unitSystem,
+    };
+    this.rows.set(moduleId, row);
+    return { ...row };
+  }
+
+  async updateUnitSystem(
+    moduleId: string,
+    unitSystem: UnitSystem | null,
+  ): Promise<StoredInstanceModule> {
+    const existing = this.rows.get(moduleId);
+    if (existing === undefined) {
+      throw new InstanceModuleNotFoundError(moduleId);
+    }
+    const row: StoredInstanceModule = {
+      moduleId,
+      enabled: existing.enabled,
+      unitSystem,
+    };
     this.rows.set(moduleId, row);
     return { ...row };
   }

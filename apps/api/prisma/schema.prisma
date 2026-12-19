@@ -22,6 +22,14 @@ enum UserRole {
   MEMBER
 }
 
+/// Display system for quantities. IMPERIAL is US customary.
+/// The instance default is InstanceSetting key unitSystem.
+/// InstanceModule.unitSystem is a module override, null when the module inherits.
+enum UnitSystem {
+  IMPERIAL
+  METRIC
+}
+
 /// Role of a user inside one household. Distinct from User.role.
 enum HouseholdRole {
   ADMIN
@@ -105,7 +113,7 @@ model Session {
 
 /// Instance-wide configuration as a key and a JSON value. No householdId.
 /// Not user content, so there is no deletedAt.
-/// Keys are case-sensitive. unitSystem and other product keys are written by later features.
+/// Keys are case-sensitive. unitSystem is IMPERIAL or METRIC, written at setup.
 model InstanceSetting {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   key       String   @unique
@@ -135,11 +143,13 @@ model UserDataRecord {
 
 /// Whether a registered module is enabled on this instance.
 /// moduleId is the manifest id. Disabling sets enabled to false.
+/// unitSystem is that module's override. Null inherits InstanceSetting unitSystem.
 /// This is instance-wide configuration, so there is no householdId or deletedAt.
 model InstanceModule {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  moduleId  String   @unique
-  enabled   Boolean
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  moduleId   String      @unique
+  enabled    Boolean
+  unitSystem UnitSystem?
+  createdAt  DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime    @updatedAt @db.Timestamptz(6)
 }

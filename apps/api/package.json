@@ -27,6 +27,7 @@
     "@prisma/client": "7.10.1",
     "@vita/core": "workspace:*",
     "@vita/types": "workspace:*",
+    "@vita/units": "workspace:*",
     "bullmq": "6.7.13",
     "dotenv": "18.0.1",
     "ioredis": "5.11.1",

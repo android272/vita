@@ -118,6 +118,8 @@ describe('ModuleRegistryService', () => {
       insert: (moduleId, enabled) => store.insert(moduleId, enabled),
       updateEnabled: (moduleId, enabled) =>
         store.updateEnabled(moduleId, enabled),
+      updateUnitSystem: (moduleId, unitSystem) =>
+        store.updateUnitSystem(moduleId, unitSystem),
     };
     const registry = new ModuleRegistryService(racing);
     await registry.load(catalog());
@@ -174,6 +176,34 @@ describe('ModuleRegistryService', () => {
     expect(
       second.find((module) => module.id === 'recipes')?.permissions,
     ).toEqual(['recipes:read', 'recipes:write']);
+  });
+
+  it('keeps a module unit system when the module is disabled and enabled', async () => {
+    const registry = await loadedRegistry(new MemoryInstanceModuleStore());
+
+    expect(
+      (await registry.setUnitSystem('recipes', 'IMPERIAL')).unitSystem,
+    ).toBe('IMPERIAL');
+    await registry.setEnabled('recipes', false);
+    expect(await registry.getUnitSystem('recipes')).toBe('IMPERIAL');
+    await registry.setEnabled('recipes', true);
+    expect(
+      (await registry.listUnitSystems()).find(
+        (module) => module.id === 'recipes',
+      )?.unitSystem,
+    ).toBe('IMPERIAL');
+
+    expect((await registry.setUnitSystem('recipes', null)).unitSystem).toBe(
+      null,
+    );
+    expect(await registry.getUnitSystem('recipes')).toBeNull();
+  });
+
+  it('rejects an unknown module unit system update', async () => {
+    const registry = await loadedRegistry(new MemoryInstanceModuleStore());
+    await expect(registry.setUnitSystem('notes', 'METRIC')).rejects.toThrow(
+      /Module notes is not registered/,
+    );
   });
 
   it('refuses to list before load', async () => {

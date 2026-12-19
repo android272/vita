@@ -41,7 +41,9 @@ Imported reference data, including USDA FoodData Central rows, is not user data.
 
 `InstanceModule` stores whether a registered module is enabled on this instance. It uses a UUID primary key, `createdAt`, and `updatedAt`. It does not use `deletedAt` or `createdById`. Disabling a module sets `enabled` to false and keeps the row, so the choice survives a restart. The manifest id lives in `moduleId`. See [modules.md](modules.md).
 
-`InstanceSetting` stores other instance configuration as a case-sensitive `key` and a JSONB `value`. It uses the same id and timestamps, and it does not use `deletedAt` or `createdById`. Keys are trimmed and cannot contain whitespace. `unitSystem` and other product keys are written by later features. This table does not ship with default rows.
+`InstanceSetting` stores other instance configuration as a case-sensitive `key` and a JSONB `value`. It uses the same id and timestamps, and it does not use `deletedAt` or `createdById`. Keys are trimmed and cannot contain whitespace. This table does not ship with default rows. First-run setup writes `unitSystem` as the JSON string `IMPERIAL` or `METRIC`. US, Liberia (`LR`), and Myanmar (`MM`) are `IMPERIAL`. Every other region, and a missing or unparseable locale, is `METRIC`. An admin can replace that value. A missing row is treated as `METRIC` when the setting is read. A stored value that is not one of those two strings is an error.
+
+`InstanceModule.unitSystem` is that module's override. `NULL` inherits the instance `unitSystem`. The column is nullable and has no default other than null, so a newly registered module inherits. Disabling a module does not clear the override.
 
 ## Accounts
 

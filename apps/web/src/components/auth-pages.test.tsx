@@ -216,6 +216,9 @@ describe('auth pages', () => {
       displayName: 'Ada Lovelace',
       username: 'ada',
       householdName: 'Home',
+      ...(navigator.language.trim() === ''
+        ? {}
+        : { locale: navigator.language.trim() }),
     });
     expect(screen.getByText(/shown once/)).toBeTruthy();
 

@@ -20,6 +20,10 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     reactivateUser: unimplemented('reactivateUser'),
     resetUserPassword: unimplemented('resetUserPassword'),
     setModuleEnabled: unimplemented('setModuleEnabled'),
+    getUnitSystem: unimplemented('getUnitSystem'),
+    setInstanceUnitSystem: unimplemented('setInstanceUnitSystem'),
+    getModuleUnitSystem: unimplemented('getModuleUnitSystem'),
+    setModuleUnitSystem: unimplemented('setModuleUnitSystem'),
     ...overrides,
   };
 }

@@ -8,6 +8,7 @@ import { JobsModule } from './jobs/jobs.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RegistryModule } from './registry/registry.module.js';
 import { SetupModule } from './setup/setup.module.js';
+import { UnitSystemModule } from './units/unit-system.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -18,6 +19,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     SetupModule,
     UsersModule,
+    UnitSystemModule,
   ],
   controllers: [AppController, HealthController],
   providers: [AppService, HealthService],
