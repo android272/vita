@@ -6,6 +6,8 @@ export type {
   CreateUserInput,
   LoginInput,
   ResetPasswordInput,
+  InstanceUnitSystemInput,
+  ModuleUnitSystemInput,
   SetupInput,
   UpdateUserInput,
 } from './api-client.js';
@@ -21,6 +23,8 @@ export type {
   ModuleUnitSystemSetting,
   PasswordResetResult,
   SetupResult,
+  UnitDimensionDefaults,
+  UnitDimensionOverrides,
   UnitSystem,
   UnitSystemSettings,
   UserAccount,

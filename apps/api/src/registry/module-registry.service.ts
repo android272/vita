@@ -9,6 +9,7 @@ import { moduleDefaultsToEnabled } from './core-kitchen.js';
 import {
   INSTANCE_MODULE_STORE,
   type InstanceModuleStore,
+  type ModuleDimensionOverrides,
   type StoredInstanceModule,
 } from './instance-module.store.js';
 import { loadMonorepoModules, repoRootFromModule } from './load-modules.js';
@@ -21,6 +22,14 @@ import {
 import { parseModuleManifest } from './module-manifest.js';
 
 export type { ModuleSummary };
+
+export interface ModuleUnitSystemState {
+  id: string;
+  unitSystem: UnitSystem | null;
+  volumeUnitSystem: UnitSystem | null;
+  weightUnitSystem: UnitSystem | null;
+  lengthUnitSystem: UnitSystem | null;
+}
 
 @Injectable()
 export class ModuleRegistryService implements OnModuleInit {
@@ -130,26 +139,21 @@ export class ModuleRegistryService implements OnModuleInit {
     return this.toSummary(manifest, enabled);
   }
 
-  async listUnitSystems(): Promise<
-    { id: string; unitSystem: UnitSystem | null }[]
-  > {
+  async listUnitSystems(): Promise<ModuleUnitSystemState[]> {
     this.assertReady();
     const stored = await this.readAll();
-    const byId = new Map(stored.map((row) => [row.moduleId, row.unitSystem]));
-    const systems: { id: string; unitSystem: UnitSystem | null }[] = [];
+    const byId = new Map(stored.map((row) => [row.moduleId, row]));
+    const systems: ModuleUnitSystemState[] = [];
     for (const manifest of this.sortedManifests()) {
-      const unitSystem = byId.get(manifest.id);
-      if (unitSystem === undefined) {
+      const row = byId.get(manifest.id);
+      if (row === undefined) {
         throw new ModuleRegistryUnavailableError(
           new Error(
             `Enabled state for module ${manifest.id} is missing from the database.`,
           ),
         );
       }
-      systems.push({
-        id: manifest.id,
-        unitSystem: requireStoredUnitSystem(unitSystem),
-      });
+      systems.push(toUnitState(manifest.id, row));
     }
     return systems;
   }
@@ -168,6 +172,22 @@ export class ModuleRegistryService implements OnModuleInit {
       );
     }
     return requireStoredUnitSystem(stored.unitSystem);
+  }
+
+  async getModuleUnitSystems(moduleId: string): Promise<ModuleUnitSystemState> {
+    this.assertReady();
+    if (!this.manifests.has(moduleId)) {
+      throw new ModuleNotRegisteredError(moduleId);
+    }
+    const stored = await this.readOne(moduleId);
+    if (stored === null) {
+      throw new ModuleRegistryUnavailableError(
+        new Error(
+          `Enabled state for module ${moduleId} is missing from the database.`,
+        ),
+      );
+    }
+    return toUnitState(moduleId, stored);
   }
 
   async setUnitSystem(
@@ -192,7 +212,12 @@ export class ModuleRegistryService implements OnModuleInit {
         ),
       );
     }
-    if (existing.unitSystem === unitSystem) {
+    const current = toUnitState(moduleId, existing);
+    if (
+      current.volumeUnitSystem === unitSystem &&
+      current.weightUnitSystem === unitSystem &&
+      current.lengthUnitSystem === unitSystem
+    ) {
       return { id: moduleId, unitSystem };
     }
 
@@ -202,6 +227,46 @@ export class ModuleRegistryService implements OnModuleInit {
         id: moduleId,
         unitSystem: requireStoredUnitSystem(updated.unitSystem),
       };
+    } catch (error: unknown) {
+      throw this.asUnavailable(error);
+    }
+  }
+
+  async setDimensionUnitSystems(
+    moduleId: string,
+    overrides: ModuleDimensionOverrides,
+  ): Promise<ModuleUnitSystemState> {
+    this.assertReady();
+    if (!this.manifests.has(moduleId)) {
+      throw new ModuleNotRegisteredError(moduleId);
+    }
+    assertNullableUnitSystem(overrides.volumeUnitSystem);
+    assertNullableUnitSystem(overrides.weightUnitSystem);
+    assertNullableUnitSystem(overrides.lengthUnitSystem);
+
+    const existing = await this.readOne(moduleId);
+    if (existing === null) {
+      throw new ModuleRegistryUnavailableError(
+        new Error(
+          `Enabled state for module ${moduleId} is missing from the database.`,
+        ),
+      );
+    }
+    const current = toUnitState(moduleId, existing);
+    if (
+      current.volumeUnitSystem === overrides.volumeUnitSystem &&
+      current.weightUnitSystem === overrides.weightUnitSystem &&
+      current.lengthUnitSystem === overrides.lengthUnitSystem
+    ) {
+      return current;
+    }
+
+    try {
+      const updated = await this.store.updateDimensionUnitSystems(
+        moduleId,
+        overrides,
+      );
+      return toUnitState(moduleId, updated);
     } catch (error: unknown) {
       throw this.asUnavailable(error);
     }
@@ -350,4 +415,21 @@ function requireStoredUnitSystem(value: UnitSystem | null): UnitSystem | null {
     return value;
   }
   throw new InvalidUnitSystemError(typeof value === 'string' ? value : '');
+}
+
+function assertNullableUnitSystem(value: UnitSystem | null): void {
+  requireStoredUnitSystem(value);
+}
+
+function toUnitState(
+  moduleId: string,
+  row: StoredInstanceModule,
+): ModuleUnitSystemState {
+  return {
+    id: moduleId,
+    unitSystem: requireStoredUnitSystem(row.unitSystem),
+    volumeUnitSystem: requireStoredUnitSystem(row.volumeUnitSystem),
+    weightUnitSystem: requireStoredUnitSystem(row.weightUnitSystem),
+    lengthUnitSystem: requireStoredUnitSystem(row.lengthUnitSystem),
+  };
 }

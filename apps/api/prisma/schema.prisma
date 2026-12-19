@@ -23,8 +23,10 @@ enum UserRole {
 }
 
 /// Display system for quantities. IMPERIAL is US customary.
-/// The instance default is InstanceSetting key unitSystem.
-/// InstanceModule.unitSystem is a module override, null when the module inherits.
+/// Instance defaults are the InstanceSetting keys unitSystem, volumeUnitSystem,
+/// weightUnitSystem, and lengthUnitSystem.
+/// InstanceModule stores a nullable override per dimension. Its unitSystem
+/// column matches those overrides when volume, weight, and length agree.
 enum UnitSystem {
   IMPERIAL
   METRIC
@@ -113,7 +115,10 @@ model Session {
 
 /// Instance-wide configuration as a key and a JSON value. No householdId.
 /// Not user content, so there is no deletedAt.
-/// Keys are case-sensitive. unitSystem is IMPERIAL or METRIC, written at setup.
+/// Keys are case-sensitive. volumeUnitSystem, weightUnitSystem, and
+/// lengthUnitSystem are the JSON strings IMPERIAL or METRIC, written at setup.
+/// unitSystem is that same string when the three agree, and volume's system
+/// when they do not. A missing dimension key falls back to unitSystem, then METRIC.
 model InstanceSetting {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   key       String   @unique
@@ -143,13 +148,19 @@ model UserDataRecord {
 
 /// Whether a registered module is enabled on this instance.
 /// moduleId is the manifest id. Disabling sets enabled to false.
-/// unitSystem is that module's override. Null inherits InstanceSetting unitSystem.
+/// volumeUnitSystem, weightUnitSystem, and lengthUnitSystem are overrides.
+/// Null inherits the instance default for that dimension.
+/// unitSystem matches those three when they are the same value, and is null
+/// when they differ or are all unset.
 /// This is instance-wide configuration, so there is no householdId or deletedAt.
 model InstanceModule {
-  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  moduleId   String      @unique
-  enabled    Boolean
-  unitSystem UnitSystem?
-  createdAt  DateTime    @default(now()) @db.Timestamptz(6)
-  updatedAt  DateTime    @updatedAt @db.Timestamptz(6)
+  id                 String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  moduleId           String      @unique
+  enabled            Boolean
+  unitSystem         UnitSystem?
+  volumeUnitSystem   UnitSystem?
+  weightUnitSystem   UnitSystem?
+  lengthUnitSystem   UnitSystem?
+  createdAt          DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime    @updatedAt @db.Timestamptz(6)
 }

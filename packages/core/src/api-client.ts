@@ -7,6 +7,7 @@ import type {
   PasswordResetResult,
   SetupResult,
   SetupStatus,
+  UnitDimensionDefaults,
   UnitSystem,
   UnitSystemSettings,
   UserAccount,
@@ -60,8 +61,32 @@ export interface SetupInput {
   password?: string;
   /** Browser locale or region. The server guesses the instance unit system. */
   locale?: string;
-  /** Explicit instance default. Wins over locale. */
+  /** Preset for volume, weight, and length. A named dimension replaces it. */
   unitSystem?: UnitSystem;
+  volumeUnitSystem?: UnitSystem;
+  weightUnitSystem?: UnitSystem;
+  lengthUnitSystem?: UnitSystem;
+  unitDefaults?: Partial<UnitDimensionDefaults>;
+}
+
+export interface InstanceUnitSystemInput {
+  unitSystem?: UnitSystem;
+  volumeUnitSystem?: UnitSystem;
+  weightUnitSystem?: UnitSystem;
+  lengthUnitSystem?: UnitSystem;
+  unitDefaults?: Partial<UnitDimensionDefaults>;
+}
+
+export interface ModuleUnitSystemInput {
+  unitSystem?: UnitSystem | null;
+  volumeUnitSystem?: UnitSystem | null;
+  weightUnitSystem?: UnitSystem | null;
+  lengthUnitSystem?: UnitSystem | null;
+  unitDefaults?: {
+    volume?: UnitSystem | null;
+    weight?: UnitSystem | null;
+    length?: UnitSystem | null;
+  };
 }
 
 export interface CreateUserInput {
@@ -125,6 +150,15 @@ export interface ApiClient {
   setModuleUnitSystem(
     id: string,
     unitSystem: UnitSystem | null,
+    signal?: AbortSignal,
+  ): Promise<ModuleUnitSystemDetail>;
+  setInstanceUnitDefaults(
+    input: InstanceUnitSystemInput,
+    signal?: AbortSignal,
+  ): Promise<UnitSystemSettings>;
+  setModuleUnitDefaults(
+    id: string,
+    input: ModuleUnitSystemInput,
     signal?: AbortSignal,
   ): Promise<ModuleUnitSystemDetail>;
 }
@@ -280,6 +314,10 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
           password: input.password,
           locale: input.locale,
           unitSystem: input.unitSystem,
+          volumeUnitSystem: input.volumeUnitSystem,
+          weightUnitSystem: input.weightUnitSystem,
+          lengthUnitSystem: input.lengthUnitSystem,
+          unitDefaults: input.unitDefaults,
         }),
         signal,
       });
@@ -483,6 +521,49 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
           credentials: 'include',
           cache: 'no-store',
           body: JSON.stringify({ unitSystem }),
+          signal,
+        },
+      );
+      return parseModuleUnitSystem(loaded.body, url, loaded.status, id);
+    },
+
+    async setInstanceUnitDefaults(
+      input: InstanceUnitSystemInput,
+      signal?: AbortSignal,
+    ): Promise<UnitSystemSettings> {
+      const url = `${baseUrl}/settings/unit-system`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'PATCH /settings/unit-system',
+        {
+          method: 'PATCH',
+          headers: jsonHeaders(),
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify(input),
+          signal,
+        },
+      );
+      return parseUnitSystemSettings(loaded.body, url, loaded.status);
+    },
+
+    async setModuleUnitDefaults(
+      id: string,
+      input: ModuleUnitSystemInput,
+      signal?: AbortSignal,
+    ): Promise<ModuleUnitSystemDetail> {
+      const url = moduleUnitSystemUrl(baseUrl, id);
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'PATCH /settings/unit-system/modules/:id',
+        {
+          method: 'PATCH',
+          headers: jsonHeaders(),
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify(input),
           signal,
         },
       );

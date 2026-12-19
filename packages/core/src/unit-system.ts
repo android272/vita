@@ -2,6 +2,8 @@ import {
   isUnitSystem,
   type ModuleUnitSystemDetail,
   type ModuleUnitSystemSetting,
+  type UnitDimensionDefaults,
+  type UnitDimensionOverrides,
   type UnitSystem,
   type UnitSystemSettings,
 } from '@vita/types';
@@ -43,7 +45,11 @@ export function parseUnitSystemSettings(
     seen.add(module.id);
     modules.push(module);
   }
-  return { instanceDefault, modules };
+  return {
+    instanceDefault,
+    defaults: readDefaults(record, instanceDefault, url, status),
+    modules,
+  };
 }
 
 export function parseModuleUnitSystem(
@@ -78,7 +84,27 @@ export function parseModuleUnitSystem(
     url,
     status,
   );
-  return { id, override, instanceDefault, effective };
+  return {
+    id,
+    override,
+    instanceDefault,
+    effective,
+    defaults: readDefaults(record, instanceDefault, url, status),
+    overrides: readOverrides(
+      record,
+      override,
+      'Module unit system',
+      url,
+      status,
+    ),
+    effectiveSystems: readEffectiveSystems(
+      record,
+      effective,
+      'Module unit system',
+      url,
+      status,
+    ),
+  };
 }
 
 function parseModuleSetting(
@@ -88,12 +114,22 @@ function parseModuleSetting(
   label: string,
 ): ModuleUnitSystemSetting {
   const record = objectRecord(value, url, status, label);
+  const override = readOverride(record.override, label, url, status);
+  const effective = readUnitSystem(
+    record.effective,
+    `${label} effective`,
+    url,
+    status,
+  );
   return {
     id: requiredId(record, label, url, status),
-    override: readOverride(record.override, label, url, status),
-    effective: readUnitSystem(
-      record.effective,
-      `${label} effective`,
+    override,
+    effective,
+    overrides: readOverrides(record, override, label, url, status),
+    effectiveSystems: readEffectiveSystems(
+      record,
+      effective,
+      label,
       url,
       status,
     ),
@@ -114,6 +150,107 @@ function requiredId(
     });
   }
   return id;
+}
+
+function readDefaults(
+  record: Record<string, unknown>,
+  fallback: UnitSystem,
+  url: string,
+  status: number,
+): UnitDimensionDefaults {
+  if (!Object.hasOwn(record, 'defaults') || record.defaults === undefined) {
+    return { volume: fallback, weight: fallback, length: fallback };
+  }
+  const defaults = objectRecord(
+    record.defaults,
+    url,
+    status,
+    'Unit system defaults',
+  );
+  return {
+    volume: readUnitSystem(
+      defaults.volume,
+      'Unit system defaults volume',
+      url,
+      status,
+    ),
+    weight: readUnitSystem(
+      defaults.weight,
+      'Unit system defaults weight',
+      url,
+      status,
+    ),
+    length: readUnitSystem(
+      defaults.length,
+      'Unit system defaults length',
+      url,
+      status,
+    ),
+  };
+}
+
+function readOverrides(
+  record: Record<string, unknown>,
+  fallback: UnitSystem | null,
+  label: string,
+  url: string,
+  status: number,
+): UnitDimensionOverrides {
+  if (!Object.hasOwn(record, 'overrides') || record.overrides === undefined) {
+    return { volume: fallback, weight: fallback, length: fallback };
+  }
+  const overrides = objectRecord(
+    record.overrides,
+    url,
+    status,
+    `${label} overrides`,
+  );
+  return {
+    volume: readOverride(overrides.volume, `${label} volume`, url, status),
+    weight: readOverride(overrides.weight, `${label} weight`, url, status),
+    length: readOverride(overrides.length, `${label} length`, url, status),
+  };
+}
+
+function readEffectiveSystems(
+  record: Record<string, unknown>,
+  fallback: UnitSystem,
+  label: string,
+  url: string,
+  status: number,
+): UnitDimensionDefaults {
+  if (
+    !Object.hasOwn(record, 'effectiveSystems') ||
+    record.effectiveSystems === undefined
+  ) {
+    return { volume: fallback, weight: fallback, length: fallback };
+  }
+  const systems = objectRecord(
+    record.effectiveSystems,
+    url,
+    status,
+    `${label} effectiveSystems`,
+  );
+  return {
+    volume: readUnitSystem(
+      systems.volume,
+      `${label} effective volume`,
+      url,
+      status,
+    ),
+    weight: readUnitSystem(
+      systems.weight,
+      `${label} effective weight`,
+      url,
+      status,
+    ),
+    length: readUnitSystem(
+      systems.length,
+      `${label} effective length`,
+      url,
+      status,
+    ),
+  };
 }
 
 function readOverride(

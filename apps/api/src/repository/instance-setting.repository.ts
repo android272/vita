@@ -48,6 +48,25 @@ export class InstanceSettingRepository {
     });
   }
 
+  async setMany(
+    entries: readonly { key: string; value: string }[],
+  ): Promise<void> {
+    if (entries.length === 0) {
+      return;
+    }
+    await this.prisma.$transaction(
+      entries.map((entry) => {
+        const settingKey = requireSettingKey(entry.key);
+        const settingValue = requireSettingValue(entry.value);
+        return this.prisma.instanceSetting.upsert({
+          where: { key: settingKey },
+          create: { key: settingKey, value: settingValue },
+          update: { value: settingValue },
+        });
+      }),
+    );
+  }
+
   async remove(key: string): Promise<void> {
     const settingKey = requireSettingKey(key);
     try {

@@ -15,10 +15,13 @@ export interface SetupBody {
   displayName: string;
   householdName: string;
   password?: string;
-  /** Browser locale or region. Used only when unitSystem is omitted. */
+  /** Browser locale or region. Used for dimensions that are not set explicitly. */
   locale?: string | null;
-  /** Explicit instance default. Wins over locale. */
+  /** Preset for volume, weight, and length. A named dimension replaces it. */
   unitSystem?: UnitSystem;
+  volumeUnitSystem?: UnitSystem;
+  weightUnitSystem?: UnitSystem;
+  lengthUnitSystem?: UnitSystem;
 }
 
 /**
@@ -26,7 +29,9 @@ export interface SetupBody {
  * admin, and the household membership is always household admin.
  * Unknown fields, including `role`, are ignored.
  * `locale` is a browser locale or a region code. `unitSystem`, when present,
- * is the instance default and wins over that guess.
+ * is the preset for volume, weight, and length and wins over that guess.
+ * `volumeUnitSystem`, `weightUnitSystem`, `lengthUnitSystem`, and
+ * `unitDefaults` set one dimension and win over the preset.
  */
 export function parseSetupBody(body: unknown): SetupBody {
   const record = requireObject(body, 'Setup body');
@@ -43,7 +48,10 @@ export function parseSetupBody(body: unknown): SetupBody {
     householdName,
     password: readOptionalPassword(record),
     locale: readOptionalLocale(record),
-    unitSystem: readOptionalUnitSystem(record),
+    unitSystem: readOptionalUnitSystem(record, 'unitSystem'),
+    volumeUnitSystem: readDimensionSystem(record, 'volumeUnitSystem', 'volume'),
+    weightUnitSystem: readDimensionSystem(record, 'weightUnitSystem', 'weight'),
+    lengthUnitSystem: readDimensionSystem(record, 'lengthUnitSystem', 'length'),
   };
 }
 
@@ -70,11 +78,57 @@ function readOptionalLocale(
 
 function readOptionalUnitSystem(
   record: Record<string, unknown>,
+  field: string,
 ): UnitSystem | undefined {
-  if (!('unitSystem' in record) || record.unitSystem === undefined) {
+  if (!(field in record) || record[field] === undefined) {
     return undefined;
   }
-  const value = record.unitSystem;
+  return requireUnitSystem(record[field]);
+}
+
+function readDimensionSystem(
+  record: Record<string, unknown>,
+  field: 'volumeUnitSystem' | 'weightUnitSystem' | 'lengthUnitSystem',
+  dimension: 'volume' | 'weight' | 'length',
+): UnitSystem | undefined {
+  const direct = readOptionalUnitSystem(record, field);
+  const nested = readUnitDefault(record, dimension);
+  if (direct !== undefined && nested !== undefined && direct !== nested) {
+    throw new InvalidAccountBodyError(
+      `${field} and unitDefaults.${dimension} must be the same unit system.`,
+    );
+  }
+  return direct ?? nested;
+}
+
+function readUnitDefault(
+  record: Record<string, unknown>,
+  dimension: 'volume' | 'weight' | 'length',
+): UnitSystem | undefined {
+  if (!('unitDefaults' in record) || record.unitDefaults === undefined) {
+    return undefined;
+  }
+  const value = record.unitDefaults;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new InvalidAccountBodyError(
+      'unitDefaults must be an object with volume, weight, or length.',
+    );
+  }
+  const defaults = value as Record<string, unknown>;
+  for (const key of Object.keys(defaults)) {
+    if (key !== 'volume' && key !== 'weight' && key !== 'length') {
+      throw new InvalidAccountBodyError(
+        'unitDefaults must be an object with volume, weight, or length.',
+      );
+    }
+  }
+  if (!(dimension in defaults) || defaults[dimension] === undefined) {
+    return undefined;
+  }
+  return requireUnitSystem(defaults[dimension]);
+}
+
+function requireUnitSystem(value: unknown): UnitSystem {
   if (typeof value === 'string' && isUnitSystem(value)) {
     return value;
   }

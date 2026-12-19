@@ -9,7 +9,12 @@ import {
   InvalidStoredUnitSystemError,
   UnitSystemService,
 } from './unit-system.service.js';
-import { UNIT_SYSTEM_SETTING_KEY } from './unit-system-key.js';
+import {
+  LENGTH_UNIT_SYSTEM_KEY,
+  UNIT_SYSTEM_SETTING_KEY,
+  VOLUME_UNIT_SYSTEM_KEY,
+  WEIGHT_UNIT_SYSTEM_KEY,
+} from './unit-system-key.js';
 import type { UnitSystemSettingStore } from './unit-system.service.js';
 
 class MemoryUnitSystemSettings implements UnitSystemSettingStore {
@@ -30,6 +35,14 @@ class MemoryUnitSystemSettings implements UnitSystemSettingStore {
     this.rows.set(key, value);
     return { key, value };
   }
+
+  async setMany(
+    entries: readonly { key: string; value: string }[],
+  ): Promise<void> {
+    for (const entry of entries) {
+      await this.set(entry.key, entry.value);
+    }
+  }
 }
 
 describe('UnitSystemService', () => {
@@ -41,11 +54,25 @@ describe('UnitSystemService', () => {
 
     const updated = await service.setInstanceDefault('IMPERIAL');
     expect(updated.instanceDefault).toBe('IMPERIAL');
+    expect(updated.defaults).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'IMPERIAL',
+      length: 'IMPERIAL',
+    });
     expect(settings.rows.get(UNIT_SYSTEM_SETTING_KEY)).toBe('IMPERIAL');
+    expect(settings.rows.get(VOLUME_UNIT_SYSTEM_KEY)).toBe('IMPERIAL');
+    expect(settings.rows.get(WEIGHT_UNIT_SYSTEM_KEY)).toBe('IMPERIAL');
+    expect(settings.rows.get(LENGTH_UNIT_SYSTEM_KEY)).toBe('IMPERIAL');
     expect(updated.modules.find((module) => module.id === 'recipes')).toEqual({
       id: 'recipes',
       override: null,
       effective: 'IMPERIAL',
+      overrides: { volume: null, weight: null, length: null },
+      effectiveSystems: {
+        volume: 'IMPERIAL',
+        weight: 'IMPERIAL',
+        length: 'IMPERIAL',
+      },
     });
   });
 
@@ -59,6 +86,17 @@ describe('UnitSystemService', () => {
       override: 'IMPERIAL',
       instanceDefault: 'METRIC',
       effective: 'IMPERIAL',
+      defaults: { volume: 'METRIC', weight: 'METRIC', length: 'METRIC' },
+      overrides: {
+        volume: 'IMPERIAL',
+        weight: 'IMPERIAL',
+        length: 'IMPERIAL',
+      },
+      effectiveSystems: {
+        volume: 'IMPERIAL',
+        weight: 'IMPERIAL',
+        length: 'IMPERIAL',
+      },
     });
 
     const cleared = await service.setModuleOverride('pantry', null);
@@ -91,6 +129,77 @@ describe('UnitSystemService', () => {
     const { service, settings } = await harness();
     settings.failRead = true;
     await expect(service.read()).rejects.toThrow(/could not be read/);
+  });
+
+  it('keeps a legacy preset when the dimension keys are missing', async () => {
+    const { service, settings } = await harness();
+    settings.rows.set(UNIT_SYSTEM_SETTING_KEY, 'IMPERIAL');
+
+    const read = await service.read();
+    expect(read.defaults).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'IMPERIAL',
+      length: 'IMPERIAL',
+    });
+    expect(read.instanceDefault).toBe('IMPERIAL');
+  });
+
+  it('stores each dimension and resolves recipe, module, then instance', async () => {
+    const { service } = await harness();
+    await service.applyInstanceUpdate({
+      unitSystem: 'IMPERIAL',
+      weightUnitSystem: 'METRIC',
+    });
+    await service.applyModuleUpdate('recipes', {
+      volumeUnitSystem: 'METRIC',
+      lengthUnitSystem: null,
+    });
+
+    const read = await service.read();
+    expect(read.defaults).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'METRIC',
+      length: 'IMPERIAL',
+    });
+    expect(read.instanceDefault).toBe('IMPERIAL');
+    const recipes = read.modules.find((module) => module.id === 'recipes');
+    expect(recipes?.overrides).toEqual({
+      volume: 'METRIC',
+      weight: null,
+      length: null,
+    });
+    expect(recipes?.override).toBeNull();
+    expect(recipes?.effectiveSystems).toEqual({
+      volume: 'METRIC',
+      weight: 'METRIC',
+      length: 'IMPERIAL',
+    });
+
+    expect(await service.resolveDimension('recipes', 'volume', null)).toBe(
+      'METRIC',
+    );
+    expect(await service.resolveDimension('recipes', 'weight')).toBe('METRIC');
+    expect(await service.resolveDimension('recipes', 'length', 'METRIC')).toBe(
+      'METRIC',
+    );
+    expect(await service.resolveDimension('shopping', 'volume', 'METRIC')).toBe(
+      'METRIC',
+    );
+    expect(await service.resolve('recipes')).toBe('METRIC');
+
+    const cleared = await service.applyModuleUpdate('recipes', {
+      volumeUnitSystem: null,
+    });
+    expect(cleared.overrides.volume).toBeNull();
+    expect(cleared.effectiveSystems.volume).toBe('IMPERIAL');
+  });
+
+  it('rejects a stored dimension value that is not a unit system', async () => {
+    const { service, settings } = await harness();
+    settings.rows.set(WEIGHT_UNIT_SYSTEM_KEY, 'pounds');
+    await expect(service.read()).rejects.toThrow(
+      /weightUnitSystem must be IMPERIAL or METRIC/,
+    );
   });
 });
 

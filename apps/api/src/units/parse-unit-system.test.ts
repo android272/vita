@@ -14,16 +14,38 @@ describe('unit system values', () => {
 });
 
 describe('parseInstanceUnitSystemUpdate', () => {
-  it('accepts IMPERIAL and METRIC', () => {
-    expect(parseInstanceUnitSystemUpdate({ unitSystem: 'IMPERIAL' })).toBe(
-      'IMPERIAL',
-    );
-    expect(parseInstanceUnitSystemUpdate({ unitSystem: 'METRIC' })).toBe(
-      'METRIC',
-    );
+  it('accepts a preset and per-dimension values', () => {
+    expect(parseInstanceUnitSystemUpdate({ unitSystem: 'IMPERIAL' })).toEqual({
+      unitSystem: 'IMPERIAL',
+    });
+    expect(parseInstanceUnitSystemUpdate({ unitSystem: 'METRIC' })).toEqual({
+      unitSystem: 'METRIC',
+    });
+    expect(
+      parseInstanceUnitSystemUpdate({
+        unitSystem: 'IMPERIAL',
+        weightUnitSystem: 'METRIC',
+      }),
+    ).toEqual({
+      unitSystem: 'IMPERIAL',
+      weightUnitSystem: 'METRIC',
+    });
+    expect(
+      parseInstanceUnitSystemUpdate({
+        unitDefaults: {
+          volume: 'METRIC',
+          weight: 'IMPERIAL',
+          length: 'METRIC',
+        },
+      }),
+    ).toEqual({
+      volumeUnitSystem: 'METRIC',
+      weightUnitSystem: 'IMPERIAL',
+      lengthUnitSystem: 'METRIC',
+    });
   });
 
-  it('rejects null, lowercase, and extra fields', () => {
+  it('rejects null, lowercase, conflicts, and extra fields', () => {
     expect(() => parseInstanceUnitSystemUpdate({ unitSystem: null })).toThrow(
       InvalidUnitSystemBodyError,
     );
@@ -31,32 +53,69 @@ describe('parseInstanceUnitSystemUpdate', () => {
       parseInstanceUnitSystemUpdate({ unitSystem: 'imperial' }),
     ).toThrow(/IMPERIAL or METRIC/);
     expect(() =>
+      parseInstanceUnitSystemUpdate({ volumeUnitSystem: 'metric' }),
+    ).toThrow(/IMPERIAL or METRIC/);
+    expect(() =>
       parseInstanceUnitSystemUpdate({ unitSystem: 'METRIC', force: true }),
-    ).toThrow(/must be \{ "unitSystem": "IMPERIAL" \}/);
+    ).toThrow(/Unknown field "force"/);
+    expect(() => parseInstanceUnitSystemUpdate({})).toThrow(
+      InvalidUnitSystemBodyError,
+    );
     expect(() => parseInstanceUnitSystemUpdate(undefined)).toThrow(
       InvalidUnitSystemBodyError,
     );
     expect(() => parseInstanceUnitSystemUpdate([])).toThrow(
       InvalidUnitSystemBodyError,
     );
+    expect(() =>
+      parseInstanceUnitSystemUpdate({
+        volumeUnitSystem: 'METRIC',
+        unitDefaults: { volume: 'IMPERIAL' },
+      }),
+    ).toThrow(/must be the same unit system/);
+    expect(() =>
+      parseInstanceUnitSystemUpdate({ unitDefaults: { mass: 'METRIC' } }),
+    ).toThrow(/volume, weight, or length/);
   });
 });
 
 describe('parseModuleUnitSystemUpdate', () => {
-  it('accepts a system or null', () => {
-    expect(parseModuleUnitSystemUpdate({ unitSystem: 'IMPERIAL' })).toBe(
-      'IMPERIAL',
-    );
-    expect(parseModuleUnitSystemUpdate({ unitSystem: null })).toBeNull();
+  it('accepts a preset, one dimension, or null', () => {
+    expect(parseModuleUnitSystemUpdate({ unitSystem: 'IMPERIAL' })).toEqual({
+      unitSystem: 'IMPERIAL',
+    });
+    expect(parseModuleUnitSystemUpdate({ unitSystem: null })).toEqual({
+      unitSystem: null,
+    });
+    expect(
+      parseModuleUnitSystemUpdate({
+        volumeUnitSystem: null,
+        lengthUnitSystem: 'IMPERIAL',
+      }),
+    ).toEqual({
+      volumeUnitSystem: null,
+      lengthUnitSystem: 'IMPERIAL',
+    });
+    expect(
+      parseModuleUnitSystemUpdate({
+        unitDefaults: { weight: null, length: 'METRIC' },
+      }),
+    ).toEqual({
+      weightUnitSystem: null,
+      lengthUnitSystem: 'METRIC',
+    });
   });
 
   it('rejects a missing system and a lowercase name', () => {
     expect(() => parseModuleUnitSystemUpdate({})).toThrow(
-      /or \{ "unitSystem": null \}/,
+      /volumeUnitSystem, weightUnitSystem, lengthUnitSystem, or unitDefaults/,
     );
     expect(() => parseModuleUnitSystemUpdate({ unitSystem: 'metric' })).toThrow(
       /IMPERIAL, METRIC, or null/,
     );
+    expect(() =>
+      parseModuleUnitSystemUpdate({ lengthUnitSystem: 'imperial' }),
+    ).toThrow(/IMPERIAL, METRIC, or null/);
     expect(() =>
       parseModuleUnitSystemUpdate({ unitSystem: undefined }),
     ).toThrow(InvalidUnitSystemBodyError);

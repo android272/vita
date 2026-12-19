@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   InvalidAmountError,
   InvalidUnitSystemError,
+  convert,
   displayQuantity,
   quantity,
 } from './index.js';
@@ -93,6 +94,68 @@ describe('displayQuantity', () => {
     const onePound = displayQuantity(quantity(1, 'lb'), 'METRIC');
     expect(onePound.unit).toBe('g');
     expect(onePound.amount).toBe(45359237 / 100_000);
+  });
+
+  it('scales length in millimeters and inches, and keeps body weight in kg or lb', () => {
+    expect(displayQuantity(quantity(1000, 'mm'), 'METRIC')).toEqual({
+      amount: 1,
+      unit: 'm',
+    });
+    expect(displayQuantity(quantity(10, 'mm'), 'METRIC')).toEqual({
+      amount: 1,
+      unit: 'cm',
+    });
+    expect(displayQuantity(quantity(9, 'mm'), 'METRIC')).toEqual({
+      amount: 9,
+      unit: 'mm',
+    });
+    expect(displayQuantity(quantity(12, 'in'), 'IMPERIAL')).toEqual({
+      amount: 1,
+      unit: 'ft',
+    });
+    expect(displayQuantity(quantity(11, 'in'), 'IMPERIAL')).toEqual({
+      amount: 11,
+      unit: 'in',
+    });
+    expect(displayQuantity(quantity(0.5, 'in'), 'IMPERIAL')).toEqual({
+      amount: 0.5,
+      unit: 'in',
+    });
+
+    const oneFoot = displayQuantity(quantity(1, 'ft'), 'METRIC');
+    expect(oneFoot.unit).toBe('cm');
+    expect(oneFoot.amount).toBe(762 / 25);
+
+    const oneMeter = displayQuantity(quantity(1, 'm'), 'IMPERIAL');
+    expect(oneMeter.unit).toBe('ft');
+    expect(oneMeter.amount).toBe(1250 / 381);
+
+    const oneInch = displayQuantity(quantity(1, 'in'), 'METRIC');
+    expect(oneInch.unit).toBe('cm');
+    expect(oneInch.amount).toBe(127 / 50);
+
+    expect(displayQuantity(quantity(150, 'lb'), 'IMPERIAL')).toEqual({
+      amount: 150,
+      unit: 'lb',
+    });
+    expect(displayQuantity(quantity(68, 'kg'), 'METRIC')).toEqual({
+      amount: 68,
+      unit: 'kg',
+    });
+    expect(displayQuantity(quantity(150, 'lb'), 'METRIC')).toEqual(
+      convert(quantity(150, 'lb'), 'kg'),
+    );
+    expect(displayQuantity(quantity(70, 'kg'), 'IMPERIAL')).toEqual(
+      convert(quantity(70, 'kg'), 'lb'),
+    );
+    expect(displayQuantity(quantity(200, 'g'), 'METRIC')).toEqual({
+      amount: 200,
+      unit: 'g',
+    });
+    expect(displayQuantity(quantity(8, 'oz'), 'IMPERIAL')).toEqual({
+      amount: 8,
+      unit: 'oz',
+    });
   });
 
   it('leaves count units unchanged in either system', () => {

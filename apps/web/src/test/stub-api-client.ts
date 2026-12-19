@@ -24,6 +24,8 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     setInstanceUnitSystem: unimplemented('setInstanceUnitSystem'),
     getModuleUnitSystem: unimplemented('getModuleUnitSystem'),
     setModuleUnitSystem: unimplemented('setModuleUnitSystem'),
+    setInstanceUnitDefaults: unimplemented('setInstanceUnitDefaults'),
+    setModuleUnitDefaults: unimplemented('setModuleUnitDefaults'),
     ...overrides,
   };
 }

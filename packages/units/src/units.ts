@@ -5,7 +5,7 @@ export const UNIT_SYSTEMS = ['IMPERIAL', 'METRIC'] as const;
 
 export type UnitSystem = (typeof UNIT_SYSTEMS)[number];
 
-export const DIMENSIONS = ['volume', 'mass', 'count'] as const;
+export const DIMENSIONS = ['volume', 'mass', 'count', 'length'] as const;
 
 export type Dimension = (typeof DIMENSIONS)[number];
 
@@ -37,10 +37,15 @@ export const COUNT_UNIT_IDS = [
 
 export type CountUnitId = (typeof COUNT_UNIT_IDS)[number];
 
+export const LENGTH_UNIT_IDS = ['mm', 'cm', 'm', 'in', 'ft'] as const;
+
+export type LengthUnitId = (typeof LENGTH_UNIT_IDS)[number];
+
 export const UNIT_IDS = [
   ...VOLUME_UNIT_IDS,
   ...MASS_UNIT_IDS,
   ...COUNT_UNIT_IDS,
+  ...LENGTH_UNIT_IDS,
 ] as const;
 
 export type UnitId = (typeof UNIT_IDS)[number];
@@ -57,7 +62,7 @@ export interface UnitDefinition {
 }
 
 export interface UnitRecord extends UnitDefinition {
-  /** Size of 1 unit in the dimension base (mL or mg). Null for counts. */
+  /** Size of 1 unit in the dimension base (mL, mg, or mm). Null for counts. */
   readonly factor: Rational | null;
 }
 
@@ -73,6 +78,13 @@ const GALLON_IN_ML = rational(3785411784n, 1000000n);
  * which is 453592.37 mg.
  */
 const POUND_IN_MG = rational(45359237n, 100n);
+
+/**
+ * The international inch is 25.4 mm exactly (127/5).
+ * One foot is 12 inches, which is 304.8 mm (1524/5).
+ */
+const INCH_IN_MM = rational(127n, 5n);
+const FOOT_IN_MM = rational(1524n, 5n);
 
 const UNIT_RECORDS: readonly UnitRecord[] = [
   volume('tsp', 'IMPERIAL', 'teaspoon', 'teaspoons', div(GALLON_IN_ML, 768n), [
@@ -152,6 +164,33 @@ const UNIT_RECORDS: readonly UnitRecord[] = [
     'pound',
     'pounds',
   ]),
+  length('mm', 'METRIC', 'millimeter', 'millimeters', rational(1n), [
+    'mm',
+    'millimeter',
+    'millimeters',
+    'millimetre',
+    'millimetres',
+  ]),
+  length('cm', 'METRIC', 'centimeter', 'centimeters', rational(10n), [
+    'cm',
+    'centimeter',
+    'centimeters',
+    'centimetre',
+    'centimetres',
+  ]),
+  length('m', 'METRIC', 'meter', 'meters', rational(1000n), [
+    'm',
+    'meter',
+    'meters',
+    'metre',
+    'metres',
+  ]),
+  length('in', 'IMPERIAL', 'inch', 'inches', INCH_IN_MM, [
+    'in',
+    'inch',
+    'inches',
+  ]),
+  length('ft', 'IMPERIAL', 'foot', 'feet', FOOT_IN_MM, ['ft', 'foot', 'feet']),
   count('each', ['ea', 'each', 'count', 'counts']),
   count('pinch', ['pinch', 'pinches']),
   count('dash', ['dash', 'dashes']),
@@ -197,6 +236,10 @@ export function isMassUnit(value: string): value is MassUnitId {
 
 export function isCountUnit(value: string): value is CountUnitId {
   return isUnitId(value) && BY_ID.get(value)?.dimension === 'count';
+}
+
+export function isLengthUnit(value: string): value is LengthUnitId {
+  return isUnitId(value) && BY_ID.get(value)?.dimension === 'length';
 }
 
 export function getUnit(id: UnitId): UnitDefinition {
@@ -264,6 +307,27 @@ function mass(
   return {
     id,
     dimension: 'mass',
+    system,
+    singular,
+    plural,
+    symbol: id,
+    convertible: true,
+    factor,
+    aliases,
+  };
+}
+
+function length(
+  id: LengthUnitId,
+  system: UnitSystem,
+  singular: string,
+  plural: string,
+  factor: Rational,
+  aliases: readonly string[],
+): UnitRecord {
+  return {
+    id,
+    dimension: 'length',
     system,
     singular,
     plural,

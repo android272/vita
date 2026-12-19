@@ -14,10 +14,10 @@ import {
   normalizeNewUser,
 } from '../repository/user-input.js';
 import { userConflict } from '../repository/user.repository.js';
-import { UNIT_SYSTEM_SETTING_KEY } from '../units/unit-system-key.js';
+import { instanceUnitSystemEntries } from '../units/unit-system-key.js';
 import { parseSetupBody } from './setup-body.js';
 import { SetupAlreadyCompleteError } from './setup-errors.js';
-import { resolveSetupUnitSystem } from './setup-unit-system.js';
+import { resolveSetupUnitDefaults } from './setup-unit-system.js';
 
 /**
  * First-run setup. Public until an instance admin exists, then closed.
@@ -52,7 +52,7 @@ export class SetupService {
       role: 'ADMIN',
       passwordHash,
     });
-    const unitSystem = resolveSetupUnitSystem(parsed);
+    const unitDefaults = resolveSetupUnitDefaults(parsed);
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {
@@ -83,11 +83,13 @@ export class SetupService {
             role: 'ADMIN',
           },
         });
-        await tx.instanceSetting.upsert({
-          where: { key: UNIT_SYSTEM_SETTING_KEY },
-          create: { key: UNIT_SYSTEM_SETTING_KEY, value: unitSystem },
-          update: { value: unitSystem },
-        });
+        for (const entry of instanceUnitSystemEntries(unitDefaults)) {
+          await tx.instanceSetting.upsert({
+            where: { key: entry.key },
+            create: { key: entry.key, value: entry.value },
+            update: { value: entry.value },
+          });
+        }
         return { user, household, membership };
       });
 

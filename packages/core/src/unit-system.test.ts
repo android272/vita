@@ -75,10 +75,21 @@ describe('unit system client', () => {
 
     const settings = await client.getUnitSystem();
     expect(settings.instanceDefault).toBe('IMPERIAL');
+    expect(settings.defaults).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'IMPERIAL',
+      length: 'IMPERIAL',
+    });
     expect(settings.modules[0]).toEqual({
       id: 'recipes',
       override: null,
       effective: 'IMPERIAL',
+      overrides: { volume: null, weight: null, length: null },
+      effectiveSystems: {
+        volume: 'IMPERIAL',
+        weight: 'IMPERIAL',
+        length: 'IMPERIAL',
+      },
     });
 
     const updated = await client.setInstanceUnitSystem('METRIC');
@@ -88,7 +99,46 @@ describe('unit system client', () => {
     const cleared = await client.setModuleUnitSystem('recipes', null);
     expect(cleared.override).toBeNull();
     expect(cleared.effective).toBe('METRIC');
+    expect(cleared.defaults).toEqual({
+      volume: 'METRIC',
+      weight: 'METRIC',
+      length: 'METRIC',
+    });
     expect(String(calls[3]?.init?.body)).toBe('{"unitSystem":null}');
+
+    const hybridFetch: ApiFetch = async () =>
+      jsonResponse({
+        instanceDefault: 'IMPERIAL',
+        defaults: {
+          volume: 'IMPERIAL',
+          weight: 'METRIC',
+          length: 'IMPERIAL',
+        },
+        modules: [
+          {
+            id: 'recipes',
+            override: null,
+            effective: 'METRIC',
+            overrides: { volume: 'METRIC', weight: null, length: null },
+            effectiveSystems: {
+              volume: 'METRIC',
+              weight: 'METRIC',
+              length: 'IMPERIAL',
+            },
+          },
+        ],
+      });
+    const hybrid = await createApiClient({
+      baseUrl: 'http://localhost:3001',
+      fetch: hybridFetch,
+    }).getUnitSystem();
+    expect(hybrid.defaults.weight).toBe('METRIC');
+    expect(hybrid.modules[0]?.effectiveSystems).toEqual({
+      volume: 'METRIC',
+      weight: 'METRIC',
+      length: 'IMPERIAL',
+    });
+    expect(hybrid.modules[0]?.overrides.volume).toBe('METRIC');
   });
 
   it('rejects a unit system that is not IMPERIAL or METRIC', async () => {
