@@ -4,7 +4,7 @@
 
 Vita is a self-hosted personal kitchen and health platform (myvita.dev). It centers on recipes, pantry inventory, meal planning, shopping lists, and food logging, with optional wellness modules. All data stays under the user’s control. The architecture is designed so new modules (and eventually plugins) can be added while sharing a single central database.
 
-The data model is multi-household ready. Phase 1 UI stays single-household. Phase 1 is the web app plus an installable PWA. Decisions that override older drafts are in [Phase 1 decisions](#phase-1-decisions) below and in DESIGN.md sections 2, 8, 9, 11, and 12. Read those before starting feature work.
+The data model is multi-household ready. Phase 1 UI stays single-household. Phase 1 is the web app plus an installable PWA. Decisions that override older drafts are in [Phase 1 decisions](#phase-1-decisions) below and in DESIGN.md sections 2, 3, 6, 7, 8, 9, 11, and 12. Read those before starting feature work.
 
 ## Phase 1 decisions
 
@@ -13,8 +13,8 @@ The data model is multi-household ready. Phase 1 UI stays single-household. Phas
 - **Auth:** Password login is built into Vita (admin and member roles). Sessions are rows in PostgreSQL. The browser gets an httpOnly cookie signed with `SESSION_SECRET`. `User.role` is the instance role and is what module administration checks. `HouseholdMember.role` is the role in the active household stored on the session. SuperTokens is optional and is not required. 2FA is optional later; login factors are the extension point.
 - **Nutrition:** USDA FoodData Central is the first nutrition source. Import it into PostgreSQL from the bulk download. Do not call USDA, or any nutrition API, at runtime. Custom foods are allowed. Imports use three layers: staging in the source’s own shape, one plain-code translator per source, and Vita’s own food tables (DESIGN.md section 7.1). Recipes, the pantry, and the food log read those tables. Do not build a general-purpose mapping engine or a configuration language for translations.
 - **Units:** All units are supported, with a default system (imperial or metric) and overrides at module and recipe level. There is no per-user unit preference in Phase 1.
-- **Privacy:** Phase 1 has no privacy rules and no permission enforcement. Modules may declare permissions; do not enforce them. Phase 2 adds enforcement and privacy options for the food log. Phase 3 adds locked and hidden modules.
-- **Editing:** Everyone in the household can edit and delete shared items for now, including other members’ food log entries.
+- **Privacy:** Phase 1 does not enforce module permissions, food-log privacy, locked modules, or hidden modules. Modules may declare permissions; do not enforce them. The one Phase 1 privacy rule is per-item shopping list visibility: `HOUSEHOLD` (default), `PRIVATE` (creator only), or `SELECTED_USERS` (a join table of household members). Enforce it on every shopping read, write, and check-off (DESIGN.md sections 3.4, 6, and 12.1). Phase 2 adds permission enforcement and privacy options for the food log. Phase 3 adds locked and hidden modules.
+- **Editing:** Everyone in the household can edit and delete shared items for now, including other members’ food log entries. A shopping item set to `PRIVATE` or `SELECTED_USERS` is editable only by the members that visibility allows (DESIGN.md 3.4).
 - **Shopping → pantry:** Bought shopping items are added to the pantry by default, because the kitchen modules feed each other data. An instance setting controls this and defaults to on.
 - **Later ideas:** Voting and ratings are optional later ideas, not Phase 1 work.
 
@@ -23,7 +23,7 @@ The data model is multi-household ready. Phase 1 UI stays single-household. Phas
 - User owns and controls all data.
 - Scope data for multiple households now. Keep Phase 1 UI on one default household. Do not add a household switcher, invites, or cross-household privacy UI in Phase 1.
 - Modules access shared data through a clear service layer (no data silos). Kitchen modules feed each other: bought shopping items go into the pantry by default.
-- Phase 1 does not enforce privacy rules or module permissions. Any household member can edit and delete shared items. Phase 2 adds permission enforcement, admin control of module access, audit logging, and privacy options for the food log. Later phases add password-locked and hidden modules.
+- Phase 1 does not enforce module permissions or food-log privacy. Any household member can edit and delete shared items they are allowed to see. Shopping list items the member cannot see are excluded (DESIGN.md 3.4 and 12.1). Phase 2 adds permission enforcement, admin control of module access, audit logging, and privacy options for the food log. Later phases add password-locked and hidden modules.
 - Self-hosted first. No required cloud account or external service.
 - Kitchen features must remain useful even if every health module is disabled.
 
@@ -53,11 +53,11 @@ The data model is multi-household ready. Phase 1 UI stays single-household. Phas
 ## Architecture Rules
 
 - All modules go through a shared service / repository layer to access data. Modules do not call each other directly.
-- Modules may declare the permissions they will need. Phase 1 records declarations only and does not enforce them.
+- Modules may declare the permissions they will need. Phase 1 records those declarations and does not enforce them. Per-item shopping list visibility is enforced; see Privacy below and DESIGN.md 3.4.
 - Feature flags control which modules are enabled.
 - Prefer extending shared entities over creating private data stores.
 - Design new modules so they could later be extracted as plugins.
-- Instance-wide tables have no `householdId`. Household-scoped tables carry a required `householdId` and are queried for the signed-in user's active household. Personal tables such as food log entries carry `userId` and are visible to that household in Phase 1. Do not scope shared kitchen records by user.
+- Instance-wide tables have no `householdId`. Household-scoped tables carry a required `householdId` and are queried for the signed-in user's active household. Personal tables such as food log entries carry `userId` and are visible to that household in Phase 1. Do not scope shared kitchen records by user. Shopping list rows stay household-scoped; Phase 1 also filters them by per-item visibility (`HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`) on every read, write, and check-off.
 - Bought shopping items are added to the pantry by default.
 
 ## Coding Rules
@@ -71,8 +71,8 @@ The data model is multi-household ready. Phase 1 UI stays single-household. Phas
 
 ## Privacy & Permissions
 
-- Phase 1 has no privacy rules and no permission enforcement. Do not add per-user visibility, locked modules, hidden modules, or food-log privacy columns in Phase 1.
-- In Phase 1 every household member can view, edit, and delete shared items, including other members’ food log entries.
+- Phase 1 does not enforce module permissions. Do not add locked modules, hidden modules, or food-log privacy columns in Phase 1. Do enforce per-item shopping list visibility (`HOUSEHOLD` | `PRIVATE` | `SELECTED_USERS`) on every shopping read, write, and check-off. Do not add other per-user visibility in Phase 1.
+- In Phase 1 every household member can view, edit, and delete shared items, including other members’ food log entries and shopping items they are allowed to see.
 - Phase 2 adds permission enforcement, admin control of module access per user, audit logging of sensitive actions, and privacy options for the food log.
 - Later phases add locked modules (visible but password-protected) and hidden modules (not shown until unlocked).
 - Once those controls exist, do not bypass them.
