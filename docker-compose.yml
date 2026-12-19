@@ -70,10 +70,12 @@ services:
       - api_core_node_modules:/app/packages/core/node_modules
       - api_types_node_modules:/app/packages/types/node_modules
       - api_ui_node_modules:/app/packages/ui/node_modules
+      - api_units_node_modules:/app/packages/units/node_modules
       # Nest deletes apps/api/dist on startup. A volume mount there fails with EBUSY.
       - api_core_dist:/app/packages/core/dist
       - api_types_dist:/app/packages/types/dist
       - api_ui_dist:/app/packages/ui/dist
+      - api_units_dist:/app/packages/units/dist
     depends_on:
       postgres:
         condition: service_healthy
@@ -115,10 +117,12 @@ services:
       - web_core_node_modules:/app/packages/core/node_modules
       - web_types_node_modules:/app/packages/types/node_modules
       - web_ui_node_modules:/app/packages/ui/node_modules
+      - web_units_node_modules:/app/packages/units/node_modules
       - web_next:/app/apps/web/.next
       - web_core_dist:/app/packages/core/dist
       - web_types_dist:/app/packages/types/dist
       - web_ui_dist:/app/packages/ui/dist
+      - web_units_dist:/app/packages/units/dist
     depends_on:
       postgres:
         condition: service_healthy
@@ -161,16 +165,20 @@ volumes:
   api_core_node_modules:
   api_types_node_modules:
   api_ui_node_modules:
+  api_units_node_modules:
   api_core_dist:
   api_types_dist:
   api_ui_dist:
+  api_units_dist:
   web_root_node_modules:
   web_api_node_modules:
   web_web_node_modules:
   web_core_node_modules:
   web_types_node_modules:
   web_ui_node_modules:
+  web_units_node_modules:
   web_next:
   web_core_dist:
   web_types_dist:
   web_ui_dist:
+  web_units_dist:
