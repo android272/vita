@@ -29,7 +29,8 @@ if ! pnpm exec turbo --no-update-notifier run build \
   --cache-dir=/tmp/vita-turbo \
   --filter=@vita/types \
   --filter=@vita/core \
-  --filter=@vita/ui; then
+  --filter=@vita/ui \
+  --filter=@vita/units; then
   echo "Shared package build failed." >&2
   exit 1
 fi
@@ -37,7 +38,8 @@ fi
 for built in \
   packages/types/dist/index.js \
   packages/core/dist/index.js \
-  packages/ui/dist/index.js
+  packages/ui/dist/index.js \
+  packages/units/dist/index.js
 do
   if [ ! -f "$built" ]; then
     echo "Missing build output ${built}." >&2
@@ -60,6 +62,7 @@ watch_package() {
 watch_package @vita/types
 watch_package @vita/core
 watch_package @vita/ui
+watch_package @vita/units
 
 if [ "$#" -eq 0 ]; then
   echo "No command given to the dev entrypoint." >&2

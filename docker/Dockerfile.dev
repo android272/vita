@@ -28,6 +28,7 @@ COPY --chown=node:node apps/web/package.json apps/web/package.json
 COPY --chown=node:node packages/core/package.json packages/core/package.json
 COPY --chown=node:node packages/types/package.json packages/types/package.json
 COPY --chown=node:node packages/ui/package.json packages/ui/package.json
+COPY --chown=node:node packages/units/package.json packages/units/package.json
 
 RUN pnpm install --frozen-lockfile
 
@@ -39,12 +40,14 @@ RUN mkdir -p \
       packages/core/dist \
       packages/types/dist \
       packages/ui/dist \
+      packages/units/dist \
     && pnpm exec turbo --no-update-notifier run build \
       --ui=stream \
       --output-logs=full \
       --filter=@vita/types \
       --filter=@vita/core \
       --filter=@vita/ui \
+      --filter=@vita/units \
     && sha256sum pnpm-lock.yaml | cut -d' ' -f1 > /home/node/vita-image-stamp \
     && cp /home/node/vita-image-stamp node_modules/.vita-image-stamp
 

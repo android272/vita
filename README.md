@@ -147,6 +147,9 @@ Feature modules register with the API and can be enabled or disabled for the who
 - `packages/types` — shared TypeScript types
 - `packages/core` — shared server-side helpers
 - `packages/ui` — shared React components
+- `packages/units` — cooking units, conversions, display, and parsing (`@vita/units`)
+
+Unit conversion is a pure package: volume stays in volume, mass stays in mass, and volume converts to mass only with an explicit density. Precision and rounding are documented in [packages/units/README.md](packages/units/README.md).
 
 Shared TypeScript, ESLint, and Prettier configuration lives at the repository root (`tsconfig.base.json`, `eslint.config.mjs`, `prettier.config.mjs`).
 

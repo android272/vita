@@ -406,7 +406,9 @@ describe('auth pages', () => {
     expect(
       screen.getAllByRole('link', { name: 'Users' }).length,
     ).toBeGreaterThan(0);
-    expect(screen.getByRole('heading', { name: 'Ada (you)' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: 'Ada (you)' }),
+    ).toBeTruthy();
     expect(screen.getByText('Role: Admin')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Grace' })).toBeTruthy();
     expect(screen.getByText('Inactive')).toBeTruthy();
