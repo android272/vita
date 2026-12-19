@@ -67,7 +67,7 @@ export function density(
 /**
  * Convert `input` to `to`.
  *
- * Same dimension (volume to volume, or mass to mass) converts exactly via
+ * Same dimension (volume, mass, or length) converts exactly via
  * rational factors, then returns the nearest binary64 value.
  * Volume and mass convert only when `options.density` is set.
  * Count units convert only to themselves. Anything else throws a

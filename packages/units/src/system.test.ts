@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { InvalidUnitSystemError } from './errors.js';
 import {
   guessUnitSystem,
+  guessUnitSystemDefaults,
   regionFromLocale,
   resolveUnitSystem,
+  resolveUnitSystemForDimension,
+  resolveUnitSystems,
+  settingDimensionFor,
   type UnitSystemResolution,
 } from './system.js';
 import type { UnitSystem } from './units.js';
@@ -155,5 +159,172 @@ describe('resolveUnitSystem', () => {
         instanceDefault: 'IMPERIAL',
       }),
     ).toThrow(InvalidUnitSystemError);
+  });
+});
+
+describe('guessUnitSystemDefaults', () => {
+  it('guesses the same system for volume, weight, and length', () => {
+    expect(guessUnitSystemDefaults('en-US')).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'IMPERIAL',
+      length: 'IMPERIAL',
+    });
+    expect(guessUnitSystemDefaults('LR')).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'IMPERIAL',
+      length: 'IMPERIAL',
+    });
+    expect(guessUnitSystemDefaults('my-MM')).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'IMPERIAL',
+      length: 'IMPERIAL',
+    });
+    expect(guessUnitSystemDefaults('fr-FR')).toEqual({
+      volume: 'METRIC',
+      weight: 'METRIC',
+      length: 'METRIC',
+    });
+    expect(guessUnitSystemDefaults(null)).toEqual({
+      volume: 'METRIC',
+      weight: 'METRIC',
+      length: 'METRIC',
+    });
+    expect(guessUnitSystemDefaults('en')).toEqual(
+      guessUnitSystemDefaults(undefined),
+    );
+  });
+});
+
+describe('resolveUnitSystemForDimension', () => {
+  const hybrid = {
+    volume: 'IMPERIAL',
+    weight: 'METRIC',
+    length: 'IMPERIAL',
+  } as const;
+
+  it('uses the recipe or item override, then the module, then that dimension default', () => {
+    expect(
+      resolveUnitSystemForDimension('weight', {
+        recipeOverride: 'IMPERIAL',
+        moduleOverride: { weight: 'METRIC' },
+        instanceDefault: hybrid,
+      }),
+    ).toBe('IMPERIAL');
+    expect(
+      resolveUnitSystemForDimension('weight', {
+        recipeOverride: { volume: 'IMPERIAL', weight: null },
+        moduleOverride: { weight: 'IMPERIAL', volume: 'METRIC' },
+        instanceDefault: hybrid,
+      }),
+    ).toBe('IMPERIAL');
+    expect(
+      resolveUnitSystemForDimension('volume', {
+        recipeOverride: null,
+        moduleOverride: { volume: null, weight: 'METRIC' },
+        instanceDefault: hybrid,
+      }),
+    ).toBe('IMPERIAL');
+    expect(
+      resolveUnitSystemForDimension('length', {
+        moduleOverride: { length: 'METRIC' },
+        instanceDefault: hybrid,
+      }),
+    ).toBe('METRIC');
+    expect(
+      resolveUnitSystemForDimension('weight', {
+        instanceDefault: hybrid,
+      }),
+    ).toBe('METRIC');
+  });
+
+  it('lets one system at a level apply to every dimension', () => {
+    expect(
+      resolveUnitSystems({
+        recipeOverride: null,
+        moduleOverride: 'IMPERIAL',
+        instanceDefault: 'METRIC',
+      }),
+    ).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'IMPERIAL',
+      length: 'IMPERIAL',
+    });
+    expect(
+      resolveUnitSystems({
+        instanceDefault: 'IMPERIAL',
+      }),
+    ).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'IMPERIAL',
+      length: 'IMPERIAL',
+    });
+  });
+
+  it('resolves a hybrid household one dimension at a time', () => {
+    expect(
+      resolveUnitSystems({
+        recipeOverride: { volume: 'METRIC' },
+        moduleOverride: { length: 'METRIC', weight: null },
+        instanceDefault: hybrid,
+      }),
+    ).toEqual({
+      volume: 'METRIC',
+      weight: 'METRIC',
+      length: 'METRIC',
+    });
+  });
+
+  it('rejects an invalid override instead of skipping it', () => {
+    expect(() =>
+      resolveUnitSystemForDimension('volume', {
+        recipeOverride: { volume: 'imperial' as UnitSystem },
+        moduleOverride: 'METRIC',
+        instanceDefault: hybrid,
+      }),
+    ).toThrow(InvalidUnitSystemError);
+    expect(() =>
+      resolveUnitSystemForDimension('volume', {
+        recipeOverride: 'METRIC',
+        moduleOverride: { weight: 'nope' as UnitSystem },
+        instanceDefault: hybrid,
+      }),
+    ).toThrow(InvalidUnitSystemError);
+    expect(() =>
+      resolveUnitSystemForDimension('length', {
+        instanceDefault: {
+          volume: 'METRIC',
+          weight: 'METRIC',
+          length: 'imperial' as UnitSystem,
+        },
+      }),
+    ).toThrow(InvalidUnitSystemError);
+    expect(() =>
+      resolveUnitSystemForDimension('weight', {
+        instanceDefault: {
+          volume: 'IMPERIAL',
+          weight: 'METRIC',
+        } as never,
+      }),
+    ).toThrow(/undefined/);
+    expect(() =>
+      resolveUnitSystemForDimension('mass' as 'weight', {
+        instanceDefault: 'METRIC',
+      }),
+    ).toThrow(/volume, weight, or length/);
+    expect(() =>
+      resolveUnitSystemForDimension('volume', {
+        moduleOverride: { mass: 'METRIC' } as never,
+        instanceDefault: 'METRIC',
+      }),
+    ).toThrow(/volume, weight, or length/);
+  });
+});
+
+describe('settingDimensionFor', () => {
+  it('maps mass to weight and leaves counts without a system', () => {
+    expect(settingDimensionFor('volume')).toBe('volume');
+    expect(settingDimensionFor('mass')).toBe('weight');
+    expect(settingDimensionFor('length')).toBe('length');
+    expect(settingDimensionFor('count')).toBeNull();
   });
 });

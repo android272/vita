@@ -50,6 +50,16 @@ describe('parseQuantity', () => {
     expect(parseQuantity('2 kilograms')).toEqual({ amount: 2, unit: 'kg' });
     expect(parseQuantity('4 ounces')).toEqual({ amount: 4, unit: 'oz' });
     expect(parseQuantity('2 lbs')).toEqual({ amount: 2, unit: 'lb' });
+    expect(parseQuantity('180 cm')).toEqual({ amount: 180, unit: 'cm' });
+    expect(parseQuantity('5 feet')).toEqual({ amount: 5, unit: 'ft' });
+    expect(parseQuantity('6 inches')).toEqual({ amount: 6, unit: 'in' });
+    expect(parseQuantity('1 meter')).toEqual({ amount: 1, unit: 'm' });
+    expect(parseQuantity('2 metres')).toEqual({ amount: 2, unit: 'm' });
+    expect(parseQuantity('12 millimeters')).toEqual({ amount: 12, unit: 'mm' });
+    expect(parseQuantity('2.5 centimetres')).toEqual({
+      amount: 2.5,
+      unit: 'cm',
+    });
     expect(parseQuantity('3 count')).toEqual({ amount: 3, unit: 'each' });
     expect(parseQuantity('3 counts')).toEqual({ amount: 3, unit: 'each' });
     expect(parseQuantity('1 ea')).toEqual({ amount: 1, unit: 'each' });

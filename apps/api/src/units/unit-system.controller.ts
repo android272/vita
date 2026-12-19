@@ -32,8 +32,8 @@ export class UnitSystemController {
   @UseGuards(AdminGuard)
   async updateInstance(@Body() body: unknown): Promise<UnitSystemSettings> {
     try {
-      const unitSystem = parseInstanceUnitSystemUpdate(body);
-      return await this.unitSystem.setInstanceDefault(unitSystem);
+      const update = parseInstanceUnitSystemUpdate(body);
+      return await this.unitSystem.applyInstanceUpdate(update);
     } catch (error: unknown) {
       rethrowUnitSystem(error);
     }
@@ -57,8 +57,8 @@ export class UnitSystemController {
   ): Promise<ModuleUnitSystemDetail> {
     try {
       const moduleId = parseModuleId(id);
-      const unitSystem = parseModuleUnitSystemUpdate(body);
-      return await this.unitSystem.setModuleOverride(moduleId, unitSystem);
+      const update = parseModuleUnitSystemUpdate(body);
+      return await this.unitSystem.applyModuleUpdate(moduleId, update);
     } catch (error: unknown) {
       rethrowUnitSystem(error);
     }

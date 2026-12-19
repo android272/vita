@@ -6,7 +6,7 @@ Recipes, the pantry, and the food log can share this code later. Nothing here re
 
 ## Units
 
-Volume and mass convert inside their own dimension. Volume converts to mass only when the caller passes a density. Counts do not convert at all, including to each other. A pinch is not treated as a fraction of a teaspoon, and Vita does not assume the density of water.
+Volume, mass, and length convert inside their own dimension. Volume converts to mass only when the caller passes a density. Length does not convert to volume or mass. Counts do not convert at all, including to each other. A pinch is not treated as a fraction of a teaspoon, and Vita does not assume the density of water.
 
 | Id                                | Dimension | System   | Base size                                  |
 | --------------------------------- | --------- | -------- | ------------------------------------------ |
@@ -24,12 +24,19 @@ Volume and mass convert inside their own dimension. Volume converts to mass only
 | `kg`                              | mass      | metric   | 1000 g                                     |
 | `oz`                              | mass      | imperial | 1/16 lb                                    |
 | `lb`                              | mass      | imperial | 0.45359237 kg                              |
+| `mm`                              | length    | metric   | 1 mm                                       |
+| `cm`                              | length    | metric   | 10 mm                                      |
+| `m`                               | length    | metric   | 1000 mm                                    |
+| `in`                              | length    | imperial | 25.4 mm (127/5)                            |
+| `ft`                              | length    | imperial | 304.8 mm (1524/5), 12 in                   |
 | `each`                            | count     | none     | not convertible (`count` parses as `each`) |
 | `pinch`, `dash`, `clove`, `slice` | count     | none     | not convertible                            |
 
 `oz` is avoirdupois mass. `fl oz` is US liquid volume. Parsing `ounce` means mass. Parsing `fluid ounce` means volume.
 
-The US liquid gallon is 231 cubic inches, and one inch is 0.0254 m, so one gallon is 3785.411784 mL. One teaspoon is 1/768 of that gallon. The international avoirdupois pound is 0.45359237 kg.
+The US liquid gallon is 231 cubic inches, and one inch is 0.0254 m, so one gallon is 3785.411784 mL. One teaspoon is 1/768 of that gallon. The international avoirdupois pound is 0.45359237 kg. The international inch is 25.4 mm, and one foot is 12 inches.
+
+Mass units are the same for a kitchen weight and a body weight. `displayQuantity` keeps 200 g in grams and 150 lb in pounds, and it uses kilograms once the amount reaches 1 kg.
 
 ## Converting
 
@@ -63,6 +70,8 @@ A density passed to a same-dimension conversion is validated and then ignored. I
 - `displayQuantity(quantity(3, 'tsp'), 'IMPERIAL')` is `{ amount: 1, unit: 'tbsp' }`
 - `displayQuantity(quantity(250, 'mL'), 'METRIC')` stays 250 mL
 - `displayQuantity(quantity(1.5, 'tsp'), 'IMPERIAL')` stays 1.5 tsp
+- `displayQuantity(quantity(180, 'cm'), 'IMPERIAL')` is 5.905... ft, because 180 cm is more than 1 foot
+- `displayQuantity(quantity(1, 'ft'), 'METRIC')` is 30.48 cm
 - counts are returned unchanged in either system
 
 `displayQuantity` does not round. `formatQuantity` does.
@@ -74,7 +83,7 @@ A density passed to a same-dimension conversion is validated and then ignored. I
 - mixed numbers: `1 1/2 cups`, `1-1/2 cups`, `1½ cups`
 - simple fractions: `1/4 tsp`
 - decimals: `2.5 kg`, `.5 g`
-- plurals and aliases: `teaspoons`, `Tablespoon`, `fluid ounces`, `ml`, `lbs`, `count`
+- plurals and aliases: `teaspoons`, `Tablespoon`, `fluid ounces`, `ml`, `lbs`, `count`, `inches`, `feet`, `centimetres`
 
 The result uses the canonical id (`cup`, `mL`, `each`). Names are case-insensitive. Periods in names are ignored, so `fl. oz.` parses as `fl oz`.
 
@@ -109,12 +118,22 @@ Consequences:
 
 `null` and `undefined` mean that level is unset. An instance default is required. A value that is present and is not `IMPERIAL` or `METRIC` throws `InvalidUnitSystemError`, including an override that a higher level would have shadowed.
 
+Volume, weight, and length each have a default. `guessUnitSystemDefaults` uses the same region rule and returns all three. `resolveUnitSystemForDimension` and `resolveUnitSystems` apply the same order per dimension: a recipe or item override, then a module override, then the instance default for that dimension. A bare `IMPERIAL` or `METRIC` at a level applies to every dimension. An object sets only the dimensions it names. Mass is the `weight` setting. Counts have no system.
+
 ```ts
-import { guessUnitSystem, resolveUnitSystem } from '@vita/units';
+import {
+  guessUnitSystem,
+  guessUnitSystemDefaults,
+  resolveUnitSystem,
+  resolveUnitSystems,
+} from '@vita/units';
 
 guessUnitSystem('en-US'); // 'IMPERIAL'
 guessUnitSystem('fr-FR'); // 'METRIC'
 guessUnitSystem(null); // 'METRIC'
+
+guessUnitSystemDefaults('en-US');
+// { volume: 'IMPERIAL', weight: 'IMPERIAL', length: 'IMPERIAL' }
 
 resolveUnitSystem({
   recipeOverride: null,
@@ -122,12 +141,23 @@ resolveUnitSystem({
   instanceDefault: 'METRIC',
 });
 // 'IMPERIAL'
+
+resolveUnitSystems({
+  recipeOverride: { volume: 'METRIC' },
+  moduleOverride: { length: 'METRIC' },
+  instanceDefault: {
+    volume: 'IMPERIAL',
+    weight: 'METRIC',
+    length: 'IMPERIAL',
+  },
+});
+// { volume: 'METRIC', weight: 'METRIC', length: 'METRIC' }
 ```
 
-The app stores the instance default and the module override. This package does not.
+The app stores the instance defaults and the module overrides. This package does not.
 
 ## What this package does not do
 
-- It does not read or store the instance default, or a module or recipe override. Pass those values into `resolveUnitSystem`, and pass the result into `displayQuantity`.
+- It does not read or store the instance default, or a module or recipe override. Pass those values into `resolveUnitSystem` or `resolveUnitSystems`, and pass the result into `displayQuantity`.
 - It does not guess a density, and it does not convert pinch, dash, clove, slice, or each.
 - It does not call a network service or read the filesystem.

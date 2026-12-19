@@ -27,6 +27,14 @@ class MemorySettings {
     this.rows.set(key, value);
     return { key, value };
   }
+
+  async setMany(
+    entries: readonly { key: string; value: string }[],
+  ): Promise<void> {
+    for (const entry of entries) {
+      await this.set(entry.key, entry.value);
+    }
+  }
 }
 
 describe('unit system HTTP routes', () => {
@@ -103,6 +111,17 @@ describe('unit system HTTP routes', () => {
       override: 'IMPERIAL',
       instanceDefault: 'METRIC',
       effective: 'IMPERIAL',
+      defaults: { volume: 'METRIC', weight: 'METRIC', length: 'METRIC' },
+      overrides: {
+        volume: 'IMPERIAL',
+        weight: 'IMPERIAL',
+        length: 'IMPERIAL',
+      },
+      effectiveSystems: {
+        volume: 'IMPERIAL',
+        weight: 'IMPERIAL',
+        length: 'IMPERIAL',
+      },
     });
 
     const read = await request(server)
@@ -139,6 +158,61 @@ describe('unit system HTTP routes', () => {
     expect(badOverride.body.message).toBe(
       'Unit system must be IMPERIAL, METRIC, or null.',
     );
+  });
+
+  it('updates one dimension and clears that override', async () => {
+    app = await createApp();
+    const server = app.getHttpServer();
+
+    const hybrid = await request(server)
+      .patch('/settings/unit-system')
+      .set('x-test-role', 'ADMIN')
+      .send({
+        unitSystem: 'IMPERIAL',
+        weightUnitSystem: 'METRIC',
+      });
+    expect(hybrid.status).toBe(200);
+    expect(hybrid.body.defaults).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'METRIC',
+      length: 'IMPERIAL',
+    });
+    expect(hybrid.body.instanceDefault).toBe('IMPERIAL');
+
+    const invalid = await request(server)
+      .patch('/settings/unit-system')
+      .set('x-test-role', 'ADMIN')
+      .send({ lengthUnitSystem: 'inches' });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.message).toBe(
+      'Unit system must be IMPERIAL or METRIC.',
+    );
+
+    const override = await request(server)
+      .patch('/settings/unit-system/modules/recipes')
+      .set('x-test-role', 'ADMIN')
+      .send({ volumeUnitSystem: 'METRIC', lengthUnitSystem: 'METRIC' });
+    expect(override.status).toBe(200);
+    expect(override.body.overrides).toEqual({
+      volume: 'METRIC',
+      weight: null,
+      length: 'METRIC',
+    });
+    expect(override.body.override).toBeNull();
+    expect(override.body.effectiveSystems).toEqual({
+      volume: 'METRIC',
+      weight: 'METRIC',
+      length: 'METRIC',
+    });
+
+    const cleared = await request(server)
+      .patch('/settings/unit-system/modules/recipes')
+      .set('x-test-role', 'ADMIN')
+      .send({ volumeUnitSystem: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.overrides.volume).toBeNull();
+    expect(cleared.body.effectiveSystems.volume).toBe('IMPERIAL');
+    expect(cleared.body.effectiveSystems.length).toBe('METRIC');
   });
 });
 

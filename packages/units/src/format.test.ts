@@ -55,6 +55,17 @@ describe('formatQuantity', () => {
     expect(formatQuantity(quantity(-1, 'lb'), { style: 'name' })).toBe(
       '-1 pound',
     );
+    expect(formatQuantity(quantity(1, 'ft'), { style: 'name' })).toBe('1 foot');
+    expect(formatQuantity(quantity(2, 'ft'), { style: 'name' })).toBe('2 feet');
+    expect(formatQuantity(quantity(1, 'in'), { style: 'name' })).toBe('1 inch');
+    expect(formatQuantity(quantity(6, 'in'), { style: 'name' })).toBe(
+      '6 inches',
+    );
+    expect(formatQuantity(quantity(1, 'm'), { style: 'name' })).toBe('1 meter');
+    expect(formatQuantity(quantity(2, 'cm'), { style: 'name' })).toBe(
+      '2 centimeters',
+    );
+    expect(formatQuantity(quantity(1, 'mm'))).toBe('1 mm');
   });
 
   it('rejects an unknown unit', () => {

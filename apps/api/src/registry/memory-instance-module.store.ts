@@ -1,10 +1,12 @@
 import type { UnitSystem } from '@vita/units';
+import { coherentModuleUnitSystem } from '../units/dimension-unit-system.js';
 import {
   InstanceModuleAlreadyExistsError,
   InstanceModuleNotFoundError,
 } from './module-errors.js';
 import type {
   InstanceModuleStore,
+  ModuleDimensionOverrides,
   StoredInstanceModule,
 } from './instance-module.store.js';
 
@@ -34,6 +36,9 @@ export class MemoryInstanceModuleStore implements InstanceModuleStore {
       moduleId,
       enabled,
       unitSystem: null,
+      volumeUnitSystem: null,
+      weightUnitSystem: null,
+      lengthUnitSystem: null,
     };
     this.rows.set(moduleId, row);
     return { ...row };
@@ -51,6 +56,9 @@ export class MemoryInstanceModuleStore implements InstanceModuleStore {
       moduleId,
       enabled,
       unitSystem: existing.unitSystem,
+      volumeUnitSystem: existing.volumeUnitSystem,
+      weightUnitSystem: existing.weightUnitSystem,
+      lengthUnitSystem: existing.lengthUnitSystem,
     };
     this.rows.set(moduleId, row);
     return { ...row };
@@ -60,6 +68,17 @@ export class MemoryInstanceModuleStore implements InstanceModuleStore {
     moduleId: string,
     unitSystem: UnitSystem | null,
   ): Promise<StoredInstanceModule> {
+    return this.updateDimensionUnitSystems(moduleId, {
+      volumeUnitSystem: unitSystem,
+      weightUnitSystem: unitSystem,
+      lengthUnitSystem: unitSystem,
+    });
+  }
+
+  async updateDimensionUnitSystems(
+    moduleId: string,
+    overrides: ModuleDimensionOverrides,
+  ): Promise<StoredInstanceModule> {
     const existing = this.rows.get(moduleId);
     if (existing === undefined) {
       throw new InstanceModuleNotFoundError(moduleId);
@@ -67,7 +86,14 @@ export class MemoryInstanceModuleStore implements InstanceModuleStore {
     const row: StoredInstanceModule = {
       moduleId,
       enabled: existing.enabled,
-      unitSystem,
+      volumeUnitSystem: overrides.volumeUnitSystem,
+      weightUnitSystem: overrides.weightUnitSystem,
+      lengthUnitSystem: overrides.lengthUnitSystem,
+      unitSystem: coherentModuleUnitSystem({
+        volume: overrides.volumeUnitSystem,
+        weight: overrides.weightUnitSystem,
+        length: overrides.lengthUnitSystem,
+      }),
     };
     this.rows.set(moduleId, row);
     return { ...row };

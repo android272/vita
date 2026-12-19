@@ -3,6 +3,7 @@ import {
   IncompatibleDimensionError,
   InvalidAmountError,
   InvalidDensityError,
+  LENGTH_UNIT_IDS,
   MASS_UNIT_IDS,
   NonConvertibleUnitError,
   UnitError,
@@ -260,6 +261,61 @@ describe('convert across volume and mass', () => {
   });
 });
 
+describe('convert within length', () => {
+  it.each(
+    LENGTH_UNIT_IDS.flatMap((from) =>
+      LENGTH_UNIT_IDS.map((to) => [from, to] as const),
+    ),
+  )('converts %s to %s and back', (from, to) => {
+    const forward = convert(quantity(4, from), to);
+    const back = convert(forward, from);
+    expect(forward.unit).toBe(to);
+    expect(back.unit).toBe(from);
+    expectNear(back.amount, 4);
+  });
+
+  it('uses exact millimeter, inch, and foot relationships', () => {
+    expect(convert(quantity(1, 'cm'), 'mm')).toEqual({
+      amount: 10,
+      unit: 'mm',
+    });
+    expect(convert(quantity(1, 'm'), 'mm')).toEqual({
+      amount: 1000,
+      unit: 'mm',
+    });
+    expect(convert(quantity(100, 'cm'), 'm')).toEqual({ amount: 1, unit: 'm' });
+    expect(convert(quantity(1, 'in'), 'mm').amount).toBe(127 / 5);
+    expect(convert(quantity(1, 'ft'), 'mm').amount).toBe(1524 / 5);
+    expect(convert(quantity(1, 'ft'), 'in')).toEqual({
+      amount: 12,
+      unit: 'in',
+    });
+    expect(convert(quantity(12, 'in'), 'ft')).toEqual({
+      amount: 1,
+      unit: 'ft',
+    });
+    expect(convert(quantity(1, 'in'), 'cm').amount).toBe(127 / 50);
+    expect(convert(quantity(1, 'm'), 'ft').amount).toBe(1250 / 381);
+  });
+
+  it('does not convert length into volume, mass, or a count', () => {
+    expect(() => convert(quantity(1, 'm'), 'L')).toThrow(
+      IncompatibleDimensionError,
+    );
+    expect(() => convert(quantity(1, 'kg'), 'cm')).toThrow(
+      IncompatibleDimensionError,
+    );
+    expect(() => convert(quantity(1, 'in'), 'each')).toThrow(
+      NonConvertibleUnitError,
+    );
+    expect(() =>
+      convert(quantity(1, 'ft'), 'mL', {
+        density: density(quantity(1, 'g'), quantity(1, 'mL')),
+      }),
+    ).toThrow(IncompatibleDimensionError);
+  });
+});
+
 describe('convert count units', () => {
   const counts = ['each', 'pinch', 'dash', 'clove', 'slice'] as const;
 
@@ -285,10 +341,9 @@ describe('convert count units', () => {
 
   it.each(
     counts.flatMap((count) =>
-      [...VOLUME_UNIT_IDS, ...MASS_UNIT_IDS].flatMap((other) => [
-        [count, other] as const,
-        [other, count] as const,
-      ]),
+      [...VOLUME_UNIT_IDS, ...MASS_UNIT_IDS, ...LENGTH_UNIT_IDS].flatMap(
+        (other) => [[count, other] as const, [other, count] as const],
+      ),
     ),
   )('refuses %s to %s even when a density is present', (from, to) => {
     const water = density(quantity(1, 'g'), quantity(1, 'mL'));

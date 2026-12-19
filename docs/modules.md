@@ -93,34 +93,61 @@ If the database cannot be read, module routes and `GET /modules` return `503` wi
 
 ## Unit system
 
-The instance default is the `InstanceSetting` key `unitSystem`. First-run setup writes it from the browser locale or from an explicit `unitSystem` on `POST /setup`. See [auth.md](auth.md). The values are `IMPERIAL` and `METRIC`, the same `UnitSystem` as `@vita/units`. There is no per-user preference.
+Volume, weight, and length each have an instance default. The values are `IMPERIAL` and `METRIC`, the same `UnitSystem` as `@vita/units`. Weight is mass. There is no per-user preference. First-run setup writes `volumeUnitSystem`, `weightUnitSystem`, and `lengthUnitSystem` from the browser locale, from an explicit `unitSystem` preset, or from per-dimension fields. See [auth.md](auth.md).
 
-A module override lives on `InstanceModule.unitSystem`. Null inherits the instance default. `resolveUnitSystem` in `@vita/units` applies a recipe override, then that module override, then the instance default. `UnitSystemService.resolve` is the API wrapper recipes can call.
+`unitSystem` stays as the preset. Setting it updates all three dimensions. When the three agree, the stored `unitSystem` key is that system. When they differ, the key matches volume so older callers still receive `IMPERIAL` or `METRIC`. `defaults` in the API response is authoritative. A missing dimension key falls back to `unitSystem`, then to `METRIC`. A stored value that is not `IMPERIAL` or `METRIC` is `500` with `Instance setting <key> must be IMPERIAL or METRIC.`
 
-`GET /settings/unit-system` requires a signed-in member. It returns the instance default and every registered module:
+A module override lives on `InstanceModule.volumeUnitSystem`, `weightUnitSystem`, and `lengthUnitSystem`. Null inherits the instance default for that dimension. `unitSystem` on the module is set only when those three overrides are the same value, and is null when they differ or are all unset. `resolveUnitSystem` in `@vita/units` still resolves one system. `resolveUnitSystemForDimension` and `resolveUnitSystems` apply a recipe or item override, then that module's override, then the instance default for the dimension. `UnitSystemService.resolveDimension` is the API wrapper. `resolve` reports volume's effective system when the household uses more than one.
+
+`GET /settings/unit-system` requires a signed-in member. It returns the instance defaults and every registered module:
 
 ```json
 {
-  "instanceDefault": "METRIC",
+  "instanceDefault": "IMPERIAL",
+  "defaults": {
+    "volume": "IMPERIAL",
+    "weight": "METRIC",
+    "length": "IMPERIAL"
+  },
   "modules": [
-    { "id": "recipes", "override": null, "effective": "METRIC" },
-    { "id": "pantry", "override": "IMPERIAL", "effective": "IMPERIAL" }
+    {
+      "id": "recipes",
+      "override": null,
+      "effective": "METRIC",
+      "overrides": { "volume": "METRIC", "weight": null, "length": null },
+      "effectiveSystems": {
+        "volume": "METRIC",
+        "weight": "METRIC",
+        "length": "IMPERIAL"
+      }
+    }
   ]
 }
 ```
 
-`effective` is the override when one is set, otherwise the instance default. A missing `unitSystem` row is `METRIC`. A stored value that is not `IMPERIAL` or `METRIC` is `500` with `Instance setting unitSystem must be IMPERIAL or METRIC.`
+`instanceDefault`, `override`, and `effective` are the single-system fields. `instanceDefault` and `effective` follow volume when the dimensions differ. `override` is null unless volume, weight, and length overrides are the same non-null system.
 
-`PATCH /settings/unit-system` requires an instance admin. The body is `{ "unitSystem": "IMPERIAL" }` or `{ "unitSystem": "METRIC" }`. `null`, `imperial`, and any other value are `400` with `Unit system must be IMPERIAL or METRIC.`
+`PATCH /settings/unit-system` requires an instance admin. `{ "unitSystem": "IMPERIAL" }` sets all three. `{ "weightUnitSystem": "METRIC" }` changes one and leaves the others. `unitDefaults` accepts `{ "volume", "weight", "length" }`. A preset is applied first, then a named dimension replaces it, so `{ "unitSystem": "IMPERIAL", "weightUnitSystem": "METRIC" }` is imperial volume and length with metric weight. `null`, `imperial`, and any other value are `400` with `Unit system must be IMPERIAL or METRIC.` An unknown field is `400`.
 
-`GET /settings/unit-system/modules/:id` requires a signed-in member. `PATCH /settings/unit-system/modules/:id` requires an instance admin. The patch body is `{ "unitSystem": "IMPERIAL" }`, `{ "unitSystem": "METRIC" }`, or `{ "unitSystem": null }`. Null clears the override. The response is:
+`GET /settings/unit-system/modules/:id` requires a signed-in member. `PATCH /settings/unit-system/modules/:id` requires an instance admin. `{ "unitSystem": "IMPERIAL" }` sets every dimension override. `{ "unitSystem": null }` clears every override. `{ "weightUnitSystem": null }` clears one. The response adds `defaults`, `overrides`, and `effectiveSystems` to the single-system fields:
 
 ```json
 {
   "id": "recipes",
   "override": null,
-  "instanceDefault": "METRIC",
-  "effective": "METRIC"
+  "instanceDefault": "IMPERIAL",
+  "effective": "METRIC",
+  "defaults": {
+    "volume": "IMPERIAL",
+    "weight": "METRIC",
+    "length": "IMPERIAL"
+  },
+  "overrides": { "volume": "METRIC", "weight": null, "length": null },
+  "effectiveSystems": {
+    "volume": "METRIC",
+    "weight": "METRIC",
+    "length": "IMPERIAL"
+  }
 }
 ```
 
@@ -146,7 +173,7 @@ Declarations live on the manifest and are returned by `GET /modules`. They are n
 
 ## Stored state
 
-`InstanceModule` is the enablement table. The primary key is a UUID from `gen_random_uuid()`. `moduleId` is unique and matches the manifest id. `enabled` is the flag. `unitSystem` is the module's unit-system override: `IMPERIAL`, `METRIC`, or null to inherit the instance default. `createdAt` and `updatedAt` are `timestamptz`.
+`InstanceModule` is the enablement table. The primary key is a UUID from `gen_random_uuid()`. `moduleId` is unique and matches the manifest id. `enabled` is the flag. `volumeUnitSystem`, `weightUnitSystem`, and `lengthUnitSystem` are the module's overrides: `IMPERIAL`, `METRIC`, or null to inherit that dimension's instance default. `unitSystem` matches those three when they agree, and is null otherwise. `createdAt` and `updatedAt` are `timestamptz`.
 
 The table has no `deletedAt`. Turning a module off is not a delete. The row stays so the choice survives a restart. Column conventions are in [data-conventions.md](data-conventions.md).
 

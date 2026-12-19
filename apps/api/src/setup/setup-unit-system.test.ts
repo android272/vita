@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseSetupBody } from './setup-body.js';
-import { resolveSetupUnitSystem } from './setup-unit-system.js';
+import {
+  resolveSetupUnitDefaults,
+  resolveSetupUnitSystem,
+} from './setup-unit-system.js';
 
 const base = {
   displayName: 'Ada',
@@ -42,6 +45,48 @@ describe('setup unit system', () => {
     ).toBe('METRIC');
   });
 
+  it('guesses every dimension and lets one dimension override the preset', () => {
+    expect(resolveSetupUnitDefaults(parseSetupBody(base))).toEqual({
+      volume: 'METRIC',
+      weight: 'METRIC',
+      length: 'METRIC',
+    });
+    expect(
+      resolveSetupUnitDefaults(parseSetupBody({ ...base, locale: 'en-US' })),
+    ).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'IMPERIAL',
+      length: 'IMPERIAL',
+    });
+    expect(
+      resolveSetupUnitDefaults(
+        parseSetupBody({
+          ...base,
+          locale: 'en-US',
+          unitSystem: 'IMPERIAL',
+          weightUnitSystem: 'METRIC',
+        }),
+      ),
+    ).toEqual({
+      volume: 'IMPERIAL',
+      weight: 'METRIC',
+      length: 'IMPERIAL',
+    });
+    expect(
+      resolveSetupUnitDefaults(
+        parseSetupBody({
+          ...base,
+          locale: 'fr-FR',
+          unitDefaults: { length: 'IMPERIAL', volume: 'METRIC' },
+        }),
+      ),
+    ).toEqual({
+      volume: 'METRIC',
+      weight: 'METRIC',
+      length: 'IMPERIAL',
+    });
+  });
+
   it('rejects an invalid unit system and a non-string locale', () => {
     expect(() => parseSetupBody({ ...base, unitSystem: 'imperial' })).toThrow(
       /IMPERIAL or METRIC/,
@@ -52,5 +97,15 @@ describe('setup unit system', () => {
     expect(() => parseSetupBody({ ...base, locale: 1 })).toThrow(
       /Locale must be a string/,
     );
+    expect(() => parseSetupBody({ ...base, lengthUnitSystem: 'feet' })).toThrow(
+      /IMPERIAL or METRIC/,
+    );
+    expect(() =>
+      parseSetupBody({
+        ...base,
+        weightUnitSystem: 'METRIC',
+        unitDefaults: { weight: 'IMPERIAL' },
+      }),
+    ).toThrow(/must be the same unit system/);
   });
 });

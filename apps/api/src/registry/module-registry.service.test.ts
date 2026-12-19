@@ -120,6 +120,8 @@ describe('ModuleRegistryService', () => {
         store.updateEnabled(moduleId, enabled),
       updateUnitSystem: (moduleId, unitSystem) =>
         store.updateUnitSystem(moduleId, unitSystem),
+      updateDimensionUnitSystems: (moduleId, overrides) =>
+        store.updateDimensionUnitSystems(moduleId, overrides),
     };
     const registry = new ModuleRegistryService(racing);
     await registry.load(catalog());

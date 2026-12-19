@@ -5,7 +5,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { SESSION_COOKIE_NAME } from '../src/auth/session-cookie.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { UNIT_SYSTEM_SETTING_KEY } from '../src/units/unit-system-key.js';
+import {
+  LENGTH_UNIT_SYSTEM_KEY,
+  UNIT_SYSTEM_SETTING_KEYS,
+  UNIT_SYSTEM_SETTING_KEY,
+  VOLUME_UNIT_SYSTEM_KEY,
+  WEIGHT_UNIT_SYSTEM_KEY,
+} from '../src/units/unit-system-key.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -30,9 +36,14 @@ describe('unit system settings', () => {
   let prisma: PrismaService;
   let app: INestApplication;
   let previousHouseholds: string[] = [];
-  let previousUnitSystem: unknown = undefined;
-  let previousModuleSystems: { moduleId: string; unitSystem: string | null }[] =
-    [];
+  let previousSettings: { key: string; value: unknown }[] = [];
+  let previousModuleSystems: {
+    moduleId: string;
+    unitSystem: string | null;
+    volumeUnitSystem: string | null;
+    weightUnitSystem: string | null;
+    lengthUnitSystem: string | null;
+  }[] = [];
   const previousLoginMax = process.env.LOGIN_MAX_ATTEMPTS;
 
   beforeAll(async () => {
@@ -43,12 +54,18 @@ describe('unit system settings', () => {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     previousHouseholds = existing.map((household) => household.name);
-    const setting = await prisma.instanceSetting.findUnique({
-      where: { key: UNIT_SYSTEM_SETTING_KEY },
+    previousSettings = await prisma.instanceSetting.findMany({
+      where: { key: { in: [...UNIT_SYSTEM_SETTING_KEYS] } },
+      select: { key: true, value: true },
     });
-    previousUnitSystem = setting === null ? undefined : setting.value;
     previousModuleSystems = await prisma.instanceModule.findMany({
-      select: { moduleId: true, unitSystem: true },
+      select: {
+        moduleId: true,
+        unitSystem: true,
+        volumeUnitSystem: true,
+        weightUnitSystem: true,
+        lengthUnitSystem: true,
+      },
     });
 
     const moduleRef = await Test.createTestingModule({
@@ -60,10 +77,15 @@ describe('unit system settings', () => {
 
   beforeEach(async () => {
     await resetAccounts(prisma);
-    await prisma.instanceSetting.deleteMany({
-      where: { key: UNIT_SYSTEM_SETTING_KEY },
+    await clearUnitSettings(prisma);
+    await prisma.instanceModule.updateMany({
+      data: {
+        unitSystem: null,
+        volumeUnitSystem: null,
+        weightUnitSystem: null,
+        lengthUnitSystem: null,
+      },
     });
-    await prisma.instanceModule.updateMany({ data: { unitSystem: null } });
   });
 
   afterAll(async () => {
@@ -74,21 +96,24 @@ describe('unit system settings', () => {
     }
     if (prisma !== undefined) {
       await resetAccounts(prisma);
-      await prisma.instanceSetting.deleteMany({
-        where: { key: UNIT_SYSTEM_SETTING_KEY },
-      });
-      if (previousUnitSystem !== undefined) {
+      await clearUnitSettings(prisma);
+      for (const setting of previousSettings) {
         await prisma.instanceSetting.create({
           data: {
-            key: UNIT_SYSTEM_SETTING_KEY,
-            value: previousUnitSystem as never,
+            key: setting.key,
+            value: setting.value as never,
           },
         });
       }
       for (const row of previousModuleSystems) {
         await prisma.instanceModule.updateMany({
           where: { moduleId: row.moduleId },
-          data: { unitSystem: row.unitSystem as never },
+          data: {
+            unitSystem: row.unitSystem as never,
+            volumeUnitSystem: row.volumeUnitSystem as never,
+            weightUnitSystem: row.weightUnitSystem as never,
+            lengthUnitSystem: row.lengthUnitSystem as never,
+          },
         });
       }
       for (const name of previousHouseholds) {
@@ -119,9 +144,7 @@ describe('unit system settings', () => {
 
     for (const [index, item] of cases.entries()) {
       await resetAccounts(prisma);
-      await prisma.instanceSetting.deleteMany({
-        where: { key: UNIT_SYSTEM_SETTING_KEY },
-      });
+      await clearUnitSettings(prisma);
       const created = await request(server)
         .post('/setup')
         .send({
@@ -132,24 +155,16 @@ describe('unit system settings', () => {
           locale: item.locale,
         });
       expect(created.status, item.locale).toBe(201);
-      const stored = await prisma.instanceSetting.findUnique({
-        where: { key: UNIT_SYSTEM_SETTING_KEY },
-      });
-      expect(stored?.value, item.locale).toBe(item.expected);
+      await expectStoredSystem(prisma, item.expected);
     }
 
     await resetAccounts(prisma);
-    await prisma.instanceSetting.deleteMany({
-      where: { key: UNIT_SYSTEM_SETTING_KEY },
-    });
+    await clearUnitSettings(prisma);
     const missing = await request(server)
       .post('/setup')
       .send(setupBody('missing'));
     expect(missing.status).toBe(201);
-    const missingStored = await prisma.instanceSetting.findUnique({
-      where: { key: UNIT_SYSTEM_SETTING_KEY },
-    });
-    expect(missingStored?.value).toBe('METRIC');
+    await expectStoredSystem(prisma, 'METRIC');
 
     await resetAccounts(prisma);
     const explicit = await request(server)
@@ -160,15 +175,28 @@ describe('unit system settings', () => {
         unitSystem: 'IMPERIAL',
       });
     expect(explicit.status).toBe(201);
-    const explicitStored = await prisma.instanceSetting.findUnique({
-      where: { key: UNIT_SYSTEM_SETTING_KEY },
-    });
-    expect(explicitStored?.value).toBe('IMPERIAL');
+    await expectStoredSystem(prisma, 'IMPERIAL');
 
     await resetAccounts(prisma);
-    await prisma.instanceSetting.deleteMany({
-      where: { key: UNIT_SYSTEM_SETTING_KEY },
+    await clearUnitSettings(prisma);
+    const hybrid = await request(server)
+      .post('/setup')
+      .send({
+        ...setupBody('hybrid'),
+        locale: 'en-US',
+        unitSystem: 'IMPERIAL',
+        weightUnitSystem: 'METRIC',
+        unitDefaults: { length: 'METRIC' },
+      });
+    expect(hybrid.status).toBe(201);
+    await expectStoredDimensions(prisma, {
+      volume: 'IMPERIAL',
+      weight: 'METRIC',
+      length: 'METRIC',
     });
+
+    await resetAccounts(prisma);
+    await clearUnitSettings(prisma);
     const invalid = await request(server)
       .post('/setup')
       .send({ ...setupBody('invalid'), unitSystem: 'imperial' });
@@ -177,11 +205,21 @@ describe('unit system settings', () => {
       'Unit system must be IMPERIAL or METRIC.',
     );
     expect(await prisma.user.count({ where: { role: 'ADMIN' } })).toBe(0);
-    expect(
-      await prisma.instanceSetting.findUnique({
-        where: { key: UNIT_SYSTEM_SETTING_KEY },
-      }),
-    ).toBeNull();
+    for (const key of UNIT_SYSTEM_SETTING_KEYS) {
+      expect(
+        await prisma.instanceSetting.findUnique({ where: { key } }),
+        key,
+      ).toBeNull();
+    }
+
+    await resetAccounts(prisma);
+    const badDimension = await request(server)
+      .post('/setup')
+      .send({ ...setupBody('bad-length'), lengthUnitSystem: 'feet' });
+    expect(badDimension.status).toBe(400);
+    expect(badDimension.body.message).toBe(
+      'Unit system must be IMPERIAL or METRIC.',
+    );
   });
 
   it('lets an admin change the default and set or clear a module override', async () => {
@@ -293,6 +331,68 @@ describe('unit system settings', () => {
       where: { moduleId: 'recipes' },
     });
     expect(clearedRow?.unitSystem).toBeNull();
+    expect(clearedRow?.volumeUnitSystem).toBeNull();
+    expect(clearedRow?.weightUnitSystem).toBeNull();
+    expect(clearedRow?.lengthUnitSystem).toBeNull();
+
+    const hybrid = await request(server)
+      .patch('/settings/unit-system')
+      .set('Cookie', adminCookie)
+      .send({
+        volumeUnitSystem: 'METRIC',
+        weightUnitSystem: 'IMPERIAL',
+        lengthUnitSystem: 'METRIC',
+      });
+    expect(hybrid.status).toBe(200);
+    expect(hybrid.body.defaults).toEqual({
+      volume: 'METRIC',
+      weight: 'IMPERIAL',
+      length: 'METRIC',
+    });
+    await expectStoredDimensions(prisma, {
+      volume: 'METRIC',
+      weight: 'IMPERIAL',
+      length: 'METRIC',
+    });
+
+    const badDimension = await request(server)
+      .patch('/settings/unit-system')
+      .set('Cookie', adminCookie)
+      .send({ lengthUnitSystem: 'feet' });
+    expect(badDimension.status).toBe(400);
+    expect(badDimension.body.message).toBe(
+      'Unit system must be IMPERIAL or METRIC.',
+    );
+
+    const partial = await request(server)
+      .patch('/settings/unit-system/modules/pantry')
+      .set('Cookie', adminCookie)
+      .send({ weightUnitSystem: 'METRIC' });
+    expect(partial.status).toBe(200);
+    expect(partial.body.overrides).toEqual({
+      volume: null,
+      weight: 'METRIC',
+      length: null,
+    });
+    expect(partial.body.effectiveSystems).toEqual({
+      volume: 'METRIC',
+      weight: 'METRIC',
+      length: 'METRIC',
+    });
+    const pantry = await prisma.instanceModule.findUnique({
+      where: { moduleId: 'pantry' },
+    });
+    expect(pantry?.unitSystem).toBeNull();
+    expect(pantry?.weightUnitSystem).toBe('METRIC');
+    expect(pantry?.volumeUnitSystem).toBeNull();
+
+    const clearWeight = await request(server)
+      .patch('/settings/unit-system/modules/pantry')
+      .set('Cookie', adminCookie)
+      .send({ weightUnitSystem: null });
+    expect(clearWeight.status).toBe(200);
+    expect(clearWeight.body.overrides.weight).toBeNull();
+    expect(clearWeight.body.effectiveSystems.weight).toBe('IMPERIAL');
   });
 });
 
@@ -336,6 +436,39 @@ function sessionCookie(setCookie: string | string[] | undefined): string {
     throw new Error('Login did not set a session cookie.');
   }
   return pair;
+}
+
+async function clearUnitSettings(prisma: PrismaService): Promise<void> {
+  await prisma.instanceSetting.deleteMany({
+    where: { key: { in: [...UNIT_SYSTEM_SETTING_KEYS] } },
+  });
+}
+
+async function expectStoredSystem(
+  prisma: PrismaService,
+  expected: string,
+): Promise<void> {
+  await expectStoredDimensions(prisma, {
+    volume: expected,
+    weight: expected,
+    length: expected,
+  });
+}
+
+async function expectStoredDimensions(
+  prisma: PrismaService,
+  expected: { volume: string; weight: string; length: string },
+): Promise<void> {
+  const rows = [
+    [VOLUME_UNIT_SYSTEM_KEY, expected.volume],
+    [WEIGHT_UNIT_SYSTEM_KEY, expected.weight],
+    [LENGTH_UNIT_SYSTEM_KEY, expected.length],
+    [UNIT_SYSTEM_SETTING_KEY, expected.volume],
+  ] as const;
+  for (const [key, value] of rows) {
+    const stored = await prisma.instanceSetting.findUnique({ where: { key } });
+    expect(stored?.value, key).toBe(value);
+  }
 }
 
 async function resetAccounts(prisma: PrismaService): Promise<void> {

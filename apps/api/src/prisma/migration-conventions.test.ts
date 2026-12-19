@@ -124,6 +124,27 @@ describe('Prisma migrations', () => {
     expect(sql).not.toContain('"token" TEXT');
   });
 
+  it('backfills per-dimension unit systems from the existing preset', () => {
+    const sql = readFileSync(
+      join(
+        migrationsDir,
+        '20261219193000_add_dimension_unit_systems',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain('volumeUnitSystem');
+    expect(sql).toContain('weightUnitSystem');
+    expect(sql).toContain('lengthUnitSystem');
+    expect(sql).toContain(`existing."key" = 'unitSystem'`);
+    expect(sql).toContain('ADD COLUMN "volumeUnitSystem" "UnitSystem"');
+    expect(sql).toContain('ADD COLUMN "weightUnitSystem" "UnitSystem"');
+    expect(sql).toContain('ADD COLUMN "lengthUnitSystem" "UnitSystem"');
+    expect(sql).toContain('"volumeUnitSystem" = "unitSystem"');
+    expect(sql).not.toContain('"deletedAt"');
+    expect(sql).not.toContain('householdId');
+  });
+
   it('keeps instance tables free of household and user ids', () => {
     const schema = readFileSync(
       fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url)),

@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import type { UnitSystem } from '@vita/units';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { coherentModuleUnitSystem } from '../units/dimension-unit-system.js';
 import {
   InstanceModuleAlreadyExistsError,
   InstanceModuleNotFoundError,
 } from './module-errors.js';
 import type {
   InstanceModuleStore,
+  ModuleDimensionOverrides,
   StoredInstanceModule,
 } from './instance-module.store.js';
 
@@ -14,6 +16,9 @@ const selection = {
   moduleId: true,
   enabled: true,
   unitSystem: true,
+  volumeUnitSystem: true,
+  weightUnitSystem: true,
+  lengthUnitSystem: true,
 } as const;
 
 @Injectable()
@@ -69,14 +74,35 @@ export class InstanceModuleRepository implements InstanceModuleStore {
     }
   }
 
-  async updateUnitSystem(
+  updateUnitSystem(
     moduleId: string,
     unitSystem: UnitSystem | null,
   ): Promise<StoredInstanceModule> {
+    return this.updateDimensionUnitSystems(moduleId, {
+      volumeUnitSystem: unitSystem,
+      weightUnitSystem: unitSystem,
+      lengthUnitSystem: unitSystem,
+    });
+  }
+
+  async updateDimensionUnitSystems(
+    moduleId: string,
+    overrides: ModuleDimensionOverrides,
+  ): Promise<StoredInstanceModule> {
+    const unitSystem = coherentModuleUnitSystem({
+      volume: overrides.volumeUnitSystem,
+      weight: overrides.weightUnitSystem,
+      length: overrides.lengthUnitSystem,
+    });
     try {
       return await this.prisma.instanceModule.update({
         where: { moduleId },
-        data: { unitSystem },
+        data: {
+          unitSystem,
+          volumeUnitSystem: overrides.volumeUnitSystem,
+          weightUnitSystem: overrides.weightUnitSystem,
+          lengthUnitSystem: overrides.lengthUnitSystem,
+        },
         select: selection,
       });
     } catch (error: unknown) {

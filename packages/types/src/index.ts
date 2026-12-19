@@ -187,29 +187,63 @@ export function isUnitSystem(value: string): value is UnitSystem {
 }
 
 /**
+ * Imperial or metric choice for volume, weight, and length.
+ * Weight is mass. There is no per-user preference.
+ */
+export interface UnitDimensionDefaults {
+  volume: UnitSystem;
+  weight: UnitSystem;
+  length: UnitSystem;
+}
+
+/**
+ * Per-dimension module overrides.
+ * Null inherits the instance default for that dimension.
+ */
+export interface UnitDimensionOverrides {
+  volume: UnitSystem | null;
+  weight: UnitSystem | null;
+  length: UnitSystem | null;
+}
+
+/**
  * One module's unit system, as returned inside `GET /settings/unit-system`.
- * `override` is null when the module inherits `instanceDefault`.
- * `effective` is `override` when set, otherwise the instance default.
+ * `override` is the single system when volume, weight, and length overrides
+ * are the same non-null value, and null when the module inherits or the
+ * dimensions differ. `overrides` is authoritative.
+ * `effective` is volume's effective system, which matches weight and length
+ * when the household uses one system. `effectiveSystems` is authoritative.
  */
 export interface ModuleUnitSystemSetting {
   id: string;
   override: UnitSystem | null;
   effective: UnitSystem;
+  overrides: UnitDimensionOverrides;
+  effectiveSystems: UnitDimensionDefaults;
 }
 
-/** `GET /settings/unit-system` and `PATCH /settings/unit-system`. */
+/**
+ * `GET /settings/unit-system` and `PATCH /settings/unit-system`.
+ * `instanceDefault` follows volume, and equals weight and length when they
+ * agree. `defaults` is authoritative.
+ */
 export interface UnitSystemSettings {
   instanceDefault: UnitSystem;
+  defaults: UnitDimensionDefaults;
   modules: ModuleUnitSystemSetting[];
 }
 
 /**
  * `GET` and `PATCH /settings/unit-system/modules/:id`.
- * `override` null means the module inherits the instance default.
+ * `override` null means there is no single override for every dimension.
+ * A null field in `overrides` inherits that dimension's instance default.
  */
 export interface ModuleUnitSystemDetail {
   id: string;
   override: UnitSystem | null;
   instanceDefault: UnitSystem;
   effective: UnitSystem;
+  defaults: UnitDimensionDefaults;
+  overrides: UnitDimensionOverrides;
+  effectiveSystems: UnitDimensionDefaults;
 }

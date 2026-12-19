@@ -26,8 +26,12 @@ const DISPLAY_LADDERS = {
     METRIC: ['mg', 'g', 'kg'],
     IMPERIAL: ['oz', 'lb'],
   },
+  length: {
+    METRIC: ['mm', 'cm', 'm'],
+    IMPERIAL: ['in', 'ft'],
+  },
 } as const satisfies Record<
-  'volume' | 'mass',
+  'volume' | 'mass' | 'length',
   Record<UnitSystem, readonly UnitId[]>
 >;
 
@@ -40,6 +44,9 @@ const DISPLAY_LADDERS = {
  * and 1500 mL is 1.5 L.
  *
  * Count units (each, pinch, dash, clove, slice) are returned unchanged.
+ * Length uses millimeters, centimeters, and meters, or inches and feet.
+ * Mass uses the same ladder for a kitchen weight and a body weight, so
+ * 200 g stays grams and 150 lb stays pounds.
  * This function does not round. Use `formatQuantity` for a display string.
  */
 export function displayQuantity(input: Quantity, system: UnitSystem): Quantity {
@@ -48,7 +55,11 @@ export function displayQuantity(input: Quantity, system: UnitSystem): Quantity {
   }
   const unit = requireUnit(input.unit);
   assertFiniteAmount(input.amount);
-  if (unit.dimension !== 'volume' && unit.dimension !== 'mass') {
+  if (
+    unit.dimension !== 'volume' &&
+    unit.dimension !== 'mass' &&
+    unit.dimension !== 'length'
+  ) {
     return { amount: input.amount, unit: unit.id };
   }
   if (!unit.convertible || unit.factor === null) {
