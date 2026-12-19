@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   HOUSEHOLD_ROLES,
   isHouseholdRole,
+  isUnitSystem,
   isUserRole,
+  UNIT_SYSTEMS,
   USER_ROLES,
   VITA_SERVICE_NAME,
   type HouseholdMembership,
@@ -133,5 +135,15 @@ describe('UserAccount', () => {
     expect(created.user.role).toBe('MEMBER');
     expect(created.membership.role).toBe('MEMBER');
     expect(created.password).toBe('issued-once');
+  });
+});
+
+describe('UnitSystem', () => {
+  it('is IMPERIAL or METRIC', () => {
+    expect(UNIT_SYSTEMS).toEqual(['IMPERIAL', 'METRIC']);
+    expect(isUnitSystem('IMPERIAL')).toBe(true);
+    expect(isUnitSystem('METRIC')).toBe(true);
+    expect(isUnitSystem('imperial')).toBe(false);
+    expect(isUnitSystem('metric')).toBe(false);
   });
 });

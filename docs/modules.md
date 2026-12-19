@@ -91,6 +91,41 @@ The route requires a signed-in instance admin. `User.role` is the instance role,
 
 If the database cannot be read, module routes and `GET /modules` return `503` with `Module registry could not read enabled state: ...`. The API stays up so `GET /health` can still report the outage. The error redacts `postgresql://` and `redis://` URLs. A missing enabled row is the same `503`. The registry does not guess the default once startup has finished.
 
+## Unit system
+
+The instance default is the `InstanceSetting` key `unitSystem`. First-run setup writes it from the browser locale or from an explicit `unitSystem` on `POST /setup`. See [auth.md](auth.md). The values are `IMPERIAL` and `METRIC`, the same `UnitSystem` as `@vita/units`. There is no per-user preference.
+
+A module override lives on `InstanceModule.unitSystem`. Null inherits the instance default. `resolveUnitSystem` in `@vita/units` applies a recipe override, then that module override, then the instance default. `UnitSystemService.resolve` is the API wrapper recipes can call.
+
+`GET /settings/unit-system` requires a signed-in member. It returns the instance default and every registered module:
+
+```json
+{
+  "instanceDefault": "METRIC",
+  "modules": [
+    { "id": "recipes", "override": null, "effective": "METRIC" },
+    { "id": "pantry", "override": "IMPERIAL", "effective": "IMPERIAL" }
+  ]
+}
+```
+
+`effective` is the override when one is set, otherwise the instance default. A missing `unitSystem` row is `METRIC`. A stored value that is not `IMPERIAL` or `METRIC` is `500` with `Instance setting unitSystem must be IMPERIAL or METRIC.`
+
+`PATCH /settings/unit-system` requires an instance admin. The body is `{ "unitSystem": "IMPERIAL" }` or `{ "unitSystem": "METRIC" }`. `null`, `imperial`, and any other value are `400` with `Unit system must be IMPERIAL or METRIC.`
+
+`GET /settings/unit-system/modules/:id` requires a signed-in member. `PATCH /settings/unit-system/modules/:id` requires an instance admin. The patch body is `{ "unitSystem": "IMPERIAL" }`, `{ "unitSystem": "METRIC" }`, or `{ "unitSystem": null }`. Null clears the override. The response is:
+
+```json
+{
+  "id": "recipes",
+  "override": null,
+  "instanceDefault": "METRIC",
+  "effective": "METRIC"
+}
+```
+
+An unknown module id is `404` with `Module <id> is not registered.` An id that is not lowercase kebab-case is `400`. A signed-out request is `401` with `Authentication is required.` A signed-in instance member who is not an admin is `403` with `Admin role is required.` on either patch. The same `AdminGuard` as module enablement is used. Household role does not grant it.
+
 ## Routes for a disabled module
 
 A route marked with `@RequireModule` returns `404` when that module is disabled or not registered. The message is `Module <id> is disabled.` or `Module <id> is not registered.` Enabling the module makes the route available again.
@@ -111,7 +146,7 @@ Declarations live on the manifest and are returned by `GET /modules`. They are n
 
 ## Stored state
 
-`InstanceModule` is the enablement table. The primary key is a UUID from `gen_random_uuid()`. `moduleId` is unique and matches the manifest id. `enabled` is the flag. `createdAt` and `updatedAt` are `timestamptz`.
+`InstanceModule` is the enablement table. The primary key is a UUID from `gen_random_uuid()`. `moduleId` is unique and matches the manifest id. `enabled` is the flag. `unitSystem` is the module's unit-system override: `IMPERIAL`, `METRIC`, or null to inherit the instance default. `createdAt` and `updatedAt` are `timestamptz`.
 
 The table has no `deletedAt`. Turning a module off is not a delete. The row stays so the choice survives a restart. Column conventions are in [data-conventions.md](data-conventions.md).
 

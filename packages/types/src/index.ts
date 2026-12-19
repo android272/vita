@@ -172,3 +172,44 @@ export interface InstanceSettingRecord {
   key: string;
   value: JsonValue;
 }
+
+/**
+ * Display system for quantities. The same two values as `@vita/units`.
+ * There is no per-user preference. A module or a recipe can override the
+ * instance default.
+ */
+export const UNIT_SYSTEMS = ['IMPERIAL', 'METRIC'] as const;
+
+export type UnitSystem = (typeof UNIT_SYSTEMS)[number];
+
+export function isUnitSystem(value: string): value is UnitSystem {
+  return (UNIT_SYSTEMS as readonly string[]).includes(value);
+}
+
+/**
+ * One module's unit system, as returned inside `GET /settings/unit-system`.
+ * `override` is null when the module inherits `instanceDefault`.
+ * `effective` is `override` when set, otherwise the instance default.
+ */
+export interface ModuleUnitSystemSetting {
+  id: string;
+  override: UnitSystem | null;
+  effective: UnitSystem;
+}
+
+/** `GET /settings/unit-system` and `PATCH /settings/unit-system`. */
+export interface UnitSystemSettings {
+  instanceDefault: UnitSystem;
+  modules: ModuleUnitSystemSetting[];
+}
+
+/**
+ * `GET` and `PATCH /settings/unit-system/modules/:id`.
+ * `override` null means the module inherits the instance default.
+ */
+export interface ModuleUnitSystemDetail {
+  id: string;
+  override: UnitSystem | null;
+  instanceDefault: UnitSystem;
+  effective: UnitSystem;
+}

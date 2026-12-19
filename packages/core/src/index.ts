@@ -17,8 +17,12 @@ export type {
   CreatedUserResult,
   HealthStatus,
   ModuleSummary,
+  ModuleUnitSystemDetail,
+  ModuleUnitSystemSetting,
   PasswordResetResult,
   SetupResult,
+  UnitSystem,
+  UnitSystemSettings,
   UserAccount,
   UserRole,
 } from '@vita/types';

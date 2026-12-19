@@ -30,13 +30,16 @@ There is no default password. Omit `password` and the API generates a 24-charact
   "householdName": "Home",
   "email": "ada@example.com",
   "username": "ada",
-  "password": "correct horse battery staple"
+  "password": "correct horse battery staple",
+  "locale": "en-US"
 }
 ```
 
 `email` and `username` are optional, and at least one is required. `password` is optional and follows the policy above. `role` is ignored. The new user is always instance `ADMIN`, and the household membership is always household `ADMIN`. Those are different columns.
 
-The call creates the admin, creates the default household when the instance has none, and otherwise renames the earliest household to `householdName`. It links the admin to that household. The three writes commit in one transaction. An advisory lock (`vita.setup`) serializes concurrent calls, and the second call sees the admin and returns `409` with `Setup is already complete.` A race cannot create two admins. Setup stays closed after that, including when the only admin is inactive. Deactivating the last active admin through the admin API is refused, so a normal install keeps one active admin.
+`locale` is optional. It is a browser locale (`navigator.language`, such as `en-US` or `fr-FR`) or a region code (`US`, `LR`, `MM`). Setup stores the instance `unitSystem` setting from that value: US, Liberia, and Myanmar are `IMPERIAL`, and every other region is `METRIC`. A missing, blank, or unparseable locale is `METRIC`. `unitSystem` is optional too. When it is `IMPERIAL` or `METRIC`, that value is stored instead of the guess. Any other `unitSystem`, including `null` and `imperial`, is `400` with `Unit system must be IMPERIAL or METRIC.` A non-string `locale` is `400`. The web setup wizard sends `navigator.language` and does not ask for a unit system. Reading and changing the stored default is in [modules.md](modules.md).
+
+The call creates the admin, creates the default household when the instance has none, and otherwise renames the earliest household to `householdName`. It links the admin to that household and upserts the instance `unitSystem` setting. Those writes commit in one transaction. An advisory lock (`vita.setup`) serializes concurrent calls, and the second call sees the admin and returns `409` with `Setup is already complete.` A race cannot create two admins. Setup stays closed after that, including when the only admin is inactive. Deactivating the last active admin through the admin API is refused, so a normal install keeps one active admin.
 
 - `201` with `user`, `household`, and `membership`. `password` is included only when the server generated it.
 - `400` for a bad body or a password that fails the policy.

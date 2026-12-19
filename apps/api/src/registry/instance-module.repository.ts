@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { UnitSystem } from '@vita/units';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   InstanceModuleAlreadyExistsError,
@@ -9,7 +10,11 @@ import type {
   StoredInstanceModule,
 } from './instance-module.store.js';
 
-const selection = { moduleId: true, enabled: true } as const;
+const selection = {
+  moduleId: true,
+  enabled: true,
+  unitSystem: true,
+} as const;
 
 @Injectable()
 export class InstanceModuleRepository implements InstanceModuleStore {
@@ -54,6 +59,24 @@ export class InstanceModuleRepository implements InstanceModuleStore {
       return await this.prisma.instanceModule.update({
         where: { moduleId },
         data: { enabled },
+        select: selection,
+      });
+    } catch (error: unknown) {
+      if (prismaErrorCode(error) === 'P2025') {
+        throw new InstanceModuleNotFoundError(moduleId);
+      }
+      throw error;
+    }
+  }
+
+  async updateUnitSystem(
+    moduleId: string,
+    unitSystem: UnitSystem | null,
+  ): Promise<StoredInstanceModule> {
+    try {
+      return await this.prisma.instanceModule.update({
+        where: { moduleId },
+        data: { unitSystem },
         select: selection,
       });
     } catch (error: unknown) {

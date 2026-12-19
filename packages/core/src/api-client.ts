@@ -3,9 +3,12 @@ import type {
   CreatedUserResult,
   HouseholdRole,
   ModuleSummary,
+  ModuleUnitSystemDetail,
   PasswordResetResult,
   SetupResult,
   SetupStatus,
+  UnitSystem,
+  UnitSystemSettings,
   UserAccount,
   UserRole,
 } from '@vita/types';
@@ -20,6 +23,10 @@ import {
 import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuthProfile } from './auth-profile.js';
+import {
+  parseModuleUnitSystem,
+  parseUnitSystemSettings,
+} from './unit-system.js';
 
 export { ApiClientError, isAbortError };
 
@@ -51,6 +58,10 @@ export interface SetupInput {
   username?: string;
   /** Omit to have the server generate a password and return it once. */
   password?: string;
+  /** Browser locale or region. The server guesses the instance unit system. */
+  locale?: string;
+  /** Explicit instance default. Wins over locale. */
+  unitSystem?: UnitSystem;
 }
 
 export interface CreateUserInput {
@@ -102,6 +113,20 @@ export interface ApiClient {
     enabled: boolean,
     signal?: AbortSignal,
   ): Promise<ModuleSummary>;
+  getUnitSystem(signal?: AbortSignal): Promise<UnitSystemSettings>;
+  setInstanceUnitSystem(
+    unitSystem: UnitSystem,
+    signal?: AbortSignal,
+  ): Promise<UnitSystemSettings>;
+  getModuleUnitSystem(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ModuleUnitSystemDetail>;
+  setModuleUnitSystem(
+    id: string,
+    unitSystem: UnitSystem | null,
+    signal?: AbortSignal,
+  ): Promise<ModuleUnitSystemDetail>;
 }
 
 export interface CreateApiClientOptions {
@@ -253,6 +278,8 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
           email: input.email,
           username: input.username,
           password: input.password,
+          locale: input.locale,
+          unitSystem: input.unitSystem,
         }),
         signal,
       });
@@ -381,7 +408,97 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       }
       return summary;
     },
+
+    async getUnitSystem(signal?: AbortSignal): Promise<UnitSystemSettings> {
+      const url = `${baseUrl}/settings/unit-system`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'GET /settings/unit-system',
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseUnitSystemSettings(loaded.body, url, loaded.status);
+    },
+
+    async setInstanceUnitSystem(
+      unitSystem: UnitSystem,
+      signal?: AbortSignal,
+    ): Promise<UnitSystemSettings> {
+      const url = `${baseUrl}/settings/unit-system`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'PATCH /settings/unit-system',
+        {
+          method: 'PATCH',
+          headers: jsonHeaders(),
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ unitSystem }),
+          signal,
+        },
+      );
+      return parseUnitSystemSettings(loaded.body, url, loaded.status);
+    },
+
+    async getModuleUnitSystem(
+      id: string,
+      signal?: AbortSignal,
+    ): Promise<ModuleUnitSystemDetail> {
+      const url = moduleUnitSystemUrl(baseUrl, id);
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'GET /settings/unit-system/modules/:id',
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseModuleUnitSystem(loaded.body, url, loaded.status, id);
+    },
+
+    async setModuleUnitSystem(
+      id: string,
+      unitSystem: UnitSystem | null,
+      signal?: AbortSignal,
+    ): Promise<ModuleUnitSystemDetail> {
+      const url = moduleUnitSystemUrl(baseUrl, id);
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'PATCH /settings/unit-system/modules/:id',
+        {
+          method: 'PATCH',
+          headers: jsonHeaders(),
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ unitSystem }),
+          signal,
+        },
+      );
+      return parseModuleUnitSystem(loaded.body, url, loaded.status, id);
+    },
   };
+}
+
+function moduleUnitSystemUrl(baseUrl: string, id: string): string {
+  if (!MODULE_ID.test(id)) {
+    throw new ApiClientError(
+      `Module id "${id}" must be lowercase kebab-case.`,
+      { status: null, url: `${baseUrl}/settings/unit-system/modules/${id}` },
+    );
+  }
+  return `${baseUrl}/settings/unit-system/modules/${encodeURIComponent(id)}`;
 }
 
 function jsonHeaders(): Record<string, string> {
