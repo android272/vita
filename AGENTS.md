@@ -60,6 +60,12 @@ The data model is multi-household ready. Phase 1 UI stays single-household. Phas
 - Instance-wide tables have no `householdId`. Household-scoped tables carry a required `householdId` and are queried for the signed-in user's active household. Personal tables such as food log entries carry `userId` and are visible to that household in Phase 1. Do not scope shared kitchen records by user. Shopping list rows stay household-scoped; Phase 1 also filters them by per-item visibility (`HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`) on every read, write, and check-off.
 - Bought shopping items are added to the pantry by default.
 
+### Vita Core platform-first
+
+- Do not implement module-specific infrastructure when an equivalent Vita Core capability is intended to exist.
+- Before implementing any module functionality, identify the Vita Core services and contracts it should use. If a required capability does not exist, determine whether it belongs in Vita Core or the module itself. Platform-level capabilities must be implemented as reusable infrastructure before modules depend on them.
+- Do not create temporary, module-specific implementations of platform services that will require migration later. Do not bypass established contracts for convenience. All modules must remain compatible with the shared platform architecture.
+
 ## Coding Rules
 
 - Write clear, readable TypeScript with explicit types.
