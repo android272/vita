@@ -17,6 +17,26 @@ export type {
   SampleNoteBody,
 } from './platform-api.js';
 export { createApiHealthReport, createHealthStatus } from './health.js';
+export {
+  NUTRITION_CALCULATION_STATUSES,
+  NUTRITION_INGREDIENT_STATUSES,
+  NUTRITION_ISSUE_CODES,
+  calculateRecipeNutrition,
+} from './nutrition.js';
+export type {
+  NutritionCalculationInput,
+  NutritionCalculationIssue,
+  NutritionCalculationResult,
+  NutritionCalculationStatus,
+  NutritionFoodInput,
+  NutritionIngredientInput,
+  NutritionIngredientOutcome,
+  NutritionIngredientStatus,
+  NutritionIssueCode,
+  NutritionNutrientInput,
+  NutritionNutrientTotal,
+  NutritionPortionInput,
+} from './nutrition.js';
 export { isUserRole } from '@vita/types';
 export type {
   ApiHealthReport,

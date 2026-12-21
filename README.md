@@ -146,11 +146,13 @@ Feature modules register with the API and can be enabled or disabled for the who
 - `apps/web` — Next.js App Router, Tailwind, and the Phase 1 web client
 - `packages/contracts` — Vita Core module contracts (`@vita/contracts`)
 - `packages/types` — shared TypeScript types
-- `packages/core` — shared server-side helpers
+- `packages/core` — shared helpers and pure nutrition calculation (`@vita/core`)
 - `packages/ui` — shared React components
 - `packages/units` — cooking units, conversions, display, and parsing (`@vita/units`)
 
 Unit conversion is a pure package: volume stays in volume, mass stays in mass, and volume converts to mass only with an explicit density. Precision and rounding are documented in [packages/units/README.md](packages/units/README.md).
+
+Recipe nutrition totals are pure functions in `@vita/core` (`calculateRecipeNutrition`). Mass, volume, portion, and partial-result rules are in [docs/nutrition-data.md](docs/nutrition-data.md).
 
 Shared TypeScript, ESLint, and Prettier configuration lives at the repository root (`tsconfig.base.json`, `eslint.config.mjs`, `prettier.config.mjs`).
 
