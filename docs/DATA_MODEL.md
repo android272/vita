@@ -184,7 +184,7 @@ Backup of the volume is part of the still-open backup procedure in [DESIGN.md](.
 
 ## 8. Authorization and shopping visibility
 
-`AuthorizationService` runs in the API, including inside repositories' callers. The database does not replace it. Row-level security is not used unless a later decision adds it.
+`AuthorizationService` runs in the API, including inside repositories' callers. The database does not replace it. Row-level security is not used unless a later decision adds it. Handlers, commands, widgets, search, jobs, and file downloads call that service ([MODULES.md](MODULES.md) section 8).
 
 Every query:
 

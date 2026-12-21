@@ -1,0 +1,269 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { AuthorizationRequest, PermissionResource } from '@vita/contracts';
+import { isAuthenticatedUser } from '../auth/auth-user.js';
+import { rethrowAsHttp } from '../registry/http-errors.js';
+import {
+  AuthorizationDeniedError,
+  authorizationHttpException,
+  type AuthorizationAllowance,
+  type AuthorizationDecision,
+  type AuthorizationDenial,
+} from './authorization-decision.js';
+import { HOUSEHOLD_ACCESS, type HouseholdAccess } from './household-access.js';
+import { MODULE_ACCESS, type ModuleAccess } from './module-access.js';
+import {
+  AUTHORIZATION_POLICY,
+  type AuthorizationPolicy,
+  type OpenHouseholdFacts,
+} from './open-household-policy.js';
+import { FILE_ASSET_RESOURCE } from './shopping-visibility.js';
+
+/**
+ * Server principal. Fill this from the session, or from an actor the server
+ * recorded when that person was signed in. Never from a client body.
+ */
+export interface AuthorizationPrincipal {
+  userId: string | null;
+  activeHouseholdId: string | null;
+}
+
+/** Active household the server already trusts, plus an optional client claim. */
+export interface SessionAuthorization {
+  activeHouseholdId: string | null;
+  /**
+   * Set only when the client sent a household id.
+   * A value that differs from `activeHouseholdId` is rejected.
+   */
+  clientHouseholdId?: string;
+}
+
+/** A permission check. `resource` is set for a single record, such as a shopping item. */
+export interface AuthorizationCheck {
+  moduleId: string;
+  permission: string;
+  resource?: PermissionResource;
+  clientHouseholdId?: string;
+}
+
+export interface FileDownloadCheck extends AuthorizationCheck {
+  assetId: string;
+}
+
+/**
+ * Vita Core authorization.
+ * `authorize` evaluates `OpenHouseholdPolicy`. Call sites stay on these
+ * methods when Phase 2 swaps the policy.
+ * `@RequireModule` remains the HTTP enablement gate. This service does not
+ * replace it and does not replace `AdminGuard`.
+ */
+@Injectable()
+export class AuthorizationService {
+  constructor(
+    @Inject(MODULE_ACCESS) private readonly modules: ModuleAccess,
+    @Inject(HOUSEHOLD_ACCESS) private readonly members: HouseholdAccess,
+    @Inject(AUTHORIZATION_POLICY) private readonly policy: AuthorizationPolicy,
+  ) {}
+
+  /**
+   * Evaluates one permission.
+   * `request.userId` and `request.householdId` must already be the server
+   * principal. `session.activeHouseholdId` is that same household. A
+   * `clientHouseholdId`, or a request household that differs, is rejected.
+   */
+  async authorize(
+    request: AuthorizationRequest,
+    session: SessionAuthorization,
+  ): Promise<AuthorizationDecision> {
+    if (request.userId.trim() === '') {
+      return this.policy.decide({
+        ...factsFor(request, session),
+        moduleRegistered: false,
+        moduleEnabled: false,
+        declaredPermissions: [],
+        isActiveMember: false,
+      });
+    }
+
+    const moduleAccess = await this.modules.describe(request.moduleId);
+    const isActiveMember = await this.membershipOf(request, session);
+    return this.policy.decide({
+      ...factsFor(request, session),
+      moduleRegistered: moduleAccess.registered,
+      moduleEnabled: moduleAccess.enabled,
+      declaredPermissions: moduleAccess.permissions,
+      isActiveMember,
+    });
+  }
+
+  /** Throws `AuthorizationDeniedError` when the policy denies. */
+  async assertAuthorized(
+    request: AuthorizationRequest,
+    session: SessionAuthorization,
+  ): Promise<AuthorizationAllowance> {
+    const decision = await this.authorize(request, session);
+    if (!decision.allowed) {
+      throw new AuthorizationDeniedError(decision);
+    }
+    return decision;
+  }
+
+  /**
+   * API handler integration.
+   * The user and active household come from the session `SessionGuard` attached.
+   * A disabled module route still ends at `@RequireModule` with 404 before this runs.
+   * Registry outages use the same 503 as that guard.
+   */
+  async authorizeHandler(
+    request: { user?: unknown },
+    check: AuthorizationCheck,
+  ): Promise<AuthorizationAllowance> {
+    const principal = principalFromRequest(request);
+    try {
+      return await this.assertAuthorized(
+        ...callFromPrincipal(principal, check),
+      );
+    } catch (error: unknown) {
+      if (error instanceof AuthorizationDeniedError) {
+        throw authorizationHttpException(denialFromError(error));
+      }
+      rethrowAsHttp(error);
+    }
+  }
+
+  authorizeCommand(
+    principal: AuthorizationPrincipal,
+    check: AuthorizationCheck,
+  ): Promise<AuthorizationDecision> {
+    return this.authorizePrincipal(principal, check);
+  }
+
+  authorizeWidget(
+    principal: AuthorizationPrincipal,
+    check: AuthorizationCheck,
+  ): Promise<AuthorizationDecision> {
+    return this.authorizePrincipal(principal, check);
+  }
+
+  authorizeSearch(
+    principal: AuthorizationPrincipal,
+    check: AuthorizationCheck,
+  ): Promise<AuthorizationDecision> {
+    return this.authorizePrincipal(principal, check);
+  }
+
+  authorizeSubscriber(
+    principal: AuthorizationPrincipal,
+    check: AuthorizationCheck,
+  ): Promise<AuthorizationDecision> {
+    return this.authorizePrincipal(principal, check);
+  }
+
+  authorizeJob(
+    principal: AuthorizationPrincipal,
+    check: AuthorizationCheck,
+  ): Promise<AuthorizationDecision> {
+    return this.authorizePrincipal(principal, check);
+  }
+
+  /**
+   * File download check. The asset id is recorded on the request.
+   * Byte access still goes through `FileAsset` when that service exists.
+   */
+  authorizeFileDownload(
+    principal: AuthorizationPrincipal,
+    check: FileDownloadCheck,
+  ): Promise<AuthorizationDecision> {
+    return this.authorizePrincipal(principal, {
+      moduleId: check.moduleId,
+      permission: check.permission,
+      resource: { type: FILE_ASSET_RESOURCE, id: check.assetId },
+      ...(check.clientHouseholdId === undefined
+        ? {}
+        : { clientHouseholdId: check.clientHouseholdId }),
+    });
+  }
+
+  private authorizePrincipal(
+    principal: AuthorizationPrincipal,
+    check: AuthorizationCheck,
+  ): Promise<AuthorizationDecision> {
+    return this.authorize(...callFromPrincipal(principal, check));
+  }
+
+  /**
+   * Membership is loaded for the session household only.
+   * A client household id is never queried.
+   */
+  private async membershipOf(
+    request: AuthorizationRequest,
+    session: SessionAuthorization,
+  ): Promise<boolean> {
+    const userId = request.userId.trim();
+    const householdId = session.activeHouseholdId;
+    if (userId === '' || householdId === null || householdId.trim() === '') {
+      return false;
+    }
+    return this.members.isActiveMember(userId, householdId);
+  }
+}
+
+/** Session user attached by `SessionGuard`. A missing user is unauthenticated. */
+export function principalFromRequest(request: {
+  user?: unknown;
+}): AuthorizationPrincipal {
+  if (!isAuthenticatedUser(request.user)) {
+    return { userId: null, activeHouseholdId: null };
+  }
+  return {
+    userId: request.user.id,
+    activeHouseholdId: request.user.activeHousehold?.id ?? null,
+  };
+}
+
+function factsFor(
+  request: AuthorizationRequest,
+  session: SessionAuthorization,
+): Pick<
+  OpenHouseholdFacts,
+  'request' | 'activeHouseholdId' | 'clientHouseholdId'
+> {
+  return {
+    request,
+    activeHouseholdId: session.activeHouseholdId,
+    ...(session.clientHouseholdId === undefined
+      ? {}
+      : { clientHouseholdId: session.clientHouseholdId }),
+  };
+}
+
+function callFromPrincipal(
+  principal: AuthorizationPrincipal,
+  check: AuthorizationCheck,
+): [AuthorizationRequest, SessionAuthorization] {
+  const request: AuthorizationRequest = {
+    userId: principal.userId ?? '',
+    householdId: principal.activeHouseholdId,
+    moduleId: check.moduleId,
+    permission: check.permission,
+  };
+  if (check.resource !== undefined) {
+    request.resource = check.resource;
+  }
+  const session: SessionAuthorization = {
+    activeHouseholdId: principal.activeHouseholdId,
+  };
+  if (check.clientHouseholdId !== undefined) {
+    session.clientHouseholdId = check.clientHouseholdId;
+  }
+  return [request, session];
+}
+
+function denialFromError(error: AuthorizationDeniedError): AuthorizationDenial {
+  return {
+    allowed: false,
+    reason: error.reason,
+    message: error.message,
+    moduleId: error.moduleId,
+    permission: error.permission,
+  };
+}
