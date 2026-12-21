@@ -74,4 +74,22 @@ describe('web CORS', () => {
     expect(response.headers['access-control-allow-methods']).toMatch(/GET/);
     expect(response.headers['access-control-allow-credentials']).toBe('true');
   });
+
+  it.each(['/settings/values/core.theme', '/workspace/sample'])(
+    'allows a PUT preflight for %s',
+    async (path) => {
+      const nest = await listen();
+      const response = await request(nest.getHttpServer())
+        .options(path)
+        .set('Origin', 'http://localhost:3000')
+        .set('Access-Control-Request-Method', 'PUT');
+
+      expect(response.status).toBeLessThan(300);
+      expect(response.headers['access-control-allow-origin']).toBe(
+        'http://localhost:3000',
+      );
+      expect(response.headers['access-control-allow-methods']).toMatch(/PUT/);
+      expect(response.headers['access-control-allow-credentials']).toBe('true');
+    },
+  );
 });
