@@ -14,6 +14,7 @@
     "test": "prisma generate && vitest run",
     "test:db": "prisma generate && prisma validate && prisma migrate deploy && vitest run --config vitest.db.config.ts",
     "schema:ownership": "node dist/prisma/schema-ownership-cli.js",
+    "usda:import": "node dist/nutrition/usda-import-cli.js",
     "test:jobs": "vitest run --config vitest.jobs.config.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

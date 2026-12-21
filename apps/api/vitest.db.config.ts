@@ -19,6 +19,8 @@ export default defineConfig({
       'test/platform.e2e-spec.ts',
       'test/files.e2e-spec.ts',
       'test/nutrition-ingestion.e2e-spec.ts',
+      'test/usda-import.e2e-spec.ts',
+      'test/usda-import-http.e2e-spec.ts',
     ],
     fileParallelism: false,
     hookTimeout: 30_000,

@@ -1,0 +1,175 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+  AuthorizationDeniedError,
+  authorizationHttpException,
+} from '../authorization/authorization-decision.js';
+import { UsdaImportJobNotFoundError } from '../jobs/usda-import-job.js';
+import { UsdaImportUnavailableError } from '../jobs/usda-import-job.js';
+import { hasControlCharacter } from '../repository/plain-text.js';
+import { NutritionImportForbiddenError } from './nutrition-import.authorizer.js';
+import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import { NutritionImportNotFoundError } from './usda-bulk-import.service.js';
+
+const JOB_ID = /^[A-Za-z0-9_-]{1,200}$/;
+const FIELDS = [
+  'path',
+  'datasetVersion',
+  'includeBranded',
+  'keepStaging',
+] as const;
+
+export interface UsdaImportHttpRequest {
+  path: string;
+  datasetVersion: string;
+  includeBranded: boolean;
+  keepStaging: boolean;
+}
+
+export class InvalidUsdaImportRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidUsdaImportRequestError';
+  }
+}
+
+const SHAPE =
+  'USDA import request must set path and datasetVersion. includeBranded and keepStaging are optional booleans and default to false.';
+
+export function parseUsdaImportRequest(body: unknown): UsdaImportHttpRequest {
+  const record = requireRecord(body, SHAPE);
+  assertKnownFields(record, SHAPE);
+  return {
+    path: requireText(record, 'path', 'USDA import path must be a string.'),
+    datasetVersion: requireText(
+      record,
+      'datasetVersion',
+      'Dataset version must be a string.',
+    ),
+    includeBranded: optionalBoolean(record, 'includeBranded'),
+    keepStaging: optionalBoolean(record, 'keepStaging'),
+  };
+}
+
+export function parseUsdaPruneRequest(body: unknown): { importId?: string } {
+  if (body === undefined || body === null) {
+    return {};
+  }
+  const record = requireRecord(
+    body,
+    'USDA prune request must be an object with an optional importId.',
+  );
+  const keys = Object.keys(record);
+  for (const key of keys) {
+    if (key !== 'importId') {
+      throw new InvalidUsdaImportRequestError(
+        'USDA prune request only accepts importId.',
+      );
+    }
+  }
+  if (!('importId' in record) || record.importId === undefined) {
+    return {};
+  }
+  return {
+    importId: requireText(record, 'importId', 'importId must be a string.'),
+  };
+}
+
+export function parseUsdaJobId(value: string): string {
+  if (!JOB_ID.test(value)) {
+    throw new InvalidUsdaImportRequestError(
+      'USDA import job id must contain only letters, numbers, "_" and "-".',
+    );
+  }
+  return value;
+}
+
+export function rethrowNutritionImport(error: unknown): never {
+  if (error instanceof NutritionImportForbiddenError) {
+    throw new ForbiddenException(error.message);
+  }
+  if (error instanceof AuthorizationDeniedError) {
+    throw authorizationHttpException({
+      allowed: false,
+      reason: error.reason,
+      message: error.message,
+      moduleId: error.moduleId,
+      permission: error.permission,
+    });
+  }
+  if (
+    error instanceof NutritionImportNotFoundError ||
+    error instanceof UsdaImportJobNotFoundError
+  ) {
+    throw new NotFoundException(error.message);
+  }
+  if (error instanceof UsdaImportUnavailableError) {
+    throw new ServiceUnavailableException(error.message);
+  }
+  if (
+    error instanceof NutritionIngestionError ||
+    error instanceof InvalidUsdaImportRequestError
+  ) {
+    throw new BadRequestException(error.message);
+  }
+  throw error;
+}
+
+function optionalBoolean(
+  record: Record<string, unknown>,
+  key: 'includeBranded' | 'keepStaging',
+): boolean {
+  if (!(key in record) || record[key] === undefined) {
+    return false;
+  }
+  if (typeof record[key] !== 'boolean') {
+    throw new InvalidUsdaImportRequestError(`${key} must be true or false.`);
+  }
+  return record[key];
+}
+
+function requireText(
+  record: Record<string, unknown>,
+  key: string,
+  message: string,
+): string {
+  const value = record[key];
+  if (typeof value !== 'string') {
+    throw new InvalidUsdaImportRequestError(message);
+  }
+  if (value.trim() === '' || hasControlCharacter(value)) {
+    throw new InvalidUsdaImportRequestError(message);
+  }
+  return value;
+}
+
+function requireRecord(
+  body: unknown,
+  message: string,
+): Record<string, unknown> {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new InvalidUsdaImportRequestError(message);
+  }
+  return body as Record<string, unknown>;
+}
+
+function assertKnownFields(
+  record: Record<string, unknown>,
+  message: string,
+): void {
+  for (const key of Object.keys(record)) {
+    if (!FIELDS.includes(key as (typeof FIELDS)[number])) {
+      throw new InvalidUsdaImportRequestError(message);
+    }
+  }
+  if (
+    typeof record.path !== 'string' ||
+    typeof record.datasetVersion !== 'string'
+  ) {
+    throw new InvalidUsdaImportRequestError(message);
+  }
+}

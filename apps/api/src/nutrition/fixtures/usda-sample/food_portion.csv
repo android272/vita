@@ -1,0 +1,6 @@
+id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight,data_points,footnote,min_year_acquired
+10,321358,1,2.0,1001,,,33.90,21,,
+11,321358,2,1,1000,,,246,4,,
+12,167512,1,1,9999,,"1 cup",244,1,,
+13,555001,1,1,9999,,package,28,1,,
+14,777001,1,,,,0,,,,

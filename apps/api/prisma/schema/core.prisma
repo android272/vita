@@ -444,6 +444,17 @@ model NutritionImport {
   errorMessage      String?
   /// File, column, and row detail from the latest failed attempt.
   errorDetails      String?
+  /// When raw staging rows for this import were deleted.
+  /// Null while those rows are still stored. The audit row itself stays.
+  stagingPurgedAt   DateTime?              @db.Timestamptz(6)
+  /// Catalog foods written by the last successful translation. Null until then.
+  foodCount         Int?
+  /// Catalog nutrients used by that translation. Null until then.
+  nutrientCount     Int?
+  /// Catalog portions written by that translation. Null until then.
+  portionCount      Int?
+  /// Staging rows deleted when stagingPurgedAt was set. Null until a purge.
+  stagingRowCount   Int?
   createdAt         DateTime               @default(now()) @db.Timestamptz(6)
   updatedAt         DateTime               @updatedAt @db.Timestamptz(6)
   usdaFoods         UsdaFood[]

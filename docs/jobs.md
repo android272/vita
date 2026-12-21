@@ -2,7 +2,7 @@
 
 Background work runs in the API process through [BullMQ](https://docs.bullmq.io/) and the Redis service from Docker Compose. PostgreSQL stays the source of truth. Redis only holds the queue.
 
-The USDA import job is not part of this runner. [nutrition-ingestion.md](nutrition-ingestion.md) is the staging and translation pipeline that job will call. This scaffold does not download nutrition data or write food rows.
+The USDA import job uses this runner. [nutrition-ingestion.md](nutrition-ingestion.md) is the staging and translation pipeline it calls. The job reads CSV files that are already on the server. It does not download nutrition data.
 
 ## Configuration
 
@@ -58,9 +58,23 @@ An empty message fails the job. Any other job name on this queue fails the job. 
 
 `JobsService.enqueueExample` adds the job and returns its id. `JobsService.waitForExampleJob` waits until that job finishes. Completed and failed example jobs are kept up to 100 each.
 
-This job exists so the runner can be tested. It is not a product feature. Later work, including the USDA import, should add its own queue and processor under `apps/api/src/jobs`.
+This job exists so the runner can be tested. It is not a product feature. Product jobs add their own queue and processor under `apps/api/src/jobs`.
 
 Redis must use `maxmemory-policy noeviction`, or it can delete queue data. That is already the Redis default. The Compose Redis service sets it explicitly.
+
+## USDA import
+
+|          |                                                                                                     |
+| -------- | --------------------------------------------------------------------------------------------------- |
+| Queue    | `nutrition-import`                                                                                  |
+| Prefix   | `vita`                                                                                              |
+| Job name | `usda-fdc`                                                                                          |
+| Payload  | `path`, `datasetVersion`, `includeBranded`, `keepStaging`, `requestedByUserId`, `activeHouseholdId` |
+| Attempts | 1                                                                                                   |
+
+`includeBranded` and `keepStaging` default to false. The worker checks that `requestedByUserId` is still an active instance admin and calls `AuthorizationService` before it reads files. The path must stay inside `USDA_IMPORT_ROOT`. Progress is stored on the job. The HTTP route and the result fields are in [nutrition-ingestion.md](nutrition-ingestion.md).
+
+Completed and failed USDA import jobs are kept up to 100 each. A failure is logged with the job id and the processor error. The import does not retry, so a failed translation stays on `NutritionImport` for prune instead of being loaded again in the same job.
 
 ## Event delivery
 
@@ -76,7 +90,7 @@ Inline handlers do not use this queue. They retry 3 times in the process. See [M
 
 `pnpm test` does not need a running Redis. It covers URL parsing, the example processor, health reports, and the startup log when a connection to Redis is refused.
 
-`pnpm test:jobs` needs Redis. It enqueues an echo job and waits for the worker to process it, and it checks that an empty message fails. It also delivers an event job, checks that a retry still applies the effect once, and checks that a disabled module does not run the handler.
+`pnpm test:jobs` needs Redis. It enqueues an echo job and waits for the worker to process it, and it checks that an empty message fails. It also delivers an event job, checks that a retry still applies the effect once, and checks that a disabled module does not run the handler. It runs the USDA import worker against the committed fixture, including a member denial and a path outside `USDA_IMPORT_ROOT`. The USDA job tests also need `DATABASE_URL`.
 
 ```bash
 docker compose up -d redis

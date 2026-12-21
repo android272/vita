@@ -61,6 +61,9 @@ services:
       # A household server sets SESSION_SECRET in its production env file.
       SESSION_SECRET: ${SESSION_SECRET:-dev-only-session-secret-not-for-production}
       UPLOADS_DIR: ${UPLOADS_DIR:-/data/uploads}
+      # Empty until a host directory of extracted USDA CSVs is configured.
+      # The admin import route refuses to run while this is blank.
+      USDA_IMPORT_ROOT: ${USDA_IMPORT_ROOT:-}
     ports:
       - '127.0.0.1:${API_PORT:-3001}:${API_PORT:-3001}'
     volumes:

@@ -2,7 +2,7 @@
 
 Nutrition imports use three layers. Recipes, the pantry, and the food log read only the third. The running app does not call USDA, or any other nutrition service, and this pipeline does not download files.
 
-Issue #22 is the import job, the CLI, and the admin endpoint. Those call the pipeline below. They are not part of this document's code.
+The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls the pipeline below. It reads CSV files that are already on the server.
 
 ## The three layers
 
@@ -32,6 +32,11 @@ Staging and the import record live in `apps/api/prisma/schema/core.prisma`. They
 | `translationStatus`            | `LOADED` after a successful load, then `SUCCEEDED` or `FAILED`.                  |
 | `translatedAt`                 | When translation last succeeded. A later failure leaves this timestamp in place. |
 | `errorMessage`, `errorDetails` | The latest failure. Cleared when a later translation succeeds.                   |
+| `foodCount`                    | Catalog foods written by the last successful translation. Null until then.       |
+| `nutrientCount`                | Catalog nutrients used by that translation. Null until then.                     |
+| `portionCount`                 | Catalog portions written by that translation. Null until then.                   |
+| `stagingRowCount`              | Staging rows deleted when staging was purged. Null until a purge.                |
+| `stagingPurgedAt`              | When those staging rows were deleted. Null while they are still stored.          |
 
 Each load inserts a new import row. Loading the same dataset version again does not replace the previous staging rows. Translation always names one import id, so an older load can be translated again without the files.
 
@@ -53,7 +58,7 @@ A required column that is missing, or a column this loader does not list, stops 
 
 Other USDA files (lab methods, samples, microbes, input foods) are not staged. The catalog translator does not read them. Adding one means adding a staging table and changing the USDA translator, which is the intended place for a layout change.
 
-`NutritionIngestionService.loadUsdaStaging` in `apps/api/src/nutrition` takes the dataset version and the CSV text. It does not open a path, start a queue, or expose an HTTP route.
+`NutritionIngestionService.loadUsdaStaging` in `apps/api/src/nutrition` takes the dataset version and the CSV text. It does not open a path, start a queue, or expose an HTTP route. `UsdaBulkImportService` reads a local directory and calls that method.
 
 ### 2. Translation
 
@@ -101,3 +106,77 @@ A new source, including Vita's own nutrition database, does not change the table
 Recipes, the pantry, and the food log keep reading the catalog. They do not read the new staging tables. If that source changes its layout, change its staging columns and its translator. Leave the other translators alone.
 
 `FoodSource` is `USDA_FDC`, `VITA`, and `USER`. A source that is none of those needs a new enum value and a migration. `USER` foods are not imports. Households create them through `POST /foods`, with or without a source loaded.
+
+## USDA bulk import
+
+Download the CSV files from [FoodData Central](https://fdc.nal.usda.gov/download-datasets). Vita does not download them. Use the Foundation Foods CSV and the SR Legacy CSV. Extract each zip. The importer reads the folder that contains `food.csv`, or a parent folder whose children are those extracts. It does not read the zip.
+
+Record the release in `--dataset-version`, for example `FoodData Central December 2025`. That label is stored on `NutritionImport`. Importing again uses the same `Food.source` `USDA_FDC` and `Food.sourceId` (`fdc_id`). Matching foods are updated. A second food row is not inserted. Each run still adds its own `NutritionImport` audit row.
+
+Branded Foods stay off unless the command sets the flag. A folder that contains only `branded_food` rows is skipped. A mixed folder drops those rows before staging. `sample_food` and the other known non-catalog types can be staged and are not published. They are removed with the rest of the staging rows when purge runs.
+
+### Disk
+
+Sizes move with each USDA release. Plan from the compressed download, and leave room for the uncompressed CSV plus PostgreSQL:
+
+| Dataset          | Compressed CSV | What to plan for                                                                                                                                                                        |
+| ---------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Foundation Foods | tens of MB     | A few hundred MB of disk while the CSV is extracted and staging exists. After purge, the catalog is much smaller than the CSV.                                                          |
+| SR Legacy        | tens of MB     | Same order of magnitude as Foundation Foods.                                                                                                                                            |
+| Branded Foods    | about 1–2 GB   | Several GB uncompressed. `food_nutrient.csv` is most of that. PostgreSQL needs on the order of 10 GB free for the load, indexes, and WAL. The catalog that remains is still several GB. |
+| Full download    | about 2 GB     | Dominated by Branded Foods. Leave it out unless `includeBranded` is set.                                                                                                                |
+
+Generic imports (Foundation plus SR Legacy) are the default because they fit a small household server. Branded is explicit because it does not.
+
+The API process holds the CSV text it is loading. A branded import needs enough RAM for those files. Do not point the importer at a zip.
+
+### Command
+
+Build the API first (`pnpm --filter @vita/api build`). `DATABASE_URL` must point at the Vita database. The CLI does not start Redis and does not call USDA.
+
+```bash
+pnpm --filter @vita/api usda:import -- import \
+  --path /path/to/FoodData_Central_foundation_food_csv \
+  --dataset-version "FoodData Central December 2025"
+
+pnpm --filter @vita/api usda:import -- import \
+  --path /path/to/extracted-datasets \
+  --dataset-version "FoodData Central December 2025" \
+  --include-branded \
+  --keep-staging
+
+pnpm --filter @vita/api usda:import -- prune
+pnpm --filter @vita/api usda:import -- prune --import <uuid>
+```
+
+`--include-branded` and `--keep-staging` are off when they are omitted. Progress is written to the API log. A failure is printed and the process exits non-zero. The JSON summary on stdout is the audit of that run.
+
+When `USDA_IMPORT_ROOT` is set, the path must resolve inside that directory. Symlinks that leave it are rejected. When it is unset, the CLI accepts an absolute directory the process can read.
+
+### Admin HTTP
+
+The routes require a session whose instance role is `ADMIN` (`AuthGuard` and `AdminGuard`). The handler loads that user again and calls `AuthorizationService` (`nutrition:import` on Core, plus an active household membership). A household member is `403` `Admin role is required.` No session is `401`.
+
+`USDA_IMPORT_ROOT` must be set. The `path` in the body is resolved inside it. A path outside that directory is `400`. The API does not accept a file upload and does not fetch a URL.
+
+| Method | Path                                  | Effect                                                                                                                                                         |
+| ------ | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/nutrition/imports/usda`             | Queue an import. `202` and `{ "jobId", "state": "queued" }`. Body: `path`, `datasetVersion`, optional `includeBranded` and `keepStaging` (both default false). |
+| `GET`  | `/nutrition/imports/usda/jobs/:jobId` | Job state, progress, result, and error text.                                                                                                                   |
+| `GET`  | `/nutrition/imports/:id`              | The `NutritionImport` audit row.                                                                                                                               |
+| `POST` | `/nutrition/imports/usda/prune`       | Purge staging. Optional body `{ "importId" }`. Omit it to purge every USDA import that still has staging.                                                      |
+
+The queue name is `nutrition-import`, the prefix is `vita`, and the job name is `usda-fdc`. The worker checks the user row again, so a demoted or deactivated admin does not finish the import. The job is not retried. Redis holds the queue. PostgreSQL holds the import.
+
+### Staging retention
+
+Staging tables are a workbench, not a second copy of the catalog. This is the standing rule for USDA and for later reference-data importers (workouts, supplements, essential oils, herbs, and anything else that arrives as someone else's bulk file):
+
+1. Purge that import's raw staging rows by default as soon as translation succeeds.
+2. Keep the lightweight import audit row: `source`, `datasetVersion`, timestamps, catalog row counts (`foodCount`, `nutrientCount`, `portionCount`), `stagingRowCount`, and `stagingPurgedAt`.
+3. Offer an explicit keep flag for development or debugging (`--keep-staging`, `keepStaging: true`). Those rows stay until someone prunes them.
+4. Leave staging in place when translation fails, with `translationStatus` `FAILED` and the error text on the audit row, so the failure can be inspected.
+5. Provide a manual prune that deletes staging for retained and failed batches. Prune does not delete the audit row and does not delete catalog foods. Running it again is a no-op for a batch that is already purged.
+6. Do not call the source's network API from the running app. A new source adds its own staging tables, its own translator, and the same purge-by-default behavior.
+
+A multi-directory import commits each dataset as it succeeds. A later dataset's failure leaves the earlier catalog rows in place and reports the directory that failed. Re-running the import updates those foods instead of duplicating them. Purged staging cannot be translated again. Run the import from the files.
