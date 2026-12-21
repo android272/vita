@@ -1,3 +1,6 @@
+// Vita Core owns this file. A module's tables go in <moduleId>.prisma.
+// Which file a new table belongs in, and how the ownership lint decides,
+// is documented in docs/DATA_MODEL.md sections 4, 4.1, and 4.2.
 // Conventions for every later table live in /docs/data-conventions.md.
 // User data uses a UUID id, createdAt, updatedAt, and soft delete via deletedAt.
 // createdById is present when a household member owns the row.
@@ -5,7 +8,7 @@
 
 generator client {
   provider            = "prisma-client"
-  output              = "../src/generated/prisma"
+  output              = "../../src/generated/prisma"
   moduleFormat        = "esm"
   importFileExtension = "js"
 }

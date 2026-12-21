@@ -67,7 +67,7 @@ Do not implement module-specific infrastructure when an equivalent Vita Core cap
 ## Tech Stack
 
 - Backend: NestJS + TypeScript + Prisma 7
-- Database: PostgreSQL (single source of truth; household-scoped rows carry `householdId`). Target schema folder: `apps/api/prisma/schema/` with `core.prisma` and one file per module, one Core migration runner.
+- Database: PostgreSQL (single source of truth; household-scoped rows carry `householdId`). Schema folder: `apps/api/prisma/schema/` with `core.prisma` and one file per module, one Core migration runner, and the ownership lint.
 - Cache / Jobs: Redis + BullMQ
 - Auth: built-in password login (SuperTokens optional, not required; 2FA optional later)
 - Web: Next.js (App Router) + Tailwind 4, including a PWA in Phase 1. Stone/sand tokens, light / dark / system theme, Lucide icons.

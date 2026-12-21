@@ -13,7 +13,7 @@ Read [docs/DATA_MODEL.md](../../../docs/DATA_MODEL.md) and [docs/data-convention
 ## Checklist
 
 1. Name the owner. Core owns identity, sessions, settings, `InstanceModule`, `WorkspaceState`, `FileAsset`, and the household `Food` catalog. Each feature module owns only its file.
-2. Target layout is `apps/api/prisma/schema/core.prisma` plus `apps/api/prisma/schema/<moduleId>.prisma`. Today the schema is still the single file `apps/api/prisma/schema.prisma`. Use the one Core migration directory either way.
+2. Schema files live in `apps/api/prisma/schema/core.prisma` and `apps/api/prisma/schema/<moduleId>.prisma`. Use the one Core migration directory `apps/api/prisma/migrations`.
 3. New user-content tables use UUID `gen_random_uuid()`, `createdAt`, `updatedAt`, and `deletedAt`. Instance config does not use `deletedAt`. Household tables require `householdId`. Instance tables do not have it.
 4. Cross-module needs go through the owner's service or a versioned event. Store a public id if the contract allows. Do not add columns to someone else's model.
 5. `Recipe.moduleId` defaults to `recipes`. Do not create a second recipe table for a later module.
@@ -23,7 +23,7 @@ Read [docs/DATA_MODEL.md](../../../docs/DATA_MODEL.md) and [docs/data-convention
 
 ## Ownership lint
 
-A module PR may change `prisma/schema/<moduleId>.prisma` and a migration. It must not change another module's models. `core.prisma` is Core-only. Wave 1 nutrition issues (#21–#24, #52) may land before the folder split; they still follow this ownership and move files when the folder exists.
+A module PR may change `prisma/schema/<moduleId>.prisma` and a migration. It must not change another module's models. `core.prisma` and `core-*.prisma` are Core-only. `pnpm --filter @vita/api schema:ownership` enforces that, including in CI. Wave 1 nutrition issues (#21–#24, #52) follow this ownership and add migrations to the single history.
 
 ## Anti-patterns
 

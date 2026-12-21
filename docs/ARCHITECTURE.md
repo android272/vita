@@ -23,16 +23,16 @@ The architecture MUST:
 
 Read this before assuming a registry already exists.
 
-| Area        | On `main` today                                                                                                                                                                                | Target                                                                                                               |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| API         | NestJS in `apps/api`. Sessions in PostgreSQL. httpOnly cookie.                                                                                                                                 | Same auth. Add `AuthorizationService`.                                                                               |
-| Web         | Next.js App Router in `apps/web`. Shell navigation from `GET /modules`.                                                                                                                        | Same client. Shell grows the navigation in [UX.md](UX.md).                                                           |
-| Data        | One Prisma 7 schema, `apps/api/prisma/schema.prisma`. Models: `User`, `Household`, `HouseholdMember`, `Session`, `InstanceSetting`, `InstanceModule`, `UserDataRecord`.                        | `prisma/schema/` folder. See [DATA_MODEL.md](DATA_MODEL.md).                                                         |
-| Modules     | `module.json` under `apps/api/modules/<id>/` and `packages/<id>/`. Manifest v2 is in [MODULES.md](MODULES.md). Omitted v2 fields use the documented defaults. Types live in `@vita/contracts`. | Registries that bind the nine contracts.                                                                             |
-| Enablement  | `InstanceModule.enabled`. A missing row is inserted from the manifest `defaultEnabled`. Kitchen manifests set `true`. `sample` sets `false`. An existing row is left as stored.                | Same.                                                                                                                |
-| Permissions | Manifest strings are stored and returned. They are not evaluated. `AdminGuard` protects instance admin routes.                                                                                 | Every boundary calls `AuthorizationService`. Phase 1 policy is open for household members, plus shopping visibility. |
-| Jobs        | BullMQ on Redis, in the API process. Example queue only.                                                                                                                                       | Module jobs register with the Core runner and re-check auth.                                                         |
-| UI          | `@vita/ui` shell pieces. Tailwind 4 stone/sand tokens in `apps/web/src/app/globals.css`.                                                                                                       | Theme toggle and Lucide icons. See [UI.md](UI.md).                                                                   |
+| Area        | On `main` today                                                                                                                                                                                                                      | Target                                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| API         | NestJS in `apps/api`. Sessions in PostgreSQL. httpOnly cookie.                                                                                                                                                                       | Same auth. Add `AuthorizationService`.                                                                               |
+| Web         | Next.js App Router in `apps/web`. Shell navigation from `GET /modules`.                                                                                                                                                              | Same client. Shell grows the navigation in [UX.md](UX.md).                                                           |
+| Data        | Prisma 7 schema folder `apps/api/prisma/schema/` with `core.prisma`. Models: `User`, `Household`, `HouseholdMember`, `Session`, `InstanceSetting`, `InstanceModule`, `UserDataRecord`. One migration history and the ownership lint. | Module tables in `<moduleId>.prisma`. See [DATA_MODEL.md](DATA_MODEL.md).                                            |
+| Modules     | `module.json` under `apps/api/modules/<id>/` and `packages/<id>/`. Manifest v2 is in [MODULES.md](MODULES.md). Omitted v2 fields use the documented defaults. Types live in `@vita/contracts`.                                       | Registries that bind the nine contracts.                                                                             |
+| Enablement  | `InstanceModule.enabled`. A missing row is inserted from the manifest `defaultEnabled`. Kitchen manifests set `true`. `sample` sets `false`. An existing row is left as stored.                                                      | Same.                                                                                                                |
+| Permissions | Manifest strings are stored and returned. They are not evaluated. `AdminGuard` protects instance admin routes.                                                                                                                       | Every boundary calls `AuthorizationService`. Phase 1 policy is open for household members, plus shopping visibility. |
+| Jobs        | BullMQ on Redis, in the API process. Example queue only.                                                                                                                                                                             | Module jobs register with the Core runner and re-check auth.                                                         |
+| UI          | `@vita/ui` shell pieces. Tailwind 4 stone/sand tokens in `apps/web/src/app/globals.css`.                                                                                                                                             | Theme toggle and Lucide icons. See [UI.md](UI.md).                                                                   |
 
 Kitchen tables (foods, recipes, pantry, shopping, food log) are specified in [DESIGN.md](../DESIGN.md) and [DATA_MODEL.md](DATA_MODEL.md). They are not in the schema yet.
 
@@ -58,7 +58,7 @@ Core owns mechanisms. It stays domain-neutral except for the shared household se
 
 ### 3.2 Modules
 
-A module owns its domain rules, its `prisma/schema/<moduleId>.prisma` file (once the folder exists), its screens, and the capabilities it registers.
+A module owns its domain rules, its `prisma/schema/<moduleId>.prisma` file, its screens, and the capabilities it registers.
 
 A module MUST NOT implement global authentication, authorization, the app drawer, command discovery, widget placement, search ranking, file upload, or workspace storage.
 
@@ -197,7 +197,7 @@ Cross-module mutations go through the owning service. A Meal Plan that stores a 
 
 Normative schema layout, ownership, and migrations: [DATA_MODEL.md](DATA_MODEL.md).
 
-Prisma 7.10.1 is already the ORM. The target is `apps/api/prisma/schema/` with `core.prisma` and one `<moduleId>.prisma` per module, one `prisma/migrations` history, and a lint rule that stops a module from editing another module's models. Today `prisma.config.ts` points at the single file `prisma/schema.prisma`. Do not add a second migration runner.
+Prisma 7.10.1 is the ORM. `apps/api/prisma.config.ts` points `schema` at `apps/api/prisma/schema/` (`core.prisma` and one `<moduleId>.prisma` per module that owns tables). There is one `prisma/migrations` history. The ownership lint stops a module from editing another owner's models. Do not add a second migration runner.
 
 ## 13. Infrastructure
 
@@ -236,17 +236,17 @@ A module tests its domain logic against mocked Core ports and, where it touches 
 
 Waves order Vita Core. They do not move product phases in [DESIGN.md](../DESIGN.md). Phase 2 is still granular admin RBAC. Phase 3 is still Locked and Hidden.
 
-| Wave | Lands                                                                                                                                          | Unblocks                                                      |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 0    | This specification, aligned with DESIGN.md and the code                                                                                        | Implementation against one contract                           |
-| 1    | `@vita/contracts`: manifest v2 and the nine system types. Declarative `defaultEnabled`.                                                        | Nutrition and USDA backend issues #21, #22, #23, #24, and #52 |
-| 2    | `AuthorizationService` with the open household policy, shopping visibility enforced in that path, Prisma schema folder, central migration lint | Further platform work on a real check                         |
-| 3    | Registries for workspace, commands, widgets, search, four-tier settings, events (`shopping.item.purchased`), jobs, and `FileAsset` (#25)       | Modules that need those services                              |
-| 4    | A reference module that uses all nine systems, plus shell integration, without a Core special case                                             | Kitchen product UI                                            |
+| Wave | Lands                                                                                                                                               | Unblocks                                                      |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 0    | This specification, aligned with DESIGN.md and the code                                                                                             | Implementation against one contract                           |
+| 1    | `@vita/contracts`: manifest v2 and the nine system types. Declarative `defaultEnabled`.                                                             | Nutrition and USDA backend issues #21, #22, #23, #24, and #52 |
+| 2    | `AuthorizationService` with the open household policy and shopping visibility. The Prisma schema folder and ownership lint are already in the repo. | Further platform work on a real check                         |
+| 3    | Registries for workspace, commands, widgets, search, four-tier settings, events (`shopping.item.purchased`), jobs, and `FileAsset` (#25)            | Modules that need those services                              |
+| 4    | A reference module that uses all nine systems, plus shell integration, without a Core special case                                                  | Kitchen product UI                                            |
 
 **Kitchen UI issues wait for Waves 0–4:** #20 (unit settings UI), #28 through #39 (recipe, pantry, meal plan, shopping, and food log screens and the kitchen APIs those issues track), and #74 (unit choice during admin onboarding).
 
-**After Wave 1 only**, these backend nutrition issues may proceed: #21 (food model and custom foods), #22 (USDA bulk import), #23 (food search), #24 (nutrition calculation), and #52 (staging and translation). They use the catalog ownership in [DATA_MODEL.md](DATA_MODEL.md). They do not call USDA at runtime. If Wave 2's schema folder is not merged yet, they still go through the single Core migration runner and move into the owning `.prisma` file when that folder exists.
+**After Wave 1 only**, these backend nutrition issues may proceed: #21 (food model and custom foods), #22 (USDA bulk import), #23 (food search), #24 (nutrition calculation), and #52 (staging and translation). They use the catalog ownership in [DATA_MODEL.md](DATA_MODEL.md). They do not call USDA at runtime. Put each model in the owning `.prisma` file and add the migration to the single Core history.
 
 #25 is the Core `FileAsset` service (Wave 3), not a per-module uploader.
 

@@ -8,6 +8,7 @@ export default defineConfig({
     },
     include: [
       'test/database.e2e-spec.ts',
+      'test/schema-folder.e2e-spec.ts',
       'test/accounts.e2e-spec.ts',
       'test/auth.e2e-spec.ts',
       'test/modules.e2e-spec.ts',

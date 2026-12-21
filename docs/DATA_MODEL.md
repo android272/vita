@@ -13,7 +13,7 @@
 - Widgets, search, commands, jobs, and events use the same access rules as the APIs.
 - One migration history, applied by Vita Core.
 
-Do not drop or rewrite existing tables without an approved migration. The tables below are what `apps/api/prisma/schema.prisma` contains today.
+Do not drop or rewrite existing tables without an approved migration. The tables below are what `apps/api/prisma/schema/core.prisma` contains today.
 
 ## 2. Tenancy
 
@@ -34,7 +34,7 @@ Membership in a household does not, by itself, publish another member's private 
 
 ## 3. Tables that exist today
 
-Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/prisma.config.ts` sets `schema` to `prisma/schema.prisma` and migrations to `prisma/migrations`.
+Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/prisma.config.ts` sets `schema` to the folder `prisma/schema` and migrations to `prisma/migrations`.
 
 | Model             | Role                                                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -50,9 +50,7 @@ Identifiers are UUID `gen_random_uuid()`. User content uses `createdAt`, `update
 
 ## 4. Schema folder and the migration runner
 
-**Today.** One file, `apps/api/prisma/schema.prisma`. `prisma migrate deploy` runs before the API listens. That single runner stays.
-
-**Target (Prisma 7 multi-file schema).** `apps/api/prisma/schema/`:
+Schema files live in `apps/api/prisma/schema/`. `apps/api/prisma.config.ts` sets `schema` to that folder.
 
 ```text
 apps/api/prisma/schema/
@@ -65,31 +63,37 @@ apps/api/prisma/schema/
   <moduleId>.prisma
 ```
 
-`prisma.config.ts` then sets `schema` to the `prisma/schema` directory. Migrations stay in `apps/api/prisma/migrations`. Modules MUST NOT call `prisma migrate` on their own startup path. There is no per-module migration history.
+`prisma migrate deploy` runs before the API listens. That is the only migration runner. Migrations stay in `apps/api/prisma/migrations`. Modules do not call `prisma migrate` and do not keep a migration history of their own. Moving a model between files is a schema edit in the same migration history. Do not reset the database to do it.
 
 ### 4.1 What goes in which file
 
-| File                | Owner       | Holds                                                                                                                              |
-| ------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `core.prisma`       | Vita Core   | Generator, datasource, identity, sessions, settings, `InstanceModule`, `WorkspaceState`, `FileAsset`, the household `Food` catalog |
-| `<moduleId>.prisma` | That module | Only models that module owns                                                                                                       |
+| File                 | Owner       | Holds                                                                                                                              |
+| -------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `core.prisma`        | Vita Core   | Generator, datasource, identity, sessions, settings, `InstanceModule`, `WorkspaceState`, `FileAsset`, the household `Food` catalog |
+| `core-<name>.prisma` | Vita Core   | A later split of Core models, such as `core-food.prisma` for the catalog. Same owner as `core.prisma`.                             |
+| `<moduleId>.prisma`  | That module | Only models that module owns                                                                                                       |
 
-`Food` is Core catalog data, not a private recipes table. Recipe rows live in `recipes.prisma` and carry `moduleId`. Pantry locations and stock live in `pantry.prisma`. Shopping items live in `shopping.prisma`. A later module such as `apothecary` does not get a second recipe, stock, or shopping table.
+A new table goes in the file of the service that owns it. `Food` is Core catalog data, so it goes in `core.prisma` (or `core-food.prisma`), not in `recipes.prisma`. Recipe rows go in `recipes.prisma` and carry `moduleId`. Pantry locations and stock go in `pantry.prisma`. Shopping items go in `shopping.prisma`. A later module such as `apothecary` does not get a second recipe, stock, or shopping table.
 
-A Core-owned extra file (for example splitting the catalog out of `core.prisma`) is allowed only when Core owns the file. A feature module MUST NOT add a schema file for a service it does not own.
+Do not name a module `core` or `core-*`. Those file names belong to Vita Core. A feature module must not add a schema file for a service it does not own.
 
 ### 4.2 Ownership lint
 
-CI MUST reject a change that:
+`pnpm --filter @vita/api schema:ownership` checks the schema folder. CI runs it with `--base origin/<base-branch>` so the pull request diff is checked too. The command needs the API build (`node apps/api/dist/prisma/schema-ownership-cli.js`).
 
-- Edits models, fields, enums, or indexes in a `.prisma` file the change does not own.
-- Lets one module's schema file declare a model that another file already owns.
-- Adds a foreign key whose only purpose is to write another module's table from the consumer.
-- Introduces a second Prisma schema path or a second migration directory.
+The lint rejects:
 
-Ownership is the file name: `core.prisma` is Core, `<moduleId>.prisma` is that module. Review and the lint script both apply. The lint does not exist yet. Wave 2 adds it. Until then, reviewers enforce the same rule by hand, and new product models still go through the one Core migration runner.
+1. **Another owner's models.** A change may edit models, fields, enums, or indexes for only one owner.
+   - A module change may edit `prisma/schema/<moduleId>.prisma`, add a migration under `prisma/migrations`, and change that module's code plus the API wiring it needs (`apps/api/src` and `apps/api/test`). It must not change `core.prisma`, `core-*.prisma`, or another module's schema file.
+   - A Core change may edit `core.prisma` and `core-*.prisma`. It may also touch module files when the change includes Core platform code under `apps/api/src`, `apps/api/test`, `packages/contracts`, `packages/core`, `packages/types`, `packages/ui`, or `packages/units`. A change that only touches one module's tree and then edits Core models is rejected.
+   - Comments, whitespace, and field order do not count. Adding or removing a schema file counts.
+2. **Duplicate declarations.** The same model, enum, or composite type name in two `.prisma` files.
+3. **Cross-owner foreign keys.** A Prisma relation (a field whose type is another owner's model, including `@relation`) is rejected. That includes a relation from a module to Core and from Core to a module. Store the other owner's public id as a scalar (`foodId String? @db.Uuid`) and read or write through that owner's service or a versioned event. Relations inside one owner are allowed, including between `core.prisma` and `core-*.prisma`. Using a Core enum such as `UnitSystem` is not a foreign key.
+4. **A second schema path or migration directory.** Every `.prisma` file must be a direct child of `apps/api/prisma/schema/`. The only Prisma config is `apps/api/prisma.config.ts`, and it must set `schema` to `prisma/schema` and `migrations.path` to `prisma/migrations`. The only migration directory is `apps/api/prisma/migrations`. The generator and datasource blocks belong in `core.prisma`. Tooling must not pass `--schema` or point at `schema.prisma`.
 
-Wave 1 nutrition work (#21, #22, #23, #24, #52) may land before the folder split. Those models use this ownership map. When the folder arrives, move them into the owning file in the same migration history. Do not reset the database to do that.
+Ownership is the file name. Review and the lint both apply.
+
+Wave 1 nutrition models (#21, #22, #23, #24, #52) use this map. Put them in the owning file and add a migration to the single history. Do not reset the database to move a model between files.
 
 ### 4.3 Enablement versus data
 

@@ -119,7 +119,7 @@ Prisma model and field names are the table and column names. Prisma quotes them,
 
 ## Migrations
 
-Schema: `apps/api/prisma/schema.prisma`.
+Schema folder: `apps/api/prisma/schema/` (`core.prisma`, plus `<moduleId>.prisma` when a module owns tables). Ownership rules: [DATA_MODEL.md](DATA_MODEL.md) sections 4.1 and 4.2. Check them with `pnpm --filter @vita/api schema:ownership`.
 
 Config: `apps/api/prisma.config.ts`. It reads `DATABASE_URL` from the environment, then from the repository root `.env`, then from `apps/api/.env`.
 

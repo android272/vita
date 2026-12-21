@@ -11,6 +11,7 @@ export default defineConfig({
       '**/node_modules/**',
       '**/.git/**',
       'test/database.e2e-spec.ts',
+      'test/schema-folder.e2e-spec.ts',
       'test/accounts.e2e-spec.ts',
       'test/auth.e2e-spec.ts',
       'test/jobs.e2e-spec.ts',
