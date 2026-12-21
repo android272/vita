@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { Button } from './button.js';
 
 export interface ErrorStateProps {
   title: string;
@@ -21,13 +22,11 @@ export function ErrorState({
         {message}
       </p>
       {onRetry === undefined ? null : (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="mt-3 inline-flex min-h-12 items-center rounded-lg bg-foreground px-4 font-medium text-background"
-        >
-          Try again
-        </button>
+        <div className="mt-3">
+          <Button type="button" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
       )}
     </div>
   );

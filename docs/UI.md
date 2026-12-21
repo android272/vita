@@ -13,13 +13,16 @@ Shared chrome, type, spacing, and controls come from this system. A module may u
 
 `apps/web/src/app/globals.css` is the source of the color roles. Tailwind CSS 4.3.5 loads them through `@theme inline`. `@vita/ui` is included with `@source`.
 
-| Role       | CSS variable   | Light                | Dark (today, via `prefers-color-scheme`) |
-| ---------- | -------------- | -------------------- | ---------------------------------------- |
-| Background | `--background` | `#f6f3ee` warm stone | `#1a1614`                                |
-| Text       | `--foreground` | `#1f1a17`            | `#f3efe9`                                |
-| Muted text | `--muted`      | `#4a433e`            | `#d2c8be`                                |
-| Surface    | `--surface`    | `#fffdf8` sand       | `#26211e`                                |
-| Line       | `--line`       | `#7a6e64`            | `#8a7d72`                                |
+| Role       | CSS variable   | Light                | Dark      |
+| ---------- | -------------- | -------------------- | --------- |
+| Background | `--background` | `#f6f3ee` warm stone | `#1a1614` |
+| Text       | `--foreground` | `#1f1a17`            | `#f3efe9` |
+| Muted text | `--muted`      | `#4a433e`            | `#d2c8be` |
+| Surface    | `--surface`    | `#fffdf8` sand       | `#26211e` |
+| Line       | `--line`       | `#7a6e64`            | `#8a7d72` |
+| Danger     | `--danger`     | `#8e1e18`            | `#e7b1a8` |
+| Warning    | `--warning`    | `#6f4e00`            | `#e7c48a` |
+| Success    | `--success`    | `#1a5c38`            | `#8fcbaa` |
 
 Tailwind color utilities map those variables:
 
@@ -29,9 +32,12 @@ Tailwind color utilities map those variables:
 --color-muted: var(--muted);
 --color-surface: var(--surface);
 --color-line: var(--line);
+--color-danger: var(--danger);
+--color-warning: var(--warning);
+--color-success: var(--success);
 ```
 
-Use `bg-background`, `text-foreground`, `text-muted`, `bg-surface`, and `border-line`. Do not hardcode the hex values in a component.
+Use `bg-background`, `text-foreground`, `text-muted`, `bg-surface`, and `border-line`. Status ink is `text-danger`, `text-warning`, and `text-success` (and the matching `border-*` utilities). Do not hardcode the hex values in a component. Danger, warning, and success are status ink for text and icons. Pair each one with words or an icon. Do not use the status color as the only signal, and do not fill a large area with it.
 
 The font stack today is `'Segoe UI', Helvetica, Arial, sans-serif` on `--font-sans`. Keep it until a reviewed typeface replaces it in this file. Do not load a third-party font.
 
@@ -39,7 +45,7 @@ The font stack today is `'Segoe UI', Helvetica, Arial, sans-serif` on `--font-sa
 
 ## 3. Theme: light, dark, and system
 
-Three choices, stored as the user setting `core.theme`:
+Three choices, stored as the user setting `core.theme`. That is the only key. Do not add an `appearance.theme` alias or a second theme store.
 
 | Value    | Behavior                                                                  |
 | -------- | ------------------------------------------------------------------------- |
@@ -52,6 +58,7 @@ Implementation shape:
 - Put each palette on `:root` (light) and on `[data-theme='dark']` (dark).
 - `system` sets `data-theme` from `prefers-color-scheme` and subscribes to changes.
 - `light` and `dark` set `data-theme` explicitly.
+- Until `data-theme` is `light` or `dark`, `@media (prefers-color-scheme: dark)` supplies the dark palette on `:root:not([data-theme='light']):not([data-theme='dark'])`. An explicit choice wins over the operating system.
 - `@theme inline` keeps pointing at the same variables so utilities do not change.
 
 The setting is not a secret. It is still a user setting, resolved by the settings contract, not a form draft. Do not store drafts or workspace JSON in `localStorage`. Do not invent a second theme store per module.
@@ -62,10 +69,7 @@ The setting is not a secret. It is still a user setting, resolved by the setting
 
 Add a semantic token to `globals.css` before using a new color. Name the role, not the module.
 
-Expected next roles, still on the stone/sand base:
-
-- `danger`, `warning`, and `success` for real status, each with an icon or text so color is not the only signal
-- `focus`, if it ever differs from `foreground`
+`danger`, `warning`, and `success` are the status roles. Each one is paired with an icon or text so color is not the only signal. `focus` can be added later if it ever differs from `foreground`.
 
 Do not add per-module accent colors. Charts use the same roles and a legend.
 

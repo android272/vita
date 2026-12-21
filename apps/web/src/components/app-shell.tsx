@@ -132,9 +132,9 @@ function AppShellBody({
       }
       setState({ modules, error: null, loading: false });
       const [pinned, recent, open] = await Promise.all([
-        api.readSetting(PINNED_MODULES_KEY, controller.signal),
-        api.readSetting(RECENT_MODULES_KEY, controller.signal),
-        api.readSetting(OPEN_WORKSPACES_KEY, controller.signal),
+        api.getSetting(PINNED_MODULES_KEY, controller.signal),
+        api.getSetting(RECENT_MODULES_KEY, controller.signal),
+        api.getSetting(OPEN_WORKSPACES_KEY, controller.signal),
       ]);
       if (controller.signal.aborted) {
         return;
@@ -322,9 +322,9 @@ function AppShellBody({
     if (api === null) {
       return;
     }
-    await api.writeSetting(PINNED_MODULES_KEY, formatModuleIdList(nextPinned));
-    await api.writeSetting(RECENT_MODULES_KEY, formatModuleIdList(nextRecent));
-    await api.writeSetting(OPEN_WORKSPACES_KEY, formatModuleIdList(nextOpen));
+    await api.setSetting(PINNED_MODULES_KEY, formatModuleIdList(nextPinned));
+    await api.setSetting(RECENT_MODULES_KEY, formatModuleIdList(nextRecent));
+    await api.setSetting(OPEN_WORKSPACES_KEY, formatModuleIdList(nextOpen));
   }
 
   async function go(

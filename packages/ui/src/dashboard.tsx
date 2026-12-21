@@ -2,12 +2,27 @@ import type { ReactElement } from 'react';
 import { EmptyState } from './empty-state.js';
 import { ErrorState } from './error-state.js';
 import { LoadingState } from './loading-state.js';
-import { WidgetFrame, type WidgetFrameProps } from './widget-frame.js';
+import { WidgetFrame, type WidgetStatus } from './widget-frame.js';
+
+export interface DashboardWidgetRow {
+  id: string;
+  title: string;
+  snippet: string | null;
+}
+
+export interface DashboardWidget {
+  title: string;
+  description: string;
+  state: 'loading' | 'empty' | 'error' | 'restricted' | 'ready';
+  message: string | null;
+  rows: readonly DashboardWidgetRow[];
+  onRetry?: () => void;
+}
 
 export interface DashboardProps {
   loading: boolean;
   error: string | null;
-  widgets: readonly WidgetFrameProps[];
+  widgets: readonly DashboardWidget[];
   onRetry?: () => void;
 }
 
@@ -56,10 +71,61 @@ export function Dashboard({
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {widgets.map((widget) => (
-            <WidgetFrame key={widget.title} {...widget} />
+            <WidgetFrame
+              key={widget.title}
+              title={widget.title}
+              status={widgetStatus(widget)}
+            >
+              <p className="text-sm text-muted">{widget.description}</p>
+              {widget.message === null ? null : (
+                <p className="mt-3 text-sm" role="status">
+                  {widget.message}
+                </p>
+              )}
+              <ul className="mt-3 flex flex-col gap-2">
+                {widget.rows.map((row) => (
+                  <li key={row.id}>
+                    <p className="font-medium">{row.title}</p>
+                    {row.snippet === null ? null : (
+                      <p className="text-sm text-muted">{row.snippet}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </WidgetFrame>
           ))}
         </div>
       )}
     </div>
   );
+}
+
+function widgetStatus(widget: DashboardWidget): WidgetStatus {
+  if (widget.state === 'loading') {
+    return { kind: 'loading', label: `Loading ${widget.title}` };
+  }
+  if (widget.state === 'empty') {
+    return {
+      kind: 'empty',
+      title: `Nothing in ${widget.title} yet`,
+      message:
+        widget.message ?? 'Add something in the module and it will show here.',
+    };
+  }
+  if (widget.state === 'error') {
+    return {
+      kind: 'error',
+      title: `${widget.title} could not be loaded`,
+      message: widget.message ?? 'Try again in a moment.',
+      ...(widget.onRetry === undefined ? {} : { onRetry: widget.onRetry }),
+    };
+  }
+  if (widget.state === 'restricted') {
+    return {
+      kind: 'restricted',
+      title: 'This widget is not available to you.',
+      message: 'You cannot view these rows.',
+    };
+  }
+  return { kind: 'ready' };
 }

@@ -13,7 +13,7 @@ Read [docs/UI.md](../../../docs/UI.md), [docs/COMPONENTS.md](../../../docs/COMPO
 ## Checklist
 
 1. Use the tokens in `apps/web/src/app/globals.css`: `bg-background`, `text-foreground`, `text-muted`, `bg-surface`, `border-line`. Light stone `#f6f3ee` / sand `#fffdf8`, dark `#1a1614` / `#26211e`.
-2. Theme is the user setting `appearance.theme`: `light`, `dark`, or `system`. `system` follows `prefers-color-scheme`. Do not add a per-module theme.
+2. Theme is the user setting `core.theme`: `light`, `dark`, or `system`. `system` follows `prefers-color-scheme`. Do not add a per-module theme or an `appearance.theme` alias.
 3. Icons come from `lucide-react` only. Decorative icons are `aria-hidden`. Icon-only buttons have an accessible name.
 4. Put shared controls in `packages/ui`. Domain widgets stay in the module and compose those controls.
 5. Include empty, loading, error, and restricted states. Restricted copy does not describe the hidden record.

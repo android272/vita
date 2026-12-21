@@ -8,10 +8,7 @@ describe('WidgetFrame', () => {
     const { rerender } = render(
       <WidgetFrame
         title="Sample notes"
-        description="Reference notes."
-        state="loading"
-        message={null}
-        rows={[]}
+        status={{ kind: 'loading', label: 'Loading Sample notes' }}
       />,
     );
     expect(screen.getByText('Loading Sample notes')).toBeTruthy();
@@ -19,10 +16,12 @@ describe('WidgetFrame', () => {
     rerender(
       <WidgetFrame
         title="Sample notes"
-        description="Reference notes."
-        state="empty"
-        message="Pantry is turned off, so this widget leaves out pantry counts."
-        rows={[]}
+        status={{
+          kind: 'empty',
+          title: 'Nothing in Sample notes yet',
+          message:
+            'Pantry is turned off, so this widget leaves out pantry counts.',
+        }}
       />,
     );
     expect(screen.getByText(/Pantry is turned off/)).toBeTruthy();
@@ -30,11 +29,12 @@ describe('WidgetFrame', () => {
     rerender(
       <WidgetFrame
         title="Sample notes"
-        description="Reference notes."
-        state="error"
-        message="The provider failed."
-        rows={[]}
-        onRetry={() => undefined}
+        status={{
+          kind: 'error',
+          title: 'Sample notes could not be loaded',
+          message: 'The provider failed.',
+          onRetry: () => undefined,
+        }}
       />,
     );
     expect(screen.getByRole('alert').textContent).toContain(
@@ -44,26 +44,25 @@ describe('WidgetFrame', () => {
     rerender(
       <WidgetFrame
         title="Sample notes"
-        description="Reference notes."
-        state="restricted"
-        message={null}
-        rows={[{ id: 'secret', title: 'Hidden note', snippet: 'private' }]}
-      />,
+        status={{
+          kind: 'restricted',
+          title: 'This widget is not available to you.',
+          message: 'You cannot view these rows.',
+        }}
+      >
+        <p>Hidden note</p>
+      </WidgetFrame>,
     );
     expect(
       screen.getByText('This widget is not available to you.'),
     ).toBeTruthy();
     expect(screen.queryByText('Hidden note')).toBeNull();
-    expect(screen.queryByText('private')).toBeNull();
 
     rerender(
-      <WidgetFrame
-        title="Sample notes"
-        description="Reference notes."
-        state="ready"
-        message="Pantry is turned off, so this widget leaves out pantry counts."
-        rows={[{ id: '1', title: 'Loaf', snippet: null }]}
-      />,
+      <WidgetFrame title="Sample notes" status={{ kind: 'ready' }}>
+        <p>Loaf</p>
+        <p>Pantry is turned off, so this widget leaves out pantry counts.</p>
+      </WidgetFrame>,
     );
     expect(screen.getByText('Loaf')).toBeTruthy();
     expect(screen.getByText(/Pantry is turned off/)).toBeTruthy();

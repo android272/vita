@@ -1,86 +1,68 @@
-import type { ReactElement } from 'react';
+import { useId, type ReactElement, type ReactNode } from 'react';
 import { EmptyState } from './empty-state.js';
 import { ErrorState } from './error-state.js';
 import { LoadingState } from './loading-state.js';
+import { RestrictedState } from './restricted-state.js';
 
-export type WidgetFrameState =
-  'loading' | 'empty' | 'error' | 'restricted' | 'ready';
-
-export interface WidgetFrameRow {
-  id: string;
-  title: string;
-  snippet: string | null;
-}
+export type WidgetStatus =
+  | { kind: 'loading'; label?: string }
+  | { kind: 'empty'; title: string; message: string }
+  | { kind: 'error'; title: string; message: string; onRetry?: () => void }
+  | { kind: 'restricted'; title: string; message: string }
+  | { kind: 'ready' };
 
 export interface WidgetFrameProps {
   title: string;
-  description: string;
-  state: WidgetFrameState;
-  message: string | null;
-  rows: readonly WidgetFrameRow[];
-  onRetry?: () => void;
+  status: WidgetStatus;
+  actions?: ReactNode;
+  children?: ReactNode;
 }
 
 /**
- * Dashboard frame. The module fills the ready rows.
- * Restricted copy does not name a hidden record.
- * `message` explains a gap, such as a disabled module the widget can skip.
+ * Chrome for a dashboard widget: title, actions, and one status.
+ * The frame does not fetch. Restricted copy must not name hidden rows.
+ * Keyboard: actions and the error retry button are ordinary buttons.
+ * The section name is `title`. Ready content is `children`.
  */
 export function WidgetFrame({
   title,
-  description,
-  state,
-  message,
-  rows,
-  onRetry,
+  status,
+  actions,
+  children,
 }: WidgetFrameProps): ReactElement {
+  const titleId = useId();
   return (
     <section
-      aria-label={title}
-      className="flex min-h-36 flex-col gap-3 rounded-lg border border-line bg-surface p-4"
+      aria-labelledby={titleId}
+      className="rounded-lg border border-line bg-surface p-4"
     >
-      <header>
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <p className="text-sm text-muted">{description}</p>
-      </header>
-      {state === 'loading' ? <LoadingState label={`Loading ${title}`} /> : null}
-      {state === 'error' ? (
-        <ErrorState
-          title={`${title} could not be loaded`}
-          message={message ?? 'Try again in a moment.'}
-          onRetry={onRetry}
-        />
-      ) : null}
-      {state === 'restricted' ? (
-        <p role="status">This widget is not available to you.</p>
-      ) : null}
-      {state === 'empty' ? (
-        <EmptyState
-          title={`Nothing in ${title} yet`}
-          message={
-            message ?? 'Add something in the module and it will show here.'
-          }
-        />
-      ) : null}
-      {state === 'ready' ? (
-        <div>
-          {message === null ? null : (
-            <p className="mb-3 text-sm" role="status">
-              {message}
-            </p>
-          )}
-          <ul className="flex flex-col gap-2">
-            {rows.map((row) => (
-              <li key={row.id}>
-                <p className="font-medium">{row.title}</p>
-                {row.snippet === null ? null : (
-                  <p className="text-sm text-muted">{row.snippet}</p>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h2 id={titleId} className="text-lg font-semibold text-foreground">
+          {title}
+        </h2>
+        {actions === undefined ? null : (
+          <div className="flex flex-wrap gap-2">{actions}</div>
+        )}
+      </div>
+      <div className="mt-3">
+        {status.kind === 'loading' ? (
+          <LoadingState label={status.label ?? 'Loading'} />
+        ) : null}
+        {status.kind === 'empty' ? (
+          <EmptyState title={status.title} message={status.message} />
+        ) : null}
+        {status.kind === 'error' ? (
+          <ErrorState
+            title={status.title}
+            message={status.message}
+            onRetry={status.onRetry}
+          />
+        ) : null}
+        {status.kind === 'restricted' ? (
+          <RestrictedState title={status.title} message={status.message} />
+        ) : null}
+        {status.kind === 'ready' ? children : null}
+      </div>
     </section>
   );
 }

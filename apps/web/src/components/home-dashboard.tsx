@@ -1,7 +1,7 @@
 'use client';
 
 import { isAbortError, type WidgetSummary } from '@vita/core';
-import { Dashboard, type WidgetFrameProps } from '@vita/ui';
+import { Dashboard, type DashboardWidget } from '@vita/ui';
 import { useEffect, useState, type ReactElement } from 'react';
 import { apiErrorMessage } from '../lib/api-error-message';
 import { useModules } from './modules-context';
@@ -12,7 +12,7 @@ import { useModules } from './modules-context';
  */
 export function HomeDashboard(): ReactElement {
   const { client } = useModules();
-  const [widgets, setWidgets] = useState<WidgetFrameProps[]>([]);
+  const [widgets, setWidgets] = useState<DashboardWidget[]>([]);
   const [loading, setLoading] = useState(client !== null);
   const [error, setError] = useState<string | null>(
     client === null ? 'API base URL is not configured.' : null,
@@ -47,7 +47,7 @@ export function HomeDashboard(): ReactElement {
 async function load(
   client: NonNullable<ReturnType<typeof useModules>['client']>,
   signal: AbortSignal,
-  setWidgets: (widgets: WidgetFrameProps[]) => void,
+  setWidgets: (widgets: DashboardWidget[]) => void,
   setError: (error: string | null) => void,
   setLoading: (loading: boolean) => void,
 ): Promise<void> {
@@ -98,7 +98,7 @@ async function loadOne(
   client: NonNullable<ReturnType<typeof useModules>['client']>,
   widget: WidgetSummary,
   signal: AbortSignal,
-): Promise<WidgetFrameProps> {
+): Promise<DashboardWidget> {
   try {
     const data = await client.loadWidgetData(
       widget.id,

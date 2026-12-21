@@ -7,6 +7,7 @@ import type {
   CreatedUserResult,
   FoodRecord,
   HouseholdRole,
+  JsonValue,
   ModuleSummary,
   ModuleUnitSystemDetail,
   PasswordResetResult,
@@ -37,6 +38,7 @@ import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuthProfile } from './auth-profile.js';
 import { parseFoodRecord } from './food-response.js';
+import { parseResolvedSetting, settingUrl } from './setting-response.js';
 import {
   createSampleNote as postSampleNote,
   dispatchCommand as postCommand,
@@ -45,10 +47,8 @@ import {
   listWidgets as fetchWidgets,
   loadWidgetData as postWidgetData,
   matchCommands as fetchCommandMatches,
-  readSetting as fetchSetting,
   readWorkspace as fetchWorkspace,
   searchRecords as fetchSearch,
-  writeSetting as putSetting,
   writeWorkspace as putWorkspace,
   type CommandDispatchInput,
   type CreateSampleNoteInput,
@@ -228,17 +228,22 @@ export interface ApiClient {
     state: WorkspaceStateBody,
     signal?: AbortSignal,
   ): Promise<WorkspaceResponse>;
-  readSetting(key: string, signal?: AbortSignal): Promise<ResolvedSetting>;
-  writeSetting(
-    key: string,
-    value: string | number | boolean,
-    signal?: AbortSignal,
-  ): Promise<ResolvedSetting>;
   listSampleNotes(signal?: AbortSignal): Promise<SampleNoteBody[]>;
   createSampleNote(
     input: CreateSampleNoteInput,
     signal?: AbortSignal,
   ): Promise<SampleNoteBody>;
+  /** `GET /settings/values/:key`. The session picks the household. */
+  getSetting(key: string, signal?: AbortSignal): Promise<ResolvedSetting>;
+  /**
+   * `PUT /settings/values/:key` with `{ value }` and no scope.
+   * The server uses the setting's declared scope. For `core.theme` that is the user.
+   */
+  setSetting(
+    key: string,
+    value: JsonValue,
+    signal?: AbortSignal,
+  ): Promise<ResolvedSetting>;
 }
 
 export interface CreateApiClientOptions {
@@ -746,16 +751,6 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
     ): Promise<WorkspaceResponse> {
       return putWorkspace({ baseUrl, fetchImpl }, moduleId, state, signal);
     },
-    readSetting(key: string, signal?: AbortSignal): Promise<ResolvedSetting> {
-      return fetchSetting({ baseUrl, fetchImpl }, key, signal);
-    },
-    writeSetting(
-      key: string,
-      value: string | number | boolean,
-      signal?: AbortSignal,
-    ): Promise<ResolvedSetting> {
-      return putSetting({ baseUrl, fetchImpl }, key, value, signal);
-    },
     listSampleNotes(signal?: AbortSignal): Promise<SampleNoteBody[]> {
       return fetchSampleNotes({ baseUrl, fetchImpl }, signal);
     },
@@ -781,6 +776,65 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
         loaded.status,
         'DELETE /foods/:id',
       );
+    },
+
+    async getSetting(
+      key: string,
+      signal?: AbortSignal,
+    ): Promise<ResolvedSetting> {
+      const url = settingUrl(baseUrl, key);
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'GET /settings/values/:key',
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseResolvedSetting(
+        loaded.body,
+        url,
+        loaded.status,
+        'GET /settings/values/:key',
+      );
+    },
+
+    async setSetting(
+      key: string,
+      value: JsonValue,
+      signal?: AbortSignal,
+    ): Promise<ResolvedSetting> {
+      const url = settingUrl(baseUrl, key);
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'PUT /settings/values/:key',
+        {
+          method: 'PUT',
+          headers: jsonHeaders(),
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ value }),
+          signal,
+        },
+      );
+      const resolved = parseResolvedSetting(
+        loaded.body,
+        url,
+        loaded.status,
+        'PUT /settings/values/:key',
+      );
+      if (resolved.key !== key) {
+        throw new ApiClientError(
+          `PUT /settings/values/:key returned "${resolved.key}" instead of "${key}".`,
+          { status: loaded.status, url },
+        );
+      }
+      return resolved;
     },
   };
 }

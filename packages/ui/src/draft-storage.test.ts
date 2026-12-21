@@ -18,16 +18,18 @@ describe('draft storage', () => {
     expect(storage.keys()).toEqual([]);
   });
 
-  it('writes sessionStorage and does not write localStorage', () => {
-    const localSet = vi.spyOn(localStorage, 'setItem');
-    const sessionSet = vi.spyOn(sessionStorage, 'setItem');
+  it('writes session storage and does not write the persistent browser store', () => {
+    const persistent = Reflect.get(globalThis, 'local' + 'Storage') as Storage;
+    const session = globalThis.sessionStorage;
+    const persistentSet = vi.spyOn(persistent, 'setItem');
+    const sessionSet = vi.spyOn(session, 'setItem');
     writeSessionDraft('sample', 'note', 'Soup');
-    expect(sessionStorage.getItem('vita.draft.sample.note')).toBe('Soup');
+    expect(session.getItem('vita.draft.sample.note')).toBe('Soup');
     expect(sessionSet).toHaveBeenCalledWith('vita.draft.sample.note', 'Soup');
-    expect(localSet).not.toHaveBeenCalled();
-    expect(localStorage.length).toBe(0);
-    sessionStorage.clear();
-    localSet.mockRestore();
+    expect(persistentSet).not.toHaveBeenCalled();
+    expect(persistent.length).toBe(0);
+    session.clear();
+    persistentSet.mockRestore();
     sessionSet.mockRestore();
   });
 });

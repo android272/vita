@@ -7,7 +7,7 @@ import {
   type ApiClient,
   type AuthProfile,
 } from '@vita/core';
-import { ErrorState, LoadingState } from '@vita/ui';
+import { ErrorState, LoadingState, ThemeToggle } from '@vita/ui';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -23,6 +23,7 @@ import { redirectFor, type GateKind } from '../lib/auth-routes';
 import { AppShell } from './app-shell';
 import { secondaryButtonClassName } from './form-controls';
 import { GuestFrame } from './guest-frame';
+import { ThemePreference } from './theme-preference';
 import { VitaContext, type VitaContextValue } from './vita-context';
 
 export interface AuthGateProps {
@@ -147,9 +148,11 @@ export function AuthGate({
 
   if (resolved.client === null) {
     return (
-      <AppShell apiBaseUrl={null} configError={resolved.error}>
-        {children}
-      </AppShell>
+      <ThemePreference client={null} active={false}>
+        <AppShell apiBaseUrl={null} configError={resolved.error}>
+          {children}
+        </AppShell>
+      </ThemePreference>
     );
   }
 
@@ -213,7 +216,13 @@ export function AuthGate({
   }
 
   return (
-    <VitaContext.Provider value={contextValue}>{body}</VitaContext.Provider>
+    <ThemePreference
+      key={phase.kind === 'signed-in' ? phase.profile.user.id : 'signed-out'}
+      client={resolved.client}
+      active={phase.kind === 'signed-in'}
+    >
+      <VitaContext.Provider value={contextValue}>{body}</VitaContext.Provider>
+    </ThemePreference>
   );
 }
 
@@ -230,6 +239,7 @@ function AccountHeader({
 }): ReactElement {
   return (
     <div className="flex flex-wrap items-center gap-3">
+      <ThemeToggle />
       {showUsers ? (
         <Link
           href="/users"
