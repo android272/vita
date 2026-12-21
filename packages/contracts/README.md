@@ -14,7 +14,9 @@ Typed Vita Core contracts for the nine module systems in [docs/MODULES.md](../..
 | Settings    | 11      | `SettingsContract`                           |
 | Persistence | 12      | `PersistenceContract`                        |
 
-This package is the manifest schema and those types. It does not discover modules, store enablement, or run commands, widgets, search, settings, events, or authorization. `AuthorizationService` lives in the API. The other registries are later waves.
+This package is the manifest schema and those types. It does not discover modules, store enablement, or run commands, widgets, search, settings, or authorization. `AuthorizationService` and the event bus live in the API. The other registries are later waves.
+
+`SHOPPING_ITEM_PURCHASED_EVENT` is `shopping.item.purchased` version 1 ([MODULES.md](../../docs/MODULES.md) section 9.1). The pantry subscriber is not part of this package.
 
 `parseModuleManifest` reads one `module.json` object. It is the same manifest as before, with v2 fields added. A v1 manifest that only has `id`, `name`, `description`, `version`, and `permissions` still loads. Omitted fields use these defaults:
 

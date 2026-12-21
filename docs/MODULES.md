@@ -55,7 +55,7 @@ A v1 manifest that only has `id`, `name`, `description`, `version`, and `permiss
 
 `defaultEnabled` is not the instance's current enabled flag. That flag is `InstanceModule.enabled`. Core inserts a row from `defaultEnabled` only when no row exists. A later startup leaves the stored row alone.
 
-**Today** `GET /modules` returns those permission strings and does not authorize the caller. **Target** (section 8) is that the same strings are what `AuthorizationService` checks. Do not add a second permission vocabulary. The nine contract types are exported from `@vita/contracts`. The registries behind commands, widgets, search, settings, and events are later waves.
+**Today** `GET /modules` returns those permission strings and does not authorize the caller. **Target** (section 8) is that the same strings are what `AuthorizationService` checks. Do not add a second permission vocabulary. The nine contract types are exported from `@vita/contracts`. The event bus is in the API (section 9). The registries behind commands, widgets, search, and settings are later waves.
 
 ### 2.2 Catalog
 
@@ -103,6 +103,8 @@ The "starts enabled" bit is `defaultEnabled` on that module's manifest. Kitchen 
 4. Read and write through a repository. Shared entities use `apps/api/src/repository/`. A module repository may call a shared repository. It does not import another feature module.
 
 5. Restart the API so it reads the new file. Enabling or disabling an already registered module does not need a restart.
+
+6. When the manifest declares events, export the handlers and add them to `apps/api/src/events/event-catalog.ts`. Startup fails if a declaration and a handler do not match. That file is the composition root. The bus does not special-case module ids.
 
 Set `defaultEnabled`. Omitted v2 fields use the defaults in section 2.1. Do not edit Core to name the new id.
 
@@ -375,7 +377,11 @@ UI may hide an action the service would deny. The server still checks.
 | `sensitivity`   | `identifiers-only`. Another classification needs a contract change.        |
 | `idempotency`   | A key subscribers can store, such as `eventId`.                            |
 
-Delivery MAY be in-process at first if retries and idempotency are defined. Durable work uses the BullMQ runner in [jobs.md](jobs.md). Subscribers load current rows through the owner's service and call `AuthorizationService`. An event is not a grant and not a command. If the caller needs a result, it calls a service.
+The API event bus checks a payload against `payloadSchema` and rejects extra fields, missing fields, and values of the wrong type. A schema value is `"string"`, `"number"`, or `"boolean"`, or `{ "type": "string" | "number" | "boolean", "nullable": true }`. Handlers are registered beside the manifest. Startup fails when a declared event has no handler or a registered handler has no matching declaration.
+
+In-process delivery tries a failing handler 3 times. The same idempotency key runs that subscriber's effect once in the API process. Async handlers use the `events` queue in [jobs.md](jobs.md). The job records the principal or a named system identity, the household, the operation, and the idempotency key. The worker calls `AuthorizationService` again when it runs, unless the handler registration names a `systemPolicy`. A denial, including a module disabled for that principal, skips the handler. An event is not a grant and not a command. Subscribers load current rows through the owner's service. If the caller needs a result, it calls a service.
+
+`shopping.item.purchased` version 1 is `SHOPPING_ITEM_PURCHASED_EVENT` in `@vita/contracts`. Shopping declares it in `events.publishes`. The pantry subscriber is issue #36.
 
 Payloads omit food-log notes, symptoms, and private shopping bodies.
 
