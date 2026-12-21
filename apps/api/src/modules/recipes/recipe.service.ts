@@ -1,7 +1,24 @@
 import { Injectable } from '@nestjs/common';
+import type {
+  FoodRecord,
+  RecipeNutritionResponse,
+  RecipePhoto,
+} from '@vita/types';
 import { FoodNotFoundError } from '../../catalog/food.repository.js';
 import { FoodService } from '../../catalog/food.service.js';
-import { RecipeInputError, RecipeNotFoundError } from './recipe.error.js';
+import { FileAssetNotFoundError } from '../../files/file-asset.repository.js';
+import {
+  FileAssetService,
+  type FileActor,
+} from '../../files/file-asset.service.js';
+import { buildRecipeNutrition } from './recipe-nutrition.js';
+import {
+  RecipeNotFoundError,
+  RecipePhotoCleanupError,
+  RecipePhotoMissingError,
+  RecipePhotoNotFoundError,
+  RecipeInputError,
+} from './recipe.error.js';
 import type {
   RecipeDraft,
   RecipeIngredientDraft,
@@ -11,6 +28,7 @@ import type {
   RecipeUpdate,
 } from './recipe.js';
 import { resolveRecipeScope } from './recipe-scope.js';
+import { toRecipePhoto } from './recipe-photo.js';
 import { RecipeRepository } from './recipe.repository.js';
 import {
   normalizeRecipeDraft,
@@ -28,6 +46,7 @@ export class RecipeService {
   constructor(
     private readonly recipes: RecipeRepository,
     private readonly foods: FoodService,
+    private readonly files: FileAssetService,
   ) {}
 
   async search(
@@ -80,11 +99,245 @@ export class RecipeService {
     return recipe;
   }
 
-  async remove(scope: RecipeScopeInput, id: string): Promise<void> {
-    const removed = await this.recipes.remove(resolveRecipeScope(scope), id);
+  async remove(
+    scope: RecipeScopeInput,
+    id: string,
+    actorUserId: string,
+  ): Promise<void> {
+    const resolved = resolveRecipeScope(scope);
+    const actor = fileActor(resolved.householdId, actorUserId);
+    const existing = await this.recipes.find(resolved, id);
+    if (existing === null) {
+      throw new RecipeNotFoundError();
+    }
+    if (existing.photoFileAssetId !== null) {
+      await this.deletePhotoAsset(
+        actor,
+        existing.photoFileAssetId,
+        'The recipe photo could not be removed',
+      );
+    }
+    const removed = await this.recipes.remove(resolved, id);
     if (!removed) {
       throw new RecipeNotFoundError();
     }
+  }
+
+  /**
+   * Upload a household photo and store its FileAsset id on the recipe.
+   * A recipe that already has a photo keeps the new one and the previous
+   * asset is deleted. The upload is discarded when the recipe cannot be updated.
+   */
+  async attachPhoto(
+    scope: RecipeScopeInput,
+    id: string,
+    actorUserId: string,
+    upload: { bytes: Buffer; declaredMime: string | null },
+  ): Promise<RecipeRecord> {
+    const resolved = resolveRecipeScope(scope);
+    const actor = fileActor(resolved.householdId, actorUserId);
+    const existing = await this.requireRecipe(resolved, id);
+    const created = await this.files.upload(actor, upload.bytes, {
+      personal: false,
+      declaredMime: upload.declaredMime,
+    });
+    const updated = await this.storeUploadedPhoto(
+      actor,
+      resolved,
+      id,
+      created.id,
+    );
+    const previous = existing.photoFileAssetId;
+    if (previous !== null && previous !== created.id) {
+      await this.deletePhotoAsset(
+        actor,
+        previous,
+        'The recipe photo was replaced, but the previous photo could not be removed',
+      );
+    }
+    return updated;
+  }
+
+  /** Clear the recipe photo and delete its FileAsset. */
+  async removePhoto(
+    scope: RecipeScopeInput,
+    id: string,
+    actorUserId: string,
+  ): Promise<RecipeRecord> {
+    const resolved = resolveRecipeScope(scope);
+    const actor = fileActor(resolved.householdId, actorUserId);
+    const existing = await this.requireRecipe(resolved, id);
+    const previous = existing.photoFileAssetId;
+    if (previous === null) {
+      throw new RecipePhotoNotFoundError();
+    }
+    await this.deletePhotoAsset(
+      actor,
+      previous,
+      'The recipe photo could not be removed',
+    );
+    const updated = await this.recipes.setPhoto(resolved, id, null);
+    if (updated === null) {
+      throw new RecipeNotFoundError();
+    }
+    return updated;
+  }
+
+  async readPhoto(
+    actor: { userId: string; householdId: string },
+    recipe: RecipeRecord,
+  ): Promise<RecipePhoto | null> {
+    const photoId = recipe.photoFileAssetId;
+    if (photoId === null) {
+      return null;
+    }
+    return this.loadPhoto(
+      fileActor(actor.householdId, actor.userId),
+      recipe.id,
+      photoId,
+    );
+  }
+
+  async readPhotos(
+    actor: { userId: string; householdId: string },
+    recipes: readonly RecipeRecord[],
+  ): Promise<Map<string, RecipePhoto | null>> {
+    const fileActorValue = fileActor(actor.householdId, actor.userId);
+    const photos = new Map<string, RecipePhoto | null>();
+    const loaded = new Map<string, RecipePhoto>();
+    for (const recipe of recipes) {
+      const photoId = recipe.photoFileAssetId;
+      if (photoId === null) {
+        photos.set(recipe.id, null);
+        continue;
+      }
+      const cached = loaded.get(photoId);
+      if (cached !== undefined) {
+        photos.set(recipe.id, cached);
+        continue;
+      }
+      const photo = await this.loadPhoto(fileActorValue, recipe.id, photoId);
+      loaded.set(photoId, photo);
+      photos.set(recipe.id, photo);
+    }
+    return photos;
+  }
+
+  /**
+   * Totals and per-serving values for the recipe's current ingredients.
+   * `servingsOverride` changes only the per-serving divisor.
+   */
+  async nutrition(
+    scope: RecipeScopeInput,
+    id: string,
+    servingsOverride?: string,
+  ): Promise<RecipeNutritionResponse> {
+    const recipe = await this.get(scope, id);
+    const foods = await this.readLinkedFoods(recipe);
+    return buildRecipeNutrition(recipe, foods, servingsOverride);
+  }
+
+  private async requireRecipe(
+    scope: { householdId: string; moduleId: string },
+    id: string,
+  ): Promise<RecipeRecord> {
+    const recipe = await this.recipes.find(scope, id);
+    if (recipe === null) {
+      throw new RecipeNotFoundError();
+    }
+    return recipe;
+  }
+
+  private async readLinkedFoods(recipe: RecipeRecord): Promise<FoodRecord[]> {
+    const foods: FoodRecord[] = [];
+    const seen = new Set<string>();
+    for (const ingredient of recipe.ingredients) {
+      const foodId = ingredient.foodId;
+      if (foodId === null || seen.has(foodId)) {
+        continue;
+      }
+      seen.add(foodId);
+      try {
+        foods.push(await this.foods.get(recipe.householdId, foodId));
+      } catch (error: unknown) {
+        if (error instanceof FoodNotFoundError) {
+          continue;
+        }
+        throw error;
+      }
+    }
+    return foods;
+  }
+
+  private async loadPhoto(
+    actor: FileActor,
+    recipeId: string,
+    photoId: string,
+  ): Promise<RecipePhoto> {
+    try {
+      return toRecipePhoto(await this.files.get(actor, photoId));
+    } catch (error: unknown) {
+      if (error instanceof FileAssetNotFoundError) {
+        throw new RecipePhotoMissingError(recipeId);
+      }
+      throw error;
+    }
+  }
+
+  private async deletePhotoAsset(
+    actor: FileActor,
+    photoId: string,
+    failure: string,
+  ): Promise<void> {
+    try {
+      await this.files.delete(actor, photoId);
+    } catch (error: unknown) {
+      // The asset is already gone, so the recipe no longer has that photo.
+      if (error instanceof FileAssetNotFoundError) {
+        return;
+      }
+      const detail = error instanceof Error ? error.message : 'Cleanup failed.';
+      throw new RecipePhotoCleanupError(`${failure}: ${detail}`, {
+        cause: error,
+      });
+    }
+  }
+
+  private async storeUploadedPhoto(
+    actor: FileActor,
+    scope: { householdId: string; moduleId: string },
+    recipeId: string,
+    photoId: string,
+  ): Promise<RecipeRecord> {
+    try {
+      const updated = await this.recipes.setPhoto(scope, recipeId, photoId);
+      if (updated === null) {
+        throw new RecipeNotFoundError();
+      }
+      return updated;
+    } catch (error: unknown) {
+      return this.discardNewPhoto(actor, photoId, error);
+    }
+  }
+
+  private async discardNewPhoto(
+    actor: FileActor,
+    photoId: string,
+    error: unknown,
+  ): Promise<never> {
+    try {
+      await this.files.delete(actor, photoId);
+    } catch (cleanup: unknown) {
+      const reason =
+        error instanceof Error ? error.message : 'Photo upload failed.';
+      const extra =
+        cleanup instanceof Error ? cleanup.message : 'Cleanup failed.';
+      throw new RecipePhotoCleanupError(
+        `${reason} The new photo could not be removed: ${extra}`,
+        { cause: cleanup },
+      );
+    }
+    throw error;
   }
 
   private async requireReadableFoods(
@@ -116,4 +369,12 @@ function requireActor(createdById: string): string {
     throw new Error('Recipe createdById is empty.');
   }
   return trimmed;
+}
+
+function fileActor(householdId: string, userId: string): FileActor {
+  const actorId = userId.trim();
+  if (actorId === '') {
+    throw new Error('Recipe actor id is empty.');
+  }
+  return { userId: actorId, householdId };
 }

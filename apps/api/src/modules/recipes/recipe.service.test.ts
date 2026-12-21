@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FoodNotFoundError } from '../../catalog/food.repository.js';
 import type { FoodService } from '../../catalog/food.service.js';
+import type { FileAssetService } from '../../files/file-asset.service.js';
 import { RecipeInputError, RecipeNotFoundError } from './recipe.error.js';
 import type {
   RecipeDraft,
@@ -43,7 +44,7 @@ const draft: RecipeDraft = {
 describe('RecipeService', () => {
   it('defaults moduleId to recipes and passes an explicit book through', async () => {
     const store = memoryStore();
-    const service = new RecipeService(store.repo, foods().service);
+    const service = new RecipeService(store.repo, foods().service, idleFiles());
 
     await service.create({ householdId: ' home ' }, draft, ' user ');
     await service.search(
@@ -68,7 +69,7 @@ describe('RecipeService', () => {
   it('reads each linked food once through the catalog service', async () => {
     const store = memoryStore();
     const catalog = foods();
-    const service = new RecipeService(store.repo, catalog.service);
+    const service = new RecipeService(store.repo, catalog.service, idleFiles());
 
     await service.create({ householdId: 'home' }, draft, 'user');
 
@@ -79,7 +80,11 @@ describe('RecipeService', () => {
 
   it('does not store a recipe when the food is not readable', async () => {
     const store = memoryStore();
-    const service = new RecipeService(store.repo, foods(false).service);
+    const service = new RecipeService(
+      store.repo,
+      foods(false).service,
+      idleFiles(),
+    );
 
     await expect(
       service.create({ householdId: 'home' }, draft, 'user'),
@@ -90,7 +95,7 @@ describe('RecipeService', () => {
   it('does not look up foods when the unit is invalid or ingredients are unchanged', async () => {
     const store = memoryStore();
     const catalog = foods();
-    const service = new RecipeService(store.repo, catalog.service);
+    const service = new RecipeService(store.repo, catalog.service, idleFiles());
     const invalid: RecipeDraft = {
       ...draft,
       ingredients: [{ ...draft.ingredients[0]!, unit: 'bushel' }],
@@ -110,7 +115,7 @@ describe('RecipeService', () => {
   it('checks foods before replacing ingredient lines', async () => {
     const store = memoryStore();
     const catalog = foods();
-    const service = new RecipeService(store.repo, catalog.service);
+    const service = new RecipeService(store.repo, catalog.service, idleFiles());
 
     await service.update({ householdId: 'home', moduleId: 'cleaning' }, 'id', {
       ingredients: [
@@ -132,13 +137,17 @@ describe('RecipeService', () => {
 
   it('reports a missing recipe for this scope as not found', async () => {
     const store = memoryStore();
-    const service = new RecipeService(store.repo, foods().service);
+    const service = new RecipeService(store.repo, foods().service, idleFiles());
 
     await expect(
       service.get({ householdId: 'home' }, 'missing'),
     ).rejects.toBeInstanceOf(RecipeNotFoundError);
     await expect(
-      service.remove({ householdId: 'home', moduleId: 'brewery' }, 'missing'),
+      service.remove(
+        { householdId: 'home', moduleId: 'brewery' },
+        'missing',
+        'user',
+      ),
     ).rejects.toBeInstanceOf(RecipeNotFoundError);
     expect(store.scopes.map((scope) => scope.moduleId)).toEqual([
       'recipes',
@@ -147,7 +156,11 @@ describe('RecipeService', () => {
   });
 
   it('rejects an empty household, module, or actor', async () => {
-    const service = new RecipeService(memoryStore().repo, foods().service);
+    const service = new RecipeService(
+      memoryStore().repo,
+      foods().service,
+      idleFiles(),
+    );
 
     await expect(
       service.search({ householdId: '  ' }, emptyFilter),
@@ -166,6 +179,20 @@ const emptyFilter: RecipeSearch = {
   tag: null,
   maxTotalMinutes: null,
 };
+
+function idleFiles(): FileAssetService {
+  return {
+    upload() {
+      return Promise.reject(new Error('upload was not expected'));
+    },
+    delete() {
+      return Promise.reject(new Error('delete was not expected'));
+    },
+    get() {
+      return Promise.reject(new Error('get was not expected'));
+    },
+  } as unknown as FileAssetService;
+}
 
 function foods(visible = true): {
   service: FoodService;
@@ -207,6 +234,7 @@ function memoryStore(): {
     sourceUrl: null,
     unitSystem: null,
     tags: ['soup'],
+    photoFileAssetId: null,
     ingredients: [],
     steps: [],
     createdById: 'user',

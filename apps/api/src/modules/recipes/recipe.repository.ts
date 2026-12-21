@@ -129,6 +129,29 @@ export class RecipeRepository {
     });
   }
 
+  async setPhoto(
+    scope: RecipeScope,
+    id: string,
+    photoFileAssetId: string | null,
+  ): Promise<RecipeRecord | null> {
+    const existing = await this.prisma.recipe.findFirst({
+      where: whereNotDeleted({
+        id,
+        householdId: scope.householdId,
+        moduleId: scope.moduleId,
+      }),
+    });
+    if (existing === null) {
+      return null;
+    }
+    const row = await this.prisma.recipe.update({
+      where: { id: existing.id },
+      data: { photoFileAssetId },
+      include: recipeInclude,
+    });
+    return toRecord(row);
+  }
+
   async remove(scope: RecipeScope, id: string): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.recipe.findFirst({
@@ -297,6 +320,7 @@ function toRecord(row: RecipeRow): RecipeRecord {
       text: step.text,
     })),
     createdById: row.createdById,
+    photoFileAssetId: row.photoFileAssetId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

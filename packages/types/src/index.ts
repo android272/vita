@@ -367,6 +367,23 @@ export {
   type FileAssetStatus,
 } from './file-asset.js';
 export {
+  RECIPE_NUTRITION_INGREDIENT_STATUSES,
+  RECIPE_NUTRITION_SERVINGS_SOURCES,
+  RECIPE_NUTRITION_STATUSES,
+  type RecipeIngredientResponse,
+  type RecipeListResponse,
+  type RecipeNutritionIngredient,
+  type RecipeNutritionIngredientStatus,
+  type RecipeNutritionIssue,
+  type RecipeNutritionResponse,
+  type RecipeNutritionServingsSource,
+  type RecipeNutritionStatus,
+  type RecipeNutrientTotal,
+  type RecipePhoto,
+  type RecipeResponse,
+  type RecipeStepResponse,
+} from './recipe.js';
+export {
   FOOD_SOURCES,
   isFoodSource,
   type CreateFoodInput,
