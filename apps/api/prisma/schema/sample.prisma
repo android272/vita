@@ -1,0 +1,19 @@
+// The sample module owns this file. It is the nine-contract reference module.
+// It is not a kitchen feature. Core FileAsset and WorkspaceState stay in core.prisma.
+// A note stores a FileAsset id as a scalar. There is no relation across owners.
+
+/// A household note used to exercise the sample module contracts.
+/// Disable keeps these rows. The title is not a private health note.
+model SampleNote {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId String    @db.Uuid
+  title       String
+  /// Public id of a Core FileAsset. Read and write go through FileAssetService.
+  fileAssetId String?   @db.Uuid
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt   DateTime? @db.Timestamptz(6)
+
+  @@index([householdId])
+}

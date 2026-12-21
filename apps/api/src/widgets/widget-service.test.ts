@@ -88,13 +88,15 @@ describe('widget registration', () => {
     expect(() => registry.list()).toThrow(/not started/);
   });
 
-  it('binds the empty widget catalog shipped in the monorepo', () => {
+  it('binds the sample widget shipped in the monorepo', () => {
     expect(
       bindWidgets(
         loadMonorepoModules(repoRootFromModule(import.meta.url)),
         WIDGET_PROVIDERS,
-      ).list(),
-    ).toEqual([]);
+      )
+        .list()
+        .map((entry) => entry.contract.id),
+    ).toEqual(['sample.notes']);
   });
 });
 

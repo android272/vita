@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { ModuleManifest } from '@vita/contracts';
+import {
+  sampleEventPublishers,
+  sampleEventSubscribers,
+} from '../modules/sample/sample.events.js';
 import { SHOPPING_EVENT_PUBLISHERS } from '../modules/shopping/shopping.events.js';
 import {
   loadMonorepoModules,
@@ -23,12 +27,15 @@ export interface EventCatalog {
  * Adding a module's events means exporting its registrations and listing
  * them here. The bus does not branch on module id.
  * Pantry's `shopping.item.purchased` subscriber lands with issue #36.
+ * Sample registers its own publisher and subscriber beside that list.
  */
 export const EVENT_PUBLISHERS: readonly EventPublishRegistration[] = [
   ...SHOPPING_EVENT_PUBLISHERS,
+  ...sampleEventPublishers(),
 ];
 
-export const EVENT_SUBSCRIBERS: readonly EventSubscribeRegistration[] = [];
+export const EVENT_SUBSCRIBERS: readonly EventSubscribeRegistration[] =
+  sampleEventSubscribers();
 
 @Injectable()
 export class MonorepoEventCatalog implements EventCatalog {

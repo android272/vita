@@ -8,6 +8,7 @@ import { ModuleScreen } from './module-screen';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 
 vi.mock('next/link', () => ({
@@ -60,10 +61,16 @@ describe('AppShell', () => {
       </AppShell>,
     );
 
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Apps' }))[0]!,
+    );
+    expect(await screen.findByRole('link', { name: /Recipes/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Sample/ })).toBeNull();
+    const phone = document.querySelector('[data-nav="tabs"]');
     expect(
-      (await screen.findAllByRole('link', { name: 'Recipes' })).length,
-    ).toBeGreaterThan(0);
-    expect(screen.queryByRole('link', { name: 'Sample' })).toBeNull();
+      Number(phone?.getAttribute('data-destination-count')),
+    ).toBeLessThanOrEqual(5);
+    expect(phone?.textContent).not.toContain('Recipes');
     expect(screen.getByText('Home body')).toBeTruthy();
 
     recipesEnabled = false;
@@ -74,7 +81,7 @@ describe('AppShell', () => {
     document.dispatchEvent(new Event('visibilitychange'));
 
     await waitFor(() => {
-      expect(screen.queryByRole('link', { name: 'Recipes' })).toBeNull();
+      expect(screen.queryByRole('link', { name: /Recipes/ })).toBeNull();
     });
   });
 
@@ -103,9 +110,10 @@ describe('AppShell', () => {
 
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(
-      (await screen.findAllByRole('link', { name: 'Pantry' })).length,
-    ).toBeGreaterThan(0);
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Apps' }))[0]!,
+    );
+    expect(await screen.findByRole('link', { name: /Pantry/ })).toBeTruthy();
     expect(screen.getByText('Home body')).toBeTruthy();
   });
 

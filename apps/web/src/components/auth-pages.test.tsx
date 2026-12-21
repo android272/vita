@@ -22,7 +22,7 @@ const navigation = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({
   usePathname: () => navigation.pathname,
-  useRouter: () => ({ replace: navigation.replace }),
+  useRouter: () => ({ replace: navigation.replace, push: vi.fn() }),
 }));
 
 vi.mock('next/link', () => ({
@@ -522,16 +522,15 @@ describe('auth pages', () => {
         .getByRole('tab', { name: 'Modules' })
         .getAttribute('aria-selected'),
     ).toBe('true');
-    expect(screen.queryByRole('link', { name: 'Sample' })).toBeNull();
-    expect(
-      screen.getAllByRole('link', { name: 'Recipes' }).length,
-    ).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Apps' })[0]!);
+    expect(screen.queryByRole('link', { name: /Sample/ })).toBeNull();
+    expect(await screen.findByRole('link', { name: /Recipes/ })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
 
     fireEvent.click(screen.getByRole('switch', { name: 'Sample' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Apps' })[0]!);
     await waitFor(() => {
-      expect(
-        screen.getAllByRole('link', { name: 'Sample' }).length,
-      ).toBeGreaterThan(0);
+      expect(screen.getByRole('link', { name: /Sample/ })).toBeTruthy();
     });
     expect(setModuleEnabled).toHaveBeenCalledWith('sample', true);
     expect(
@@ -539,9 +538,11 @@ describe('auth pages', () => {
         .checked,
     ).toBe(true);
 
+    fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(screen.getByRole('switch', { name: 'Recipes' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Apps' })[0]!);
     await waitFor(() => {
-      expect(screen.queryByRole('link', { name: 'Recipes' })).toBeNull();
+      expect(screen.queryByRole('link', { name: /Recipes/ })).toBeNull();
     });
     expect(setModuleEnabled).toHaveBeenCalledWith('recipes', false);
   });

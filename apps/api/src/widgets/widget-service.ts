@@ -143,10 +143,11 @@ export class WidgetService {
     }
     const candidates = Array.isArray(result.rows) ? result.rows : [];
     if (state !== 'ready') {
+      const secrets = secretTexts(candidates);
       const message =
         state === 'error'
-          ? safeMessage(result.message, secretTexts(candidates))
-          : null;
+          ? safeMessage(result.message, secrets)
+          : optionalNote(result.message, secrets);
       return base(provider, state, [], message, resolved);
     }
 
@@ -175,10 +176,11 @@ export class WidgetService {
       }
       rows.push({ id: row.id, title: row.title, snippet: row.snippet });
     }
+    const note = optionalNote(result.message, secretTexts(candidates));
     if (rows.length === 0) {
-      return base(provider, 'empty', [], null, resolved);
+      return base(provider, 'empty', [], note, resolved);
     }
-    return base(provider, 'ready', rows, null, resolved);
+    return base(provider, 'ready', rows, note, resolved);
   }
 
   private authorize(
@@ -343,6 +345,20 @@ function secretTexts(rows: readonly WidgetCandidate[]): string[] {
     }
   }
   return secrets;
+}
+
+function optionalNote(
+  message: string | undefined,
+  secrets: readonly string[],
+): string | null {
+  if (message === undefined || message.trim() === '') {
+    return null;
+  }
+  const safe = safeMessage(message, secrets);
+  if (safe === LOAD_ERROR) {
+    return null;
+  }
+  return safe;
 }
 
 function safeMessage(

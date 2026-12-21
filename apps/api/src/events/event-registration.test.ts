@@ -159,6 +159,11 @@ describe('bindEvents', () => {
       bound.requirePublisher('shopping', purchased.name, 1).contract,
     ).toEqual(purchased);
     expect(bound.subscribersFor(purchased.name, 1)).toEqual([]);
+    expect(
+      bound
+        .subscribersFor('sample.note.saved', 1)
+        .map((entry) => entry.moduleId),
+    ).toEqual(['sample']);
   });
 });
 

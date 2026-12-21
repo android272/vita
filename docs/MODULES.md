@@ -30,7 +30,7 @@ This is the Phase 1 registry on `main`. It is not a plugin loader. External pack
 
 ### 2.1 Manifest
 
-`ModuleManifest` is `ApplicationContract` in `@vita/contracts` (`packages/contracts`). `parseModuleManifest` reads it. `GET /modules` still returns `ModuleSummary` from `@vita/types` and does not add these fields to the HTTP body.
+`ModuleManifest` is `ApplicationContract` in `@vita/contracts` (`packages/contracts`). `parseModuleManifest` reads it. `GET /modules` returns `ModuleSummary` from `@vita/types`, including `icon`, `categories`, `aliases`, route summaries, and setting summaries. It does not return command, widget, or search contracts. Those stay on their own routes.
 
 | Field             | Required | When omitted                            | Meaning                                                                                             |
 | ----------------- | -------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -75,9 +75,9 @@ Shipped manifests:
 | `meal-planning` | yes                              | `meal_plan:read`, `meal_plan:write` |
 | `shopping`      | yes                              | `shopping:read`, `shopping:write`   |
 | `food-log`      | yes                              | `food_log:read`, `food_log:write`   |
-| `sample`        | no                               | `sample:read`                       |
+| `sample`        | no                               | `sample:read`, `sample:write`       |
 
-`sample` is a reference enablement gate (`GET /sample`). It is not a kitchen feature. It is not the Wave 4 nine-contract reference module.
+`sample` is the reference module for the nine contracts. It starts disabled. It registers routes, commands, a widget, search, a setting, `sample.note.saved`, and `apps/api/prisma/schema/sample.prisma`. It is not a kitchen feature. Core does not branch on its id.
 
 The "starts enabled" bit is `defaultEnabled` on that module's manifest. Kitchen manifests set `true`. `sample` sets `false`. A row that already exists is left alone on startup, so a restart does not turn a module back on or off. Core does not keep a list of module ids.
 
@@ -134,11 +134,11 @@ Those keys are the instance tier and the module tier of unit settings (section 1
 
 ### 2.6 Web shell today
 
-The shell reads `GET /modules` through `createApiClient` in `packages/core`. Navigation lists modules whose `enabled` flag is true, in that response order. A disabled module is left out of the sidebar and the phone tab bar. Home stays. Opening a disabled module by URL shows that it is off. An unregistered id shows that no module has that id.
+The shell reads `GET /modules` through `createApiClient` in `packages/core`. Global navigation is Home, the app drawer, the workspace switcher, search, and Settings for instance admins. The phone bottom bar is those destinations, at most five, and does not list modules. `GET /modules` includes `icon`, `categories`, `aliases`, `routes`, and `settings` so the drawer and palette can group and search without a second catalog. A disabled module is left out of the drawer, switcher, palette, widgets, and search. Opening it by URL says it is turned off. An unregistered id says no module has that id.
+
+Home loads `GET /widgets` and `POST /widgets/:id/data`. The palette uses `GET /commands/match` and `GET /search`. Workspace restore uses `GET` and `PUT /workspace/:moduleId` and checks authorization again on the server. Non-sensitive drafts use `sessionStorage` at `vita.draft.<moduleId>.<draftId>`. The shell does not write `localStorage`.
 
 Instance admins use Settings → Modules, which calls `setModuleEnabled`. Members do not see Settings. The browser uses `NEXT_PUBLIC_API_URL`. `WEB_ORIGIN` is the CORS origin and includes the port.
-
-The target shell in [UX.md](UX.md) does not pin every enabled module into the tab bar. New shell work follows that document. Do not extend the current "list every enabled module" behavior as if it were the app drawer.
 
 ### 2.7 Stored enablement
 

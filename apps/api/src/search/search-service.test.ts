@@ -88,13 +88,15 @@ describe('search registration', () => {
     expect(() => registry.list()).toThrow(/not started/);
   });
 
-  it('binds the empty search catalog shipped in the monorepo', () => {
+  it('binds the sample search provider shipped in the monorepo', () => {
     expect(
       bindSearchProviders(
         loadMonorepoModules(repoRootFromModule(import.meta.url)),
         SEARCH_PROVIDERS,
-      ).list(),
-    ).toEqual([]);
+      )
+        .list()
+        .map((entry) => entry.contract.id),
+    ).toEqual(['sample.notes']);
   });
 });
 

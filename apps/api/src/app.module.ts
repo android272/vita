@@ -11,6 +11,7 @@ import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { SampleModule } from './modules/sample/sample.module.js';
 import { RegistryModule } from './registry/registry.module.js';
 import { SearchModule } from './search/search.module.js';
 import { SettingsModule } from './settings/settings.module.js';
@@ -25,6 +26,7 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
     PrismaModule,
     JobsModule,
     RegistryModule,
+    SampleModule,
     AuthModule,
     AuthorizationModule,
     CatalogModule,

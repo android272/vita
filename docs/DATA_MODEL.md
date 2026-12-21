@@ -53,6 +53,7 @@ Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/pr
 | `Nutrient`          | Instance-wide nutrient reference (`code`, `name`, `unit`). No `householdId` and no `deletedAt`.                                                                                |
 | `FoodNutrient`      | Amount of one nutrient per 100 g of a food. Optional.                                                                                                                          |
 | `FoodPortion`       | Portion mass in grams, with optional volume so density is explicit.                                                                                                            |
+| `SampleNote`        | Reference-module note. `householdId` required. Optional `fileAssetId` is a public id, not a Prisma relation to `FileAsset`. Soft delete.                                       |
 
 Identifiers are UUID `gen_random_uuid()`. User content uses `createdAt`, `updatedAt`, and soft delete via `deletedAt`. Instance configuration does not use `deletedAt`. Details: [data-conventions.md](data-conventions.md).
 
@@ -63,11 +64,7 @@ Schema files live in `apps/api/prisma/schema/`. `apps/api/prisma.config.ts` sets
 ```text
 apps/api/prisma/schema/
   core.prisma
-  recipes.prisma
-  pantry.prisma
-  meal-planning.prisma
-  shopping.prisma
-  food-log.prisma
+  sample.prisma
   <moduleId>.prisma
 ```
 

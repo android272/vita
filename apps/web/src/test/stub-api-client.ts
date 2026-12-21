@@ -30,6 +30,46 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     getFood: unimplemented('getFood'),
     updateFood: unimplemented('updateFood'),
     deleteFood: unimplemented('deleteFood'),
+    listCommands: async () => [],
+    matchCommands: async () => [],
+    dispatchCommand: unimplemented('dispatchCommand'),
+    listWidgets: async () => [],
+    loadWidgetData: unimplemented('loadWidgetData'),
+    searchRecords: async () => ({ query: '', hits: [] }),
+    readWorkspace: async () => ({
+      status: 'restored',
+      state: {
+        schemaVersion: 1,
+        destination: null,
+        selectedRecordId: null,
+        tabs: [],
+        filters: {},
+        sort: null,
+        scroll: null,
+      },
+    }),
+    writeWorkspace: async (_moduleId, state) => ({
+      status: 'restored',
+      state,
+    }),
+    readSetting: async (key) => emptySetting(key),
+    writeSetting: async (key, value) => ({
+      key,
+      value,
+      source: 'user',
+      declaredScope: 'user',
+    }),
+    listSampleNotes: async () => [],
+    createSampleNote: unimplemented('createSampleNote'),
     ...overrides,
   };
+}
+
+function emptySetting(key: string): {
+  key: string;
+  value: string;
+  source: 'default';
+  declaredScope: 'user';
+} {
+  return { key, value: '', source: 'default', declaredScope: 'user' };
 }

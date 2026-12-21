@@ -427,6 +427,20 @@ export class ModuleRegistryService implements OnModuleInit {
       version: manifest.version,
       permissions: [...manifest.permissions],
       enabled,
+      icon: manifest.icon,
+      categories: [...manifest.categories],
+      aliases: [...manifest.aliases],
+      routes: manifest.routes.map((route) => ({
+        id: route.id,
+        path: route.path,
+        label: route.label,
+        aliases: [...route.aliases],
+      })),
+      settings: manifest.settings.map((setting) => ({
+        key: setting.key,
+        description: setting.description,
+        scope: setting.scope,
+      })),
     };
   }
 }

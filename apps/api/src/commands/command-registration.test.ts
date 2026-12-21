@@ -88,12 +88,15 @@ describe('bindCommands', () => {
     expect(registry.list()).toHaveLength(1);
   });
 
-  it('binds the empty command catalog shipped in the monorepo', () => {
+  it('binds the sample commands shipped in the monorepo', () => {
     const bound = bindCommands(
       loadMonorepoModules(repoRootFromModule(import.meta.url)),
       COMMAND_HANDLERS,
     );
-    expect(bound.list()).toEqual([]);
+    expect(bound.list().map((entry) => entry.contract.id)).toEqual([
+      'sample.open-note',
+      'sample.remove-note',
+    ]);
   });
 });
 

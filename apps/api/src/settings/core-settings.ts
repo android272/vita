@@ -22,8 +22,52 @@ export const CORE_THEME_SETTING: SettingsContract = {
   writePermission: 'core:write',
 };
 
+/** Comma-separated module ids the person pinned. Empty means none. */
+export const PINNED_MODULES_KEY = 'core.pinnedModules';
+
+/** Comma-separated module ids opened recently. Empty means none. */
+export const RECENT_MODULES_KEY = 'core.recentModules';
+
+/** Comma-separated module ids whose workspaces are open. Empty means none. */
+export const OPEN_WORKSPACES_KEY = 'core.openWorkspaces';
+
+const MODULE_ID_LIST = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+const MAX_MODULE_IDS = 40;
+
+export const CORE_PINNED_MODULES_SETTING: SettingsContract = {
+  key: PINNED_MODULES_KEY,
+  scope: 'user',
+  type: 'string',
+  default: '',
+  description: 'Module ids pinned in the sidebar, separated by commas.',
+  writePermission: 'core:write',
+};
+
+export const CORE_RECENT_MODULES_SETTING: SettingsContract = {
+  key: RECENT_MODULES_KEY,
+  scope: 'user',
+  type: 'string',
+  default: '',
+  description: 'Module ids opened recently, separated by commas.',
+  writePermission: 'core:write',
+};
+
+export const CORE_OPEN_WORKSPACES_SETTING: SettingsContract = {
+  key: OPEN_WORKSPACES_KEY,
+  scope: 'user',
+  type: 'string',
+  default: '',
+  description: 'Module ids with an open workspace, separated by commas.',
+  writePermission: 'core:write',
+};
+
 /** Vita Core setting declarations. Module manifests are added beside these. */
-export const CORE_SETTINGS: readonly SettingsContract[] = [CORE_THEME_SETTING];
+export const CORE_SETTINGS: readonly SettingsContract[] = [
+  CORE_THEME_SETTING,
+  CORE_PINNED_MODULES_SETTING,
+  CORE_RECENT_MODULES_SETTING,
+  CORE_OPEN_WORKSPACES_SETTING,
+];
 
 export function coreSettingPermissions(): readonly string[] {
   return [...new Set(CORE_SETTINGS.map((setting) => setting.writePermission))];
@@ -59,6 +103,35 @@ export function assertThemeValue(value: JsonValue): void {
       THEME_SETTING_KEY,
       'Theme must be system, light, or dark.',
     );
+  }
+}
+
+export function assertModuleIdList(key: string, value: JsonValue): void {
+  if (typeof value !== 'string') {
+    throw new InvalidSettingValueError(key, 'Module list must be a string.');
+  }
+  if (value.length > 2000) {
+    throw new InvalidSettingValueError(key, 'Module list is too long.');
+  }
+  if (value.trim() === '') {
+    return;
+  }
+  const ids = value.split(',');
+  if (ids.length > MAX_MODULE_IDS) {
+    throw new InvalidSettingValueError(
+      key,
+      `Module list cannot contain more than ${MAX_MODULE_IDS} ids.`,
+    );
+  }
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (!MODULE_ID_LIST.test(id) || seen.has(id)) {
+      throw new InvalidSettingValueError(
+        key,
+        'Module list must be unique lowercase kebab-case ids separated by commas.',
+      );
+    }
+    seen.add(id);
   }
 }
 

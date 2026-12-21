@@ -1,6 +1,6 @@
 'use client';
 
-import type { ModuleSummary } from '@vita/core';
+import type { ApiClient, ModuleSummary } from '@vita/core';
 import { createContext, useContext } from 'react';
 
 export interface ModulesContextValue {
@@ -10,6 +10,8 @@ export interface ModulesContextValue {
   reload: () => void;
   /** Replaces one module in the list the shell already loaded. */
   applyModule: (module: ModuleSummary) => void;
+  /** The shell's API client. Null until the shell can build one. */
+  client: ApiClient | null;
 }
 
 export const ModulesContext = createContext<ModulesContextValue | null>(null);

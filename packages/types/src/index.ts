@@ -41,6 +41,21 @@ export type ApiHealthReport =
  * when the manifest omits the field. The manifest type is `ModuleManifest`
  * in `@vita/contracts`. Phase 1 does not enforce permissions.
  */
+/** A route the shell can offer as a destination. Authorization is checked again on open. */
+export interface ModuleRouteSummary {
+  id: string;
+  path: string;
+  label: string;
+  aliases: string[];
+}
+
+/** A declared setting the palette can name. The value is not included. */
+export interface ModuleSettingSummary {
+  key: string;
+  description: string;
+  scope: string;
+}
+
 export interface ModuleSummary {
   id: string;
   name: string;
@@ -48,6 +63,16 @@ export interface ModuleSummary {
   version: string;
   permissions: string[];
   enabled: boolean;
+  /** Lucide icon name. Omitted by older responses; the shell uses `box`. */
+  icon?: string;
+  /** Discovery categories. Omitted by older responses; the shell uses none. */
+  categories?: string[];
+  /** Alternate names for search. Omitted by older responses. */
+  aliases?: string[];
+  /** Destinations declared on the manifest. */
+  routes?: ModuleRouteSummary[];
+  /** Setting keys this module declares. Values stay on the settings API. */
+  settings?: ModuleSettingSummary[];
 }
 
 /**

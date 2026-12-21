@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactElement, ReactNode } from 'react';
 import { classes } from './classes.js';
 
 export interface NavModule {
@@ -17,6 +17,7 @@ export interface NavLinkRenderProps {
   className?: string;
   'aria-current'?: 'page';
   children: ReactNode;
+  onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }
 
 export type NavLinkComponent = (props: NavLinkRenderProps) => ReactElement;
@@ -130,10 +131,11 @@ function DefaultNavLink({
   href,
   className,
   children,
+  onClick,
   ...rest
 }: NavLinkRenderProps): ReactElement {
   return (
-    <a href={href} className={className} {...rest}>
+    <a href={href} className={className} onClick={onClick} {...rest}>
       {children}
     </a>
   );

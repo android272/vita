@@ -71,8 +71,9 @@ export function SettingsScreen(): ReactElement {
         className="flex flex-col gap-4"
       >
         <p className="leading-7 text-muted">
-          Turn a module on or off for the whole server. A module that is off
-          leaves the navigation.
+          Turn a module on or off for the whole household. A module that is off
+          leaves the app drawer, the switcher, search, and widgets. That is
+          Disabled. It is not Locked and it is not Hidden.
         </p>
         <FormAlert message={actionError} />
         {modules === null && loading ? (

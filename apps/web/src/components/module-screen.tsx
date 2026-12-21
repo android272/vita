@@ -3,6 +3,9 @@
 import type { ModuleSummary } from '@vita/core';
 import { EmptyState, ErrorState, LoadingState } from '@vita/ui';
 import { useEffect, type ReactElement } from 'react';
+import { usePageTitle } from '../lib/page-title';
+import { useModuleWorkspace } from '../lib/use-module-workspace';
+import { moduleScreenElement } from '../modules/screen-registry';
 import { useModules } from './modules-context';
 
 export interface ModuleScreenProps {
@@ -12,18 +15,6 @@ export interface ModuleScreenProps {
 export function ModuleScreen({ moduleId }: ModuleScreenProps): ReactElement {
   const { modules, errorMessage, loading, reload } = useModules();
   const found = findModule(modules, moduleId);
-  const title = found?.enabled === true ? found.name : null;
-
-  useEffect(() => {
-    if (title === null) {
-      return;
-    }
-    const previous = document.title;
-    document.title = `${title} · Vita`;
-    return () => {
-      document.title = previous;
-    };
-  }, [title]);
 
   if (modules === null && loading) {
     return <LoadingState label="Loading module" />;
@@ -49,15 +40,64 @@ export function ModuleScreen({ moduleId }: ModuleScreenProps): ReactElement {
     return (
       <EmptyState
         title={`${found.name} is turned off`}
-        message="Turn it on for this household and it will show in the navigation."
+        message="An administrator turned this module off for the household. That is not the same as locking it or tucking it away. Turn it on and it will show in the app drawer."
+      />
+    );
+  }
+
+  const registered = moduleScreenElement(found);
+  if (registered !== null) {
+    return registered;
+  }
+  return <GenericModule module={found} />;
+}
+
+function GenericModule({ module }: { module: ModuleSummary }): ReactElement {
+  usePageTitle(module.name);
+  const workspace = useModuleWorkspace(module.id);
+  const destination = workspace.state?.destination;
+  const phase = workspace.phase;
+  const save = workspace.save;
+  useEffect(() => {
+    if (phase !== 'ready' && phase !== 'landing') {
+      return;
+    }
+    if (destination === `/${module.id}`) {
+      return;
+    }
+    void save({
+      schemaVersion: 1,
+      destination: `/${module.id}`,
+      selectedRecordId: null,
+      tabs: [],
+      filters: {},
+      sort: null,
+      scroll: null,
+    });
+  }, [destination, module.id, phase, save]);
+
+  if (workspace.phase === 'loading') {
+    return <LoadingState label={`Restoring ${module.name}`} />;
+  }
+  if (workspace.phase === 'error') {
+    return (
+      <ErrorState
+        title="Could not restore this workspace"
+        message={workspace.error ?? 'Try again.'}
       />
     );
   }
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight">{found.name}</h1>
-      <p className="text-lg leading-7">{found.description}</p>
+      <h1 className="text-3xl font-semibold tracking-tight">{module.name}</h1>
+      <p className="text-lg leading-7">{module.description}</p>
+      {workspace.phase === 'landing' ? (
+        <p role="status">
+          Saved workspace was not restored
+          {workspace.reason === null ? '.' : ` (${workspace.reason}).`}
+        </p>
+      ) : null}
     </div>
   );
 }

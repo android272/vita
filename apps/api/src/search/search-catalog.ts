@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ModuleManifest } from '@vita/contracts';
+import { sampleSearchProviders } from '../modules/sample/sample.search.js';
 import {
   loadMonorepoModules,
   repoRootFromModule,
@@ -14,9 +15,10 @@ export { SEARCH_CATALOG, type SearchCatalog };
 
 /**
  * Composition root for search providers.
- * Core does not branch on module id. This wave ships no module providers.
+ * Core does not branch on module id.
  */
-export const SEARCH_PROVIDERS: readonly SearchProviderRegistration[] = [];
+export const SEARCH_PROVIDERS: readonly SearchProviderRegistration[] =
+  sampleSearchProviders();
 
 @Injectable()
 export class MonorepoSearchCatalog implements SearchCatalog {
