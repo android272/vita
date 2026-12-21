@@ -233,3 +233,16 @@ export interface ModuleUnitSystemDetail {
   overrides: UnitDimensionOverrides;
   effectiveSystems: UnitDimensionDefaults;
 }
+
+export {
+  FOOD_SOURCES,
+  isFoodSource,
+  type CreateFoodInput,
+  type FoodNutrientAmount,
+  type FoodNutrientInput,
+  type FoodPortionInput,
+  type FoodPortionRecord,
+  type FoodRecord,
+  type FoodSource,
+  type UpdateFoodInput,
+} from './food.js';

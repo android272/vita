@@ -287,3 +287,4 @@ Still open, and still listed in [DESIGN.md](../DESIGN.md): recipe import legalit
 - [UI.md](UI.md) — tokens, theme, icons.
 - [COMPONENTS.md](COMPONENTS.md) — shared interface components.
 - [DESIGN.md](../DESIGN.md) — product scope and phases.
+- [nutrition-data.md](nutrition-data.md) — food catalog, sources, and custom foods.

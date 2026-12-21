@@ -16,8 +16,11 @@ export { isUserRole } from '@vita/types';
 export type {
   ApiHealthReport,
   AuthProfile,
+  CreateFoodInput,
   CreatedUserResult,
+  FoodRecord,
   HealthStatus,
+  UpdateFoodInput,
   ModuleSummary,
   ModuleUnitSystemDetail,
   ModuleUnitSystemSetting,
