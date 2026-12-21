@@ -1,0 +1,347 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { FileAssetRecord } from '@vita/types';
+import { isFileAssetStatus } from '@vita/types';
+import { AuthorizationDeniedError } from '../authorization/authorization-decision.js';
+import {
+  AuthorizationService,
+  type AuthorizationPrincipal,
+} from '../authorization/authorization.service.js';
+import {
+  FILE_READ_PERMISSION,
+  FILE_WRITE_PERMISSION,
+  type CoreFilePermission,
+  type FileAssetScope,
+} from '../authorization/file-access.js';
+import type { FileAsset } from '../generated/prisma/client.js';
+import { extensionForMime } from './file-asset-limits.js';
+import {
+  FileAssetNotFoundError,
+  FileAssetRepository,
+  FileAssetStateError,
+} from './file-asset.repository.js';
+import {
+  FILE_STORAGE,
+  fileStorageKey,
+  type FileStorageBackend,
+} from './file-storage.js';
+import { inspectImage, renderThumbnail, sha256Hex } from './image-bytes.js';
+
+export interface FileActor {
+  userId: string;
+  /** Active household on the server session. Null when the session has none. */
+  householdId: string | null;
+}
+
+export interface UploadOptions {
+  personal: boolean;
+  /** Set only when the client sent a household id. */
+  clientHouseholdId?: string;
+  /** Content-Type the client declared. Null when the client did not send one. */
+  declaredMime: string | null;
+}
+
+export interface OpenedFile {
+  bytes: Buffer;
+  mimeType: string;
+  filename: string;
+}
+
+export type FileVariant = 'original' | 'thumbnail';
+
+/**
+ * Core photo storage.
+ * Create and complete are separate so a direct upload and a two-step upload
+ * share one path. Download and delete call AuthorizationService, then the
+ * asset scope: another household is denied, and a personal file is denied
+ * for every other user.
+ */
+@Injectable()
+export class FileAssetService {
+  constructor(
+    private readonly assets: FileAssetRepository,
+    private readonly authorization: AuthorizationService,
+    @Inject(FILE_STORAGE) private readonly storage: FileStorageBackend,
+  ) {}
+
+  async createUpload(
+    actor: FileActor,
+    options: Pick<UploadOptions, 'personal' | 'clientHouseholdId'>,
+  ): Promise<FileAssetRecord> {
+    const owner = await this.authorize(
+      actor,
+      FILE_WRITE_PERMISSION,
+      undefined,
+      options.clientHouseholdId,
+    );
+    const id = crypto.randomUUID();
+    const row = await this.assets.create({
+      id,
+      householdId: owner.householdId,
+      userId: options.personal ? owner.userId : null,
+      storageKey: fileStorageKey(owner.householdId, id, 'original'),
+      createdById: owner.userId,
+    });
+    return toRecord(row);
+  }
+
+  async completeUpload(
+    actor: FileActor,
+    id: string,
+    bytes: Buffer,
+    options: Pick<UploadOptions, 'declaredMime' | 'clientHouseholdId'>,
+  ): Promise<FileAssetRecord> {
+    const row = await this.requireRow(id);
+    await this.authorize(
+      actor,
+      FILE_WRITE_PERMISSION,
+      scopeOf(row),
+      options.clientHouseholdId,
+    );
+    if (row.status !== 'PENDING') {
+      throw new FileAssetStateError('This upload is already complete.');
+    }
+    const inspected = await inspectImage(bytes, options.declaredMime);
+    const thumbnail = await renderThumbnail(bytes);
+    const checksum = sha256Hex(bytes);
+    const thumbnailKey = fileStorageKey(row.householdId, row.id, 'thumbnail');
+    await this.storeOriginalAndThumbnail(
+      row.storageKey,
+      thumbnailKey,
+      bytes,
+      thumbnail,
+    );
+    try {
+      const completed = await this.assets.complete(row.id, {
+        mimeType: inspected.mimeType,
+        byteSize: bytes.length,
+        checksum,
+        thumbnailKey,
+      });
+      return toRecord(completed);
+    } catch (error: unknown) {
+      if (!(error instanceof FileAssetStateError)) {
+        await this.removeStored(row.storageKey, thumbnailKey);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Single-step upload. It creates a pending row and completes it.
+   * A failure discards that pending row.
+   */
+  async upload(
+    actor: FileActor,
+    bytes: Buffer,
+    options: UploadOptions,
+  ): Promise<FileAssetRecord> {
+    const created = await this.createUpload(actor, options);
+    try {
+      return await this.completeUpload(actor, created.id, bytes, options);
+    } catch (error: unknown) {
+      return await this.discardFailedUpload(created.id, error);
+    }
+  }
+
+  async get(
+    actor: FileActor,
+    id: string,
+    clientHouseholdId?: string,
+  ): Promise<FileAssetRecord> {
+    const row = await this.requireAuthorized(
+      actor,
+      id,
+      FILE_READ_PERMISSION,
+      clientHouseholdId,
+    );
+    return toRecord(row);
+  }
+
+  async open(
+    actor: FileActor,
+    id: string,
+    variant: FileVariant,
+    clientHouseholdId?: string,
+  ): Promise<OpenedFile> {
+    const row = await this.requireAuthorized(
+      actor,
+      id,
+      FILE_READ_PERMISSION,
+      clientHouseholdId,
+    );
+    if (
+      row.status !== 'READY' ||
+      row.mimeType === null ||
+      row.checksum === null
+    ) {
+      throw new FileAssetStateError('This upload is not complete.');
+    }
+    if (variant === 'thumbnail') {
+      if (row.thumbnailKey === null) {
+        throw new FileAssetStateError('This file has no thumbnail.');
+      }
+      const bytes = await this.storage.read(row.thumbnailKey);
+      return {
+        bytes,
+        mimeType: 'image/webp',
+        filename: `${row.id}.webp`,
+      };
+    }
+    const bytes = await this.storage.read(row.storageKey);
+    const checksum = sha256Hex(bytes);
+    if (checksum !== row.checksum) {
+      throw new Error(
+        'Stored file checksum does not match the FileAsset record.',
+      );
+    }
+    return {
+      bytes,
+      mimeType: row.mimeType,
+      filename: `${row.id}.${extensionForMime(row.mimeType)}`,
+    };
+  }
+
+  async delete(
+    actor: FileActor,
+    id: string,
+    clientHouseholdId?: string,
+  ): Promise<FileAssetRecord> {
+    const row = await this.requireAuthorized(
+      actor,
+      id,
+      FILE_WRITE_PERMISSION,
+      clientHouseholdId,
+    );
+    const keys = [row.storageKey];
+    if (row.thumbnailKey !== null) {
+      keys.push(row.thumbnailKey);
+    }
+    for (const key of keys) {
+      await this.storage.delete(key);
+    }
+    const deleted = await this.assets.softDelete(row.id);
+    return toRecord(deleted);
+  }
+
+  private async requireAuthorized(
+    actor: FileActor,
+    id: string,
+    permission: CoreFilePermission,
+    clientHouseholdId: string | undefined,
+  ): Promise<FileAsset> {
+    const row = await this.requireRow(id);
+    await this.authorize(actor, permission, scopeOf(row), clientHouseholdId);
+    return row;
+  }
+
+  private async requireRow(id: string): Promise<FileAsset> {
+    const row = await this.assets.findActive(id);
+    if (row === null) {
+      throw new FileAssetNotFoundError();
+    }
+    return row;
+  }
+
+  private async authorize(
+    actor: FileActor,
+    permission: CoreFilePermission,
+    asset: FileAssetScope | undefined,
+    clientHouseholdId: string | undefined,
+  ): Promise<{ userId: string; householdId: string }> {
+    const principal: AuthorizationPrincipal = {
+      userId: actor.userId,
+      activeHouseholdId: actor.householdId,
+    };
+    const decision = await this.authorization.authorizeFileAccess(principal, {
+      permission,
+      ...(asset === undefined ? {} : { asset }),
+      ...(clientHouseholdId === undefined ? {} : { clientHouseholdId }),
+    });
+    if (!decision.allowed) {
+      throw new AuthorizationDeniedError(decision);
+    }
+    const householdId = decision.request.householdId;
+    if (householdId === null || householdId.trim() === '') {
+      throw new Error('File access was allowed without a household.');
+    }
+    return { userId: decision.request.userId, householdId };
+  }
+
+  private async storeOriginalAndThumbnail(
+    storageKey: string,
+    thumbnailKey: string,
+    bytes: Buffer,
+    thumbnail: Buffer,
+  ): Promise<void> {
+    await this.storage.write(storageKey, bytes);
+    try {
+      await this.storage.write(thumbnailKey, thumbnail);
+    } catch (error: unknown) {
+      await this.removeStored(storageKey);
+      throw error;
+    }
+  }
+
+  private async removeStored(...keys: string[]): Promise<void> {
+    const failures: unknown[] = [];
+    for (const key of keys) {
+      try {
+        await this.storage.delete(key);
+      } catch (error: unknown) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) {
+      const first = failures[0];
+      const detail = first instanceof Error ? first.message : 'Cleanup failed.';
+      throw new Error(`Could not remove stored bytes: ${detail}`, {
+        cause: first,
+      });
+    }
+  }
+
+  private async discardFailedUpload(
+    id: string,
+    error: unknown,
+  ): Promise<never> {
+    try {
+      await this.assets.discardPending(id);
+    } catch (cleanup: unknown) {
+      const reason = error instanceof Error ? error.message : 'Upload failed.';
+      const extra =
+        cleanup instanceof Error ? cleanup.message : 'Cleanup failed.';
+      throw new Error(
+        `${reason} The incomplete upload could not be discarded: ${extra}`,
+        { cause: cleanup },
+      );
+    }
+    throw error;
+  }
+}
+
+function scopeOf(row: FileAsset): FileAssetScope {
+  return {
+    assetId: row.id,
+    householdId: row.householdId,
+    userId: row.userId,
+  };
+}
+
+export function toRecord(row: FileAsset): FileAssetRecord {
+  if (!isFileAssetStatus(row.status)) {
+    throw new Error(`FileAsset ${row.id} has an unknown status.`);
+  }
+  return {
+    id: row.id,
+    householdId: row.householdId,
+    userId: row.userId,
+    mimeType: row.mimeType,
+    byteSize: row.byteSize,
+    checksum: row.checksum,
+    status: row.status,
+    hasThumbnail: row.thumbnailKey !== null,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}

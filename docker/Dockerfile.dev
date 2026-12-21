@@ -10,7 +10,7 @@ ENV DO_NOT_TRACK=1 \
     npm_config_package_import_method=copy
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates git \
+    && apt-get install -y --no-install-recommends ca-certificates git libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
     && corepack enable \
     && corepack prepare pnpm@10.33.4 --activate \

@@ -178,15 +178,33 @@ Owner: Vita Core. Issue #25.
 
 Modules MUST NOT build their own upload stack, object storage client, or photo table of bytes.
 
-The service provides create-upload, complete, authorize-download, and delete. A row holds:
+The service provides create-upload, complete, authorize-download, and delete. A direct upload calls create and then complete. A row holds:
 
 - UUID id.
 - Owner scope: `householdId` and, when the file is personal, `userId`.
-- Storage key on the self-hosted volume. No required cloud bucket.
-- MIME type, byte size, checksum.
+- `storageKey` on the self-hosted volume, plus optional `thumbnailKey`. Both are server-generated. No required cloud bucket. Bytes are not stored in the row.
+- MIME type, byte size, and SHA-256 `checksum` of the stored original bytes. These are null while `status` is `PENDING` and set when `status` is `READY`.
 - `createdById`, timestamps, `deletedAt` for user content.
 
-Domain rows store the asset id. A URL or id is not authorization. Download checks `AuthorizationService` and the asset scope. Bytes do not go in domain tables.
+Allowed uploads are JPEG, PNG, and WebP. The service checks the file header and decodes the image. A declared Content-Type that does not match the bytes is rejected. The maximum size is 10 MiB. A thumbnail is a WebP no wider or taller than 512 pixels.
+
+HTTP routes require a session. The user and active household come from that session.
+
+| Method   | Path                   | Purpose                                                                            |
+| -------- | ---------------------- | ---------------------------------------------------------------------------------- |
+| `POST`   | `/files`               | Multipart field `file`. Optional `personal` (`true` or `false`) and `householdId`. |
+| `POST`   | `/files/uploads`       | Create a pending upload. JSON body, same optional fields.                          |
+| `POST`   | `/files/:id/content`   | Complete a pending upload. Multipart field `file`.                                 |
+| `GET`    | `/files/:id`           | Metadata. The storage key is not included.                                         |
+| `GET`    | `/files/:id/content`   | Original bytes.                                                                    |
+| `GET`    | `/files/:id/thumbnail` | Thumbnail bytes.                                                                   |
+| `DELETE` | `/files/:id`           | Soft-delete the row and remove the stored bytes.                                   |
+
+A missing session is 401. Download and delete call `AuthorizationService` and then the asset scope. Another household is denied. A personal file (`userId` set) is denied for every other user, including members of the same household. Those denials use the same not-found response as a missing id. A client `householdId` that does not match the session is 403.
+
+`UPLOADS_DIR` is the directory inside the API container. Development compose mounts the `uploads_data` volume there and defaults to `/data/uploads`. Production compose mounts `uploads_data` at `/app/uploads` and sets `UPLOADS_DIR` to that path.
+
+Domain rows store the asset id. A URL or id is not authorization. Bytes do not go in domain tables.
 
 Backup of the volume is part of the still-open backup procedure in [DESIGN.md](../DESIGN.md). The service interface does not wait on that procedure.
 

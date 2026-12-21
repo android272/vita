@@ -335,6 +335,13 @@ export {
   type WorkspaceStateBody,
 } from './platform.js';
 export {
+  FILE_ASSET_STATUSES,
+  isFileAssetStatus,
+  type CreateFileUploadInput,
+  type FileAssetRecord,
+  type FileAssetStatus,
+} from './file-asset.js';
+export {
   FOOD_SOURCES,
   isFoodSource,
   type CreateFoodInput,

@@ -383,7 +383,7 @@ await this.authorization.authorizeFileDownload(principal, {
 
 `commandDecision` and `widgetDecision` are the same `AuthorizationDecision`. Omit a widget or search row when `allowed` is false. The principal is the server session, or the actor the server stored when that person was signed in.
 
-A widget or search provider that returns shopping rows passes `resource: { type: 'shopping-item', id }` on each row. `authorizeFileDownload` records the asset id. Byte access still goes through `FileAsset` when that service exists. An event is not a grant: the subscriber loads current rows through the owner's service and calls `authorizeSubscriber`.
+A widget or search provider that returns shopping rows passes `resource: { type: 'shopping-item', id }` on each row. `authorizeFileDownload` records the asset id for a module permission. Byte access goes through `FileAssetService`, which calls `authorizeFileAccess` and checks the asset scope. An event is not a grant: the subscriber loads current rows through the owner's service and calls `authorizeSubscriber`.
 
 UI may hide an action the service would deny. The server still checks.
 

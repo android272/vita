@@ -23,7 +23,7 @@ ENV DO_NOT_TRACK=1 \
     PATH="/pnpm:$PATH"
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates openssl \
+    && apt-get install -y --no-install-recommends ca-certificates openssl libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
     && corepack enable \
     && corepack prepare pnpm@10.33.4 --activate \
@@ -70,8 +70,9 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
+# sharp's bundled libvips needs libgomp when the API decodes a photo.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates openssl \
+    && apt-get install -y --no-install-recommends ca-certificates openssl libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=deps /app /app
