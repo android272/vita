@@ -22,6 +22,9 @@ model Recipe {
   /// Optional display override. Null inherits the module, then the instance.
   unitSystem   UnitSystem?
   tags         String[]           @default([])
+  /// Public id of a Core FileAsset. Null when the recipe has no photo.
+  /// There is no relation to FileAsset. Read and write go through FileAssetService.
+  photoFileAssetId String?        @db.Uuid
   createdById  String?            @db.Uuid
   createdAt    DateTime           @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime           @updatedAt @db.Timestamptz(6)

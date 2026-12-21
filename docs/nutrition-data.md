@@ -97,3 +97,15 @@ Nutrient amounts are stored per 100 g. The function converts each ingredient to 
 - Count units (`each`, `pinch`, `dash`, `clove`, `slice`) and other portion names use the matching portion's `gramWeight`. A description such as `2 slices` is the weight of two of that portion. Portion ids match before descriptions.
 
 The result status is `complete` or `partial`. `complete` means every ingredient was included and the serving count was usable. A partial result lists every problem in `issues` and on the ingredient: missing food, duplicate food, non-positive or non-finite quantity, unknown unit, length unit, volume with no portion and no density, unknown or ambiguous portion, invalid portion or density, missing or invalid nutrient, or an invalid serving count. Ingredients that cannot be converted are left out of the totals. A nutrient line is `partial` when any ingredient did not contribute to it, including an ingredient that failed earlier, so a total is never presented as complete when something was skipped. Invalid servings still return per-recipe totals and set per-serving totals to null. Amounts are binary64 numbers, the same kind `@vita/units` returns, and are not rounded for display.
+
+## Recipe nutrition endpoint
+
+`GET /recipes/:id/nutrition` is the kitchen HTTP wrapper. It loads the recipe for the session household and `moduleId = recipes`, loads each linked `Food` through the catalog service, and calls `calculateRecipeNutrition`. It does not read staging and does not call USDA. An ingredient with no `foodId`, or a `foodId` the household can no longer read, is passed through as a missing food.
+
+`perRecipe` is the ingredient total. It does not change when servings change. `perServing` is `perRecipe` divided by the servings count. With no query, that count is the stored `Recipe.servings`. A `servings` query uses that value instead and does not write the recipe or its ingredient quantities. The response names both: `storedServings` is the row, `servings` is the divisor, and `servingsSource` is `stored` or `query`. Updating the recipe's servings and calling the endpoint again uses the new stored count.
+
+`status` is `complete` or `partial`. `issues` lists every ingredient or nutrient that could not be calculated, and each ingredient line repeats its own `issues`. An ingredient with no Food link uses `MISSING_FOOD` and the message says it has no Food link. A volume quantity with no matching portion and no density uses `MISSING_VOLUME_CONVERSION`.
+
+A missing session is `401`. A disabled recipes module is `404`. Another household, or a row stored under another `moduleId`, is `404`. A `householdId` query that does not match the session is `403`. An unusable `servings` query is `400`.
+
+`RecipeNutritionResponse`, `RecipeResponse`, and `RecipePhoto` are the shared types in `@vita/types`.

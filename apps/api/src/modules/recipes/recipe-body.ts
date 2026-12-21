@@ -46,6 +46,8 @@ const UPDATE_KEYS = [
 
 const SEARCH_KEYS = ['q', 'tag', 'maxTotalMinutes', 'householdId'] as const;
 
+const NUTRITION_KEYS = ['servings', 'householdId'] as const;
+
 const RECIPE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -144,6 +146,35 @@ export function parseRecipeSearch(query: {
         : requireMaxMinutes(readMinutes(max, 'Max total time')),
   };
   return { filter, ...claim(record) };
+}
+
+export interface ParsedNutritionQuery {
+  clientHouseholdId?: string;
+  /** Set when the client sent `servings`. That value replaces the stored divisor. */
+  servings?: string;
+}
+
+/**
+ * `GET /recipes/:id/nutrition` query.
+ * `servings`, when present, is the per-serving divisor and is not stored.
+ */
+export function parseNutritionQuery(query: {
+  [key: string]: unknown;
+}): ParsedNutritionQuery {
+  const record = requireObject(query, 'Nutrition query must be a query.');
+  for (const value of Object.values(record)) {
+    if (Array.isArray(value)) {
+      throw new RecipeInputError(
+        'Nutrition query fields must be single values.',
+      );
+    }
+  }
+  rejectOutsideFields(record, NUTRITION_KEYS, 'Nutrition query');
+  const parsed: ParsedNutritionQuery = { ...claim(record) };
+  if (record.servings !== undefined) {
+    parsed.servings = readServings(record.servings);
+  }
+  return parsed;
 }
 
 export function parseRecipeId(id: string): string {

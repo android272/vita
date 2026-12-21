@@ -88,6 +88,8 @@ export interface RecipeRecord {
   sourceUrl: string | null;
   unitSystem: RecipeUnitSystem | null;
   tags: readonly string[];
+  /** Public id of a Core FileAsset. Null when the recipe has no photo. */
+  photoFileAssetId: string | null;
   ingredients: readonly RecipeIngredientRecord[];
   steps: readonly RecipeStepRecord[];
   createdById: string | null;

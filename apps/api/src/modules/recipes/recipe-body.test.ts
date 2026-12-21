@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { RecipeInputError } from './recipe.error.js';
 import {
   parseCreateRecipe,
+  parseNutritionQuery,
   parseRecipeId,
   parseRecipeSearch,
   parseUpdateRecipe,
@@ -189,6 +190,28 @@ describe('recipe request validation', () => {
       /from 0 to/,
     );
     expect(() => parseRecipeSearch({ tag: ['a', 'b'] })).toThrow(
+      /single values/,
+    );
+  });
+
+  it('accepts a nutrition servings override and rejects extra query fields', () => {
+    expect(parseNutritionQuery({})).toEqual({});
+    expect(parseNutritionQuery({ servings: '4.50' })).toEqual({
+      servings: '4.5',
+    });
+    expect(
+      parseNutritionQuery({
+        servings: '2',
+        householdId: '11111111-1111-4111-8111-111111111111',
+      }).clientHouseholdId,
+    ).toBe('11111111-1111-4111-8111-111111111111');
+    expect(() => parseNutritionQuery({ servings: '0' })).toThrow(
+      /greater than zero/,
+    );
+    expect(() => parseNutritionQuery({ moduleId: 'apothecary' })).toThrow(
+      /moduleId is assigned/,
+    );
+    expect(() => parseNutritionQuery({ servings: ['1', '2'] })).toThrow(
       /single values/,
     );
   });

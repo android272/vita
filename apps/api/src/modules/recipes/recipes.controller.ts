@@ -10,55 +10,34 @@ import {
   Post,
   Query,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import type {
+  RecipeListResponse,
+  RecipeNutritionResponse,
+  RecipeResponse,
+} from '@vita/types';
 import { AuthGuard } from '../../auth/auth.guard.js';
 import { AuthorizationService } from '../../authorization/authorization.service.js';
+import {
+  declaredMime,
+  FileAssetInputError,
+} from '../../files/file-asset-http.js';
+import { ImageUploadInterceptor, readUpload } from '../../files/file-upload.js';
 import { RequireModule } from '../../registry/require-module.js';
 import {
   parseCreateRecipe,
+  parseNutritionQuery,
   parseRecipeId,
   parseRecipeSearch,
   parseUpdateRecipe,
 } from './recipe-body.js';
 import { rethrowRecipe } from './recipe-http.js';
+import { toRecipeResponse } from './recipe-response.js';
 import type { RecipeRecord } from './recipe.js';
 import { RecipeService } from './recipe.service.js';
-
-export interface RecipeIngredientBody {
-  id: string;
-  position: number;
-  quantity: string;
-  unit: string;
-  foodId: string | null;
-  name: string;
-  note: string | null;
-}
-
-export interface RecipeStepBody {
-  id: string;
-  position: number;
-  text: string;
-}
-
-export interface RecipeBody {
-  id: string;
-  householdId: string;
-  moduleId: string;
-  title: string;
-  description: string | null;
-  prepMinutes: number | null;
-  cookMinutes: number | null;
-  servings: string;
-  sourceUrl: string | null;
-  unitSystem: 'IMPERIAL' | 'METRIC' | null;
-  tags: readonly string[];
-  ingredients: RecipeIngredientBody[];
-  steps: RecipeStepBody[];
-  createdById: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
 
 /**
  * Kitchen recipes. Enablement is `@RequireModule`. Permission is
@@ -78,7 +57,7 @@ export class RecipesController {
   async list(
     @Req() request: { user?: unknown },
     @Query() query: { [key: string]: unknown },
-  ): Promise<{ recipes: RecipeBody[] }> {
+  ): Promise<RecipeListResponse> {
     try {
       const parsed = parseRecipeSearch(query);
       const actor = await this.allow(
@@ -90,7 +69,16 @@ export class RecipesController {
         { householdId: actor.householdId },
         parsed.filter,
       );
-      return { recipes: recipes.map(toBody) };
+      const photos = await this.recipes.readPhotos(actor, recipes);
+      return {
+        recipes: recipes.map((recipe) => {
+          const photo = photos.get(recipe.id);
+          if (photo === undefined) {
+            throw new Error(`Recipe ${recipe.id} photo was not loaded.`);
+          }
+          return toRecipeResponse(recipe, photo);
+        }),
+      };
     } catch (error: unknown) {
       rethrowRecipe(error);
     }
@@ -101,7 +89,7 @@ export class RecipesController {
   async create(
     @Req() request: { user?: unknown },
     @Body() body: unknown,
-  ): Promise<RecipeBody> {
+  ): Promise<RecipeResponse> {
     try {
       const parsed = parseCreateRecipe(body);
       const actor = await this.allow(
@@ -114,7 +102,7 @@ export class RecipesController {
         parsed.draft,
         actor.userId,
       );
-      return toBody(recipe);
+      return this.respond(actor, recipe);
     } catch (error: unknown) {
       rethrowRecipe(error);
     }
@@ -125,7 +113,7 @@ export class RecipesController {
     @Req() request: { user?: unknown },
     @Param('id') id: string,
     @Query('householdId') householdId?: string | string[],
-  ): Promise<RecipeBody> {
+  ): Promise<RecipeResponse> {
     try {
       const recipeId = parseRecipeId(id);
       const actor = await this.allow(
@@ -137,7 +125,31 @@ export class RecipesController {
         { householdId: actor.householdId },
         recipeId,
       );
-      return toBody(recipe);
+      return this.respond(actor, recipe);
+    } catch (error: unknown) {
+      rethrowRecipe(error);
+    }
+  }
+
+  @Get(':id/nutrition')
+  async nutrition(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @Query() query: { [key: string]: unknown },
+  ): Promise<RecipeNutritionResponse> {
+    try {
+      const recipeId = parseRecipeId(id);
+      const parsed = parseNutritionQuery(query);
+      const actor = await this.allow(
+        request,
+        'recipes:read',
+        parsed.clientHouseholdId,
+      );
+      return await this.recipes.nutrition(
+        { householdId: actor.householdId },
+        recipeId,
+        parsed.servings,
+      );
     } catch (error: unknown) {
       rethrowRecipe(error);
     }
@@ -148,7 +160,7 @@ export class RecipesController {
     @Req() request: { user?: unknown },
     @Param('id') id: string,
     @Body() body: unknown,
-  ): Promise<RecipeBody> {
+  ): Promise<RecipeResponse> {
     try {
       const recipeId = parseRecipeId(id);
       const parsed = parseUpdateRecipe(body);
@@ -162,7 +174,63 @@ export class RecipesController {
         recipeId,
         parsed.update,
       );
-      return toBody(recipe);
+      return this.respond(actor, recipe);
+    } catch (error: unknown) {
+      rethrowRecipe(error);
+    }
+  }
+
+  @Post(':id/photo')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(ImageUploadInterceptor)
+  async attachPhoto(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @UploadedFile() file: unknown,
+    @Query('householdId') householdId?: string | string[],
+  ): Promise<RecipeResponse> {
+    try {
+      const recipeId = parseRecipeId(id);
+      const actor = await this.allow(
+        request,
+        'recipes:write',
+        claimFromQuery(householdId),
+      );
+      const upload = requireUpload(file);
+      const recipe = await this.recipes.attachPhoto(
+        { householdId: actor.householdId },
+        recipeId,
+        actor.userId,
+        {
+          bytes: upload.buffer,
+          declaredMime: declaredMime(upload.mimetype),
+        },
+      );
+      return this.respond(actor, recipe);
+    } catch (error: unknown) {
+      rethrowRecipe(error);
+    }
+  }
+
+  @Delete(':id/photo')
+  async removePhoto(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @Query('householdId') householdId?: string | string[],
+  ): Promise<RecipeResponse> {
+    try {
+      const recipeId = parseRecipeId(id);
+      const actor = await this.allow(
+        request,
+        'recipes:write',
+        claimFromQuery(householdId),
+      );
+      const recipe = await this.recipes.removePhoto(
+        { householdId: actor.householdId },
+        recipeId,
+        actor.userId,
+      );
+      return this.respond(actor, recipe);
     } catch (error: unknown) {
       rethrowRecipe(error);
     }
@@ -182,7 +250,11 @@ export class RecipesController {
         'recipes:write',
         claimFromQuery(householdId),
       );
-      await this.recipes.remove({ householdId: actor.householdId }, recipeId);
+      await this.recipes.remove(
+        { householdId: actor.householdId },
+        recipeId,
+        actor.userId,
+      );
     } catch (error: unknown) {
       rethrowRecipe(error);
     }
@@ -204,6 +276,14 @@ export class RecipesController {
     }
     return { householdId, userId: allowance.request.userId };
   }
+
+  private async respond(
+    actor: { userId: string; householdId: string },
+    recipe: RecipeRecord,
+  ): Promise<RecipeResponse> {
+    const photo = await this.recipes.readPhoto(actor, recipe);
+    return toRecipeResponse(recipe, photo);
+  }
 }
 
 function claimFromQuery(
@@ -219,35 +299,14 @@ function claimFromQuery(
   return householdId;
 }
 
-function toBody(recipe: RecipeRecord): RecipeBody {
-  return {
-    id: recipe.id,
-    householdId: recipe.householdId,
-    moduleId: recipe.moduleId,
-    title: recipe.title,
-    description: recipe.description,
-    prepMinutes: recipe.prepMinutes,
-    cookMinutes: recipe.cookMinutes,
-    servings: recipe.servings,
-    sourceUrl: recipe.sourceUrl,
-    unitSystem: recipe.unitSystem,
-    tags: recipe.tags,
-    ingredients: recipe.ingredients.map((ingredient) => ({
-      id: ingredient.id,
-      position: ingredient.position,
-      quantity: ingredient.quantity,
-      unit: ingredient.unit,
-      foodId: ingredient.foodId,
-      name: ingredient.name,
-      note: ingredient.note,
-    })),
-    steps: recipe.steps.map((step) => ({
-      id: step.id,
-      position: step.position,
-      text: step.text,
-    })),
-    createdById: recipe.createdById,
-    createdAt: recipe.createdAt.toISOString(),
-    updatedAt: recipe.updatedAt.toISOString(),
-  };
+function requireUpload(file: unknown): { buffer: Buffer; mimetype: string } {
+  try {
+    return readUpload(file);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Choose a JPEG, PNG, or WebP image.';
+    throw new FileAssetInputError(message);
+  }
 }
