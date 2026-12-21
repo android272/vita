@@ -21,6 +21,7 @@ export default defineConfig({
       'test/unit-system.e2e-spec.ts',
       'test/foods.e2e-spec.ts',
       'test/food-search.e2e-spec.ts',
+      'test/recipes.e2e-spec.ts',
       'test/settings.e2e-spec.ts',
       'test/platform.e2e-spec.ts',
       'test/files.e2e-spec.ts',

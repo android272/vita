@@ -9,7 +9,27 @@
   "categories": ["kitchen"],
   "aliases": ["cookbook", "cooking"],
   "permissions": ["recipes:read", "recipes:write"],
-  "routes": [],
+  "routes": [
+    {
+      "id": "recipes.list",
+      "path": "/recipes",
+      "label": "Recipes",
+      "aliases": ["cookbook", "search recipes"],
+      "permission": "recipes:read",
+      "deepLink": true,
+      "workspaceRestore": "landing"
+    },
+    {
+      "id": "recipes.detail",
+      "path": "/recipes/:id",
+      "label": "Recipe",
+      "aliases": ["recipe"],
+      "permission": "recipes:read",
+      "deepLink": true,
+      "workspaceRestore": "restore",
+      "parent": "recipes.list"
+    }
+  ],
   "commands": [],
   "widgets": [],
   "searchProviders": [],

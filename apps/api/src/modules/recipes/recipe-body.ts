@@ -1,0 +1,188 @@
+import { readClientHouseholdId } from '../../authorization/client-household.js';
+import { RecipeInputError } from './recipe.error.js';
+import type { RecipeDraft, RecipeSearch, RecipeUpdate } from './recipe.js';
+import {
+  readDescription,
+  readIngredientList,
+  readMinutes,
+  readSearchTag,
+  readSearchText,
+  readServings,
+  readSourceUrl,
+  readStepList,
+  readTags,
+  readTitle,
+  readUnitSystem,
+  rejectOutsideFields,
+} from './recipe-validation.js';
+
+const CREATE_KEYS = [
+  'title',
+  'description',
+  'prepMinutes',
+  'cookMinutes',
+  'servings',
+  'sourceUrl',
+  'unitSystem',
+  'tags',
+  'ingredients',
+  'steps',
+  'householdId',
+] as const;
+
+const UPDATE_KEYS = [
+  'title',
+  'description',
+  'prepMinutes',
+  'cookMinutes',
+  'servings',
+  'sourceUrl',
+  'unitSystem',
+  'tags',
+  'ingredients',
+  'steps',
+  'householdId',
+] as const;
+
+const SEARCH_KEYS = ['q', 'tag', 'maxTotalMinutes', 'householdId'] as const;
+
+const RECIPE_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface ParsedRecipeCreate {
+  draft: RecipeDraft;
+  clientHouseholdId?: string;
+}
+
+export interface ParsedRecipeUpdate {
+  update: RecipeUpdate;
+  clientHouseholdId?: string;
+}
+
+export interface ParsedRecipeSearch {
+  filter: RecipeSearch;
+  clientHouseholdId?: string;
+}
+
+export function parseCreateRecipe(body: unknown): ParsedRecipeCreate {
+  const record = requireObject(body, 'Recipe body must be a JSON object.');
+  rejectOutsideFields(record, CREATE_KEYS, 'Recipe body');
+  const draft: RecipeDraft = {
+    title: readTitle(record.title),
+    description: readDescription(optional(record, 'description')),
+    prepMinutes: readMinutes(optional(record, 'prepMinutes'), 'Prep time'),
+    cookMinutes: readMinutes(optional(record, 'cookMinutes'), 'Cook time'),
+    servings: readServings(record.servings),
+    sourceUrl: readSourceUrl(optional(record, 'sourceUrl')),
+    unitSystem: readUnitSystem(optional(record, 'unitSystem')),
+    tags: readTags(record.tags === undefined ? [] : record.tags),
+    ingredients: readIngredientList(
+      record.ingredients === undefined ? [] : record.ingredients,
+    ),
+    steps: readStepList(record.steps === undefined ? [] : record.steps),
+  };
+  return { draft, ...claim(record) };
+}
+
+export function parseUpdateRecipe(body: unknown): ParsedRecipeUpdate {
+  const record = requireObject(body, 'Recipe body must be a JSON object.');
+  rejectOutsideFields(record, UPDATE_KEYS, 'Recipe body');
+  const update: RecipeUpdate = {};
+  if (has(record, 'title')) {
+    update.title = readTitle(record.title);
+  }
+  if (has(record, 'description')) {
+    update.description = readDescription(record.description);
+  }
+  if (has(record, 'prepMinutes')) {
+    update.prepMinutes = readMinutes(record.prepMinutes, 'Prep time');
+  }
+  if (has(record, 'cookMinutes')) {
+    update.cookMinutes = readMinutes(record.cookMinutes, 'Cook time');
+  }
+  if (has(record, 'servings')) {
+    update.servings = readServings(record.servings);
+  }
+  if (has(record, 'sourceUrl')) {
+    update.sourceUrl = readSourceUrl(record.sourceUrl);
+  }
+  if (has(record, 'unitSystem')) {
+    update.unitSystem = readUnitSystem(record.unitSystem);
+  }
+  if (has(record, 'tags')) {
+    update.tags = readTags(record.tags);
+  }
+  if (has(record, 'ingredients')) {
+    update.ingredients = readIngredientList(record.ingredients);
+  }
+  if (has(record, 'steps')) {
+    update.steps = readStepList(record.steps);
+  }
+  if (Object.keys(update).length === 0) {
+    throw new RecipeInputError('Recipe update must include a field to change.');
+  }
+  return { update, ...claim(record) };
+}
+
+export function parseRecipeSearch(query: {
+  [key: string]: unknown;
+}): ParsedRecipeSearch {
+  const record = requireObject(query, 'Recipe search must be a query.');
+  for (const value of Object.values(record)) {
+    if (Array.isArray(value)) {
+      throw new RecipeInputError('Recipe search fields must be single values.');
+    }
+  }
+  rejectOutsideFields(record, SEARCH_KEYS, 'Recipe search');
+  const max = record.maxTotalMinutes;
+  const filter: RecipeSearch = {
+    query: readSearchText(record.q),
+    tag: readSearchTag(record.tag),
+    maxTotalMinutes:
+      max === undefined
+        ? null
+        : requireMaxMinutes(readMinutes(max, 'Max total time')),
+  };
+  return { filter, ...claim(record) };
+}
+
+export function parseRecipeId(id: string): string {
+  if (!RECIPE_ID.test(id)) {
+    throw new RecipeInputError('Recipe id must be a UUID.');
+  }
+  return id.toLowerCase();
+}
+
+function requireMaxMinutes(value: number | null): number {
+  if (value === null) {
+    throw new RecipeInputError(
+      'Max total time must be a whole number of minutes or null.',
+    );
+  }
+  return value;
+}
+
+function claim(record: Record<string, unknown>): {
+  clientHouseholdId?: string;
+} {
+  const household = readClientHouseholdId(record);
+  return household.supplied ? { clientHouseholdId: household.householdId } : {};
+}
+
+function optional(record: Record<string, unknown>, key: string): unknown {
+  return record[key] === undefined ? null : record[key];
+}
+
+function has(record: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+function requireObject(
+  value: unknown,
+  message: string,
+): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new RecipeInputError(message);
+  }
+  return value as Record<string, unknown>;
+}

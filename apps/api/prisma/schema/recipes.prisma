@@ -1,0 +1,69 @@
+// The recipes module owns this file.
+// Recipe is the shared recipe and formula engine. moduleId isolates books.
+// Phase 1 kitchen endpoints use moduleId "recipes". Later books call the
+// same service with their own moduleId. They do not add a second recipe table.
+// foodId is a public id of a Core Food. Read it through FoodService.
+// There is no relation to Food, Household, or User.
+
+/// A household recipe or formula.
+/// Kitchen list, search, get, create, update, and delete use moduleId "recipes".
+/// A row stored under another moduleId is not visible through those endpoints.
+model Recipe {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId  String             @db.Uuid
+  /// Registry id of the recipe book. Default "recipes".
+  moduleId     String             @default("recipes")
+  title        String
+  description  String?
+  prepMinutes  Int?
+  cookMinutes  Int?
+  servings     Decimal            @db.Decimal(16, 6)
+  sourceUrl    String?
+  /// Optional display override. Null inherits the module, then the instance.
+  unitSystem   UnitSystem?
+  tags         String[]           @default([])
+  createdById  String?            @db.Uuid
+  createdAt    DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @db.Timestamptz(6)
+  deletedAt    DateTime?          @db.Timestamptz(6)
+  ingredients  RecipeIngredient[]
+  steps        RecipeStep[]
+
+  @@index([householdId, moduleId])
+}
+
+/// One ingredient line. Position is the order within the recipe.
+/// Replacing the list soft-deletes the previous lines.
+model RecipeIngredient {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipeId  String    @db.Uuid
+  position  Int
+  quantity  Decimal   @db.Decimal(16, 6)
+  /// Canonical unit id from @vita/units.
+  unit      String
+  /// Public id of a Core Food the household can read. Null for free text.
+  foodId    String?   @db.Uuid
+  name      String
+  note      String?
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt DateTime? @db.Timestamptz(6)
+  recipe    Recipe    @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@index([recipeId])
+  @@index([foodId])
+}
+
+/// One instruction. Position is the order within the recipe.
+model RecipeStep {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipeId  String    @db.Uuid
+  position  Int
+  text      String
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt DateTime? @db.Timestamptz(6)
+  recipe    Recipe    @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@index([recipeId])
+}

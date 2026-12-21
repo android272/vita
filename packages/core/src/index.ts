@@ -37,6 +37,13 @@ export type {
   NutritionNutrientTotal,
   NutritionPortionInput,
 } from './nutrition.js';
+export { InvalidServingsScaleError, scaleServings } from './servings.js';
+export type {
+  ScaleServingsInput,
+  ScaleServingsResult,
+  ScaledServingsLine,
+  ServingsScaleLine,
+} from './servings.js';
 export { isUserRole } from '@vita/types';
 export type {
   ApiHealthReport,
