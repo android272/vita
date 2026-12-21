@@ -18,6 +18,7 @@ export default defineConfig({
       'test/foods.e2e-spec.ts',
       'test/food-search.e2e-spec.ts',
       'test/platform.e2e-spec.ts',
+      'test/recipes.e2e-spec.ts',
       'test/files.e2e-spec.ts',
       'test/nutrition-ingestion.e2e-spec.ts',
       'test/usda-import.e2e-spec.ts',

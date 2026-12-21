@@ -1,0 +1,96 @@
+/** Registry id of the kitchen cookbook. Phase 1 HTTP uses only this book. */
+export const RECIPES_MODULE_ID = 'recipes';
+
+export type RecipeUnitSystem = 'IMPERIAL' | 'METRIC';
+
+export interface RecipeScopeInput {
+  householdId: string;
+  /** Omitted means {@link RECIPES_MODULE_ID}. Callers pass another book id. */
+  moduleId?: string;
+}
+
+export interface RecipeScope {
+  householdId: string;
+  moduleId: string;
+}
+
+export interface RecipeIngredientDraft {
+  quantity: string;
+  unit: string;
+  foodId: string | null;
+  name: string;
+  note: string | null;
+}
+
+export interface RecipeStepDraft {
+  text: string;
+}
+
+/** A recipe the service can store. Units are canonical ids from `@vita/units`. */
+export interface RecipeDraft {
+  title: string;
+  description: string | null;
+  prepMinutes: number | null;
+  cookMinutes: number | null;
+  servings: string;
+  sourceUrl: string | null;
+  unitSystem: RecipeUnitSystem | null;
+  tags: readonly string[];
+  ingredients: readonly RecipeIngredientDraft[];
+  steps: readonly RecipeStepDraft[];
+}
+
+/** Present fields replace the stored value. Omitted fields stay as they are. */
+export interface RecipeUpdate {
+  title?: string;
+  description?: string | null;
+  prepMinutes?: number | null;
+  cookMinutes?: number | null;
+  servings?: string;
+  sourceUrl?: string | null;
+  unitSystem?: RecipeUnitSystem | null;
+  tags?: readonly string[];
+  ingredients?: readonly RecipeIngredientDraft[];
+  steps?: readonly RecipeStepDraft[];
+}
+
+export interface RecipeSearch {
+  query: string | null;
+  tag: string | null;
+  maxTotalMinutes: number | null;
+}
+
+export interface RecipeIngredientRecord {
+  id: string;
+  position: number;
+  quantity: string;
+  unit: string;
+  foodId: string | null;
+  name: string;
+  note: string | null;
+}
+
+export interface RecipeStepRecord {
+  id: string;
+  position: number;
+  text: string;
+}
+
+export interface RecipeRecord {
+  id: string;
+  householdId: string;
+  moduleId: string;
+  title: string;
+  description: string | null;
+  prepMinutes: number | null;
+  cookMinutes: number | null;
+  servings: string;
+  sourceUrl: string | null;
+  unitSystem: RecipeUnitSystem | null;
+  tags: readonly string[];
+  ingredients: readonly RecipeIngredientRecord[];
+  steps: readonly RecipeStepRecord[];
+  createdById: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}

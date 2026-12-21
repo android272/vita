@@ -1,0 +1,232 @@
+import { UNIT_IDS } from '@vita/units';
+import { describe, expect, it } from 'vitest';
+import { RecipeInputError } from './recipe.error.js';
+import {
+  parseCreateRecipe,
+  parseRecipeId,
+  parseRecipeSearch,
+  parseUpdateRecipe,
+} from './recipe-body.js';
+import { normalizeRecipeDraft } from './recipe-validation.js';
+import type { RecipeDraft } from './recipe.js';
+
+describe('recipe request validation', () => {
+  it('trims text, canonicalizes units, and defaults empty collections', () => {
+    const parsed = parseCreateRecipe({
+      title: '  Weeknight soup  ',
+      description: '   ',
+      servings: '4.50',
+      prepMinutes: 10,
+      cookMinutes: 0,
+      sourceUrl: ' https://example.com/soup ',
+      unitSystem: 'METRIC',
+      tags: [' Soup ', 'weeknight'],
+      ingredients: [
+        {
+          quantity: '2',
+          unit: 'tablespoons',
+          name: '  oil  ',
+          note: ' ',
+        },
+      ],
+      steps: [{ text: '  Simmer. ' }],
+    });
+
+    expect(parsed.clientHouseholdId).toBeUndefined();
+    expect(parsed.draft).toMatchObject({
+      title: 'Weeknight soup',
+      description: null,
+      servings: '4.5',
+      prepMinutes: 10,
+      cookMinutes: 0,
+      sourceUrl: 'https://example.com/soup',
+      unitSystem: 'METRIC',
+      tags: ['Soup', 'weeknight'],
+      ingredients: [
+        {
+          quantity: '2',
+          unit: 'tbsp',
+          foodId: null,
+          name: 'oil',
+          note: null,
+        },
+      ],
+      steps: [{ text: 'Simmer.' }],
+    });
+  });
+
+  it('accepts every unit id from the units package', () => {
+    const parsed = parseCreateRecipe({
+      title: 'Units',
+      servings: 1,
+      ingredients: UNIT_IDS.map((unit) => ({
+        quantity: '1',
+        unit,
+        name: unit,
+      })),
+      steps: [],
+    });
+
+    expect(
+      parsed.draft.ingredients.map((ingredient) => ingredient.unit),
+    ).toEqual([...UNIT_IDS]);
+  });
+
+  it('rejects a client module id, an unknown unit, and a bad recipe', () => {
+    expect(() =>
+      parseCreateRecipe({ title: 'Soup', servings: 1, moduleId: 'apothecary' }),
+    ).toThrow(/moduleId is assigned by the recipe service/);
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Soup',
+        servings: 1,
+        ingredients: [{ quantity: 1, unit: 'bushel', name: 'wheat' }],
+      }),
+    ).toThrow(/unit from the units package/);
+    expect(() => parseCreateRecipe({ title: '   ', servings: 2 })).toThrow(
+      RecipeInputError,
+    );
+    expect(() => parseCreateRecipe({ title: 'Soup', servings: 0 })).toThrow(
+      /greater than zero/,
+    );
+    expect(() => parseCreateRecipe({ title: 'Soup', servings: -1 })).toThrow(
+      /cannot be negative/,
+    );
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Soup',
+        servings: 1,
+        sourceUrl: 'javascript:alert(1)',
+      }),
+    ).toThrow(/http or https/);
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Soup',
+        servings: 1,
+        prepMinutes: 10.5,
+      }),
+    ).toThrow(/whole number/);
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Soup',
+        servings: 1,
+        tags: ['Soup', 'soup'],
+      }),
+    ).toThrow(/duplicated/);
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Soup',
+        servings: 1,
+        ingredients: [{ quantity: 1, unit: 'cup', name: 'broth', position: 4 }],
+      }),
+    ).toThrow(/outside the request: position/);
+  });
+
+  it('keeps a household claim off the stored draft', () => {
+    const parsed = parseCreateRecipe({
+      title: 'Soup',
+      servings: 2,
+      householdId: 'home-1',
+    });
+
+    expect(parsed.clientHouseholdId).toBe('home-1');
+    expect(parsed.draft).not.toHaveProperty('householdId');
+    expect(parsed.draft).not.toHaveProperty('moduleId');
+  });
+
+  it('replaces only the fields present on update', () => {
+    const parsed = parseUpdateRecipe({
+      title: 'Stew',
+      ingredients: [{ quantity: '1', unit: 'clove', name: 'garlic' }],
+      householdId: null,
+    });
+
+    expect(parsed.clientHouseholdId).toBeUndefined();
+    expect(parsed.update).toEqual({
+      title: 'Stew',
+      ingredients: [
+        {
+          quantity: '1',
+          unit: 'clove',
+          foodId: null,
+          name: 'garlic',
+          note: null,
+        },
+      ],
+    });
+    expect(() => parseUpdateRecipe({ householdId: 'home-1' })).toThrow(
+      /field to change/,
+    );
+    expect(() =>
+      parseUpdateRecipe({ moduleId: 'brewery', title: 'Ale' }),
+    ).toThrow(/moduleId is assigned/);
+  });
+
+  it('parses search text, one tag, and a max total time', () => {
+    expect(
+      parseRecipeSearch({
+        q: '  soup  ',
+        tag: 'Weeknight',
+        maxTotalMinutes: '30',
+      }).filter,
+    ).toEqual({
+      query: 'soup',
+      tag: 'Weeknight',
+      maxTotalMinutes: 30,
+    });
+    expect(parseRecipeSearch({}).filter).toEqual({
+      query: null,
+      tag: null,
+      maxTotalMinutes: null,
+    });
+    expect(() => parseRecipeSearch({ moduleId: 'apothecary' })).toThrow(
+      /moduleId is assigned/,
+    );
+    expect(() => parseRecipeSearch({ maxTotalMinutes: '-1' })).toThrow(
+      /whole number/,
+    );
+    expect(() => parseRecipeSearch({ maxTotalMinutes: '20000' })).toThrow(
+      /from 0 to/,
+    );
+    expect(() => parseRecipeSearch({ tag: ['a', 'b'] })).toThrow(
+      /single values/,
+    );
+  });
+
+  it('requires a UUID recipe id', () => {
+    expect(parseRecipeId('11111111-1111-4111-8111-111111111111')).toBe(
+      '11111111-1111-4111-8111-111111111111',
+    );
+    expect(() => parseRecipeId('soup')).toThrow(/UUID/);
+  });
+
+  it('canonicalizes a service draft that did not come from HTTP', () => {
+    const draft: RecipeDraft = {
+      title: '  Tea  ',
+      description: null,
+      prepMinutes: null,
+      cookMinutes: null,
+      servings: '2.0',
+      sourceUrl: null,
+      unitSystem: null,
+      tags: ['Warm'],
+      ingredients: [
+        {
+          quantity: '1',
+          unit: 'cups',
+          foodId: 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE',
+          name: 'water',
+          note: null,
+        },
+      ],
+      steps: [],
+    };
+
+    expect(normalizeRecipeDraft(draft).ingredients[0]).toMatchObject({
+      unit: 'cup',
+      foodId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    });
+    expect(normalizeRecipeDraft(draft).title).toBe('Tea');
+    expect(normalizeRecipeDraft(draft).servings).toBe('2');
+  });
+});

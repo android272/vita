@@ -56,6 +56,9 @@ Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/pr
 | `NutritionImport`   | One nutrition-source load: source, dataset version, timestamps, translation status, catalog row counts, and `stagingPurgedAt`. Instance-wide. No `deletedAt`. Staging rows are deleted after a successful translation unless the import opted to keep them. See [nutrition-ingestion.md](nutrition-ingestion.md). |
 | `UsdaFood`          | USDA `food.csv` cells for one import, in USDA's columns. The other `Usda*` tables are the rest of the bulk files this translator reads. Instance-wide. No `deletedAt`.                                                                                                                                            |
 | `SampleNote`        | Reference-module note. `householdId` required. Optional `fileAssetId` is a public id, not a Prisma relation to `FileAsset`. Soft delete.                                                                                                                                                                          |
+| `Recipe`            | Shared recipe and formula row in `recipes.prisma`. Required `householdId` and `moduleId` (default `recipes`), indexed together. Optional `unitSystem` override, tags, source URL, and soft delete. Kitchen HTTP uses `moduleId = recipes` only.                                                                   |
+| `RecipeIngredient`  | Ordered ingredient line. `foodId` is a scalar id of a Core `Food` the household can read. There is no Prisma relation to `Food`. Quantity and unit are stored on the line. Soft delete when the line or its recipe is replaced or removed.                                                                        |
+| `RecipeStep`        | Ordered instruction. Soft delete when the step or its recipe is replaced or removed.                                                                                                                                                                                                                              |
 
 Identifiers are UUID `gen_random_uuid()`. User content uses `createdAt`, `updatedAt`, and soft delete via `deletedAt`. Instance configuration does not use `deletedAt`. Details: [data-conventions.md](data-conventions.md).
 
@@ -66,6 +69,7 @@ Schema files live in `apps/api/prisma/schema/`. `apps/api/prisma.config.ts` sets
 ```text
 apps/api/prisma/schema/
   core.prisma
+  recipes.prisma
   sample.prisma
   <moduleId>.prisma
 ```
@@ -135,6 +139,7 @@ Owner: the pantry service. Issues #30 and #31.
 
 Owner: the recipe service. Issues #26 and #40.
 
+- The tables are `Recipe`, `RecipeIngredient`, and `RecipeStep` in `recipes.prisma`. `RecipeIngredient.foodId` stores a Core `Food` id and is read through the catalog service.
 - `Recipe.moduleId` is required, default `recipes`, indexed with `householdId`.
 - Kitchen list, search, get, create, update, and delete use `householdId` and `moduleId = recipes`.
 - Meal planning reads `moduleId = recipes` only.

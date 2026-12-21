@@ -1,0 +1,320 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { whereNotDeleted } from '../../repository/where-active.js';
+import type {
+  RecipeDraft,
+  RecipeIngredientDraft,
+  RecipeRecord,
+  RecipeScope,
+  RecipeSearch,
+  RecipeStepDraft,
+  RecipeUnitSystem,
+  RecipeUpdate,
+} from './recipe.js';
+import { recipeSearchSql } from './recipe-search.js';
+
+const recipeInclude = {
+  ingredients: {
+    where: { deletedAt: null },
+    orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
+  },
+  steps: {
+    where: { deletedAt: null },
+    orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
+  },
+} satisfies Prisma.RecipeInclude;
+
+type RecipeRow = Prisma.RecipeGetPayload<{ include: typeof recipeInclude }>;
+
+@Injectable()
+export class RecipeRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async search(
+    scope: RecipeScope,
+    filter: RecipeSearch,
+  ): Promise<RecipeRecord[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>(
+      recipeSearchSql({
+        householdId: scope.householdId,
+        moduleId: scope.moduleId,
+        query: filter.query,
+        tag: filter.tag,
+        maxTotalMinutes: filter.maxTotalMinutes,
+      }),
+    );
+    return this.loadInOrder(rows.map((row) => readId(row.id)));
+  }
+
+  async find(scope: RecipeScope, id: string): Promise<RecipeRecord | null> {
+    const row = await this.prisma.recipe.findFirst({
+      where: whereNotDeleted({
+        id,
+        householdId: scope.householdId,
+        moduleId: scope.moduleId,
+      }),
+      include: recipeInclude,
+    });
+    return row === null ? null : toRecord(row);
+  }
+
+  async create(
+    scope: RecipeScope,
+    draft: RecipeDraft,
+    createdById: string,
+  ): Promise<RecipeRecord> {
+    const row = await this.prisma.recipe.create({
+      data: {
+        householdId: scope.householdId,
+        moduleId: scope.moduleId,
+        title: draft.title,
+        description: draft.description,
+        prepMinutes: draft.prepMinutes,
+        cookMinutes: draft.cookMinutes,
+        servings: draft.servings,
+        sourceUrl: draft.sourceUrl,
+        unitSystem: draft.unitSystem,
+        tags: [...draft.tags],
+        createdById,
+        ingredients: {
+          create: draft.ingredients.map((ingredient, position) =>
+            ingredientData(ingredient, position),
+          ),
+        },
+        steps: {
+          create: draft.steps.map((step, position) => stepData(step, position)),
+        },
+      },
+      include: recipeInclude,
+    });
+    return toRecord(row);
+  }
+
+  async update(
+    scope: RecipeScope,
+    id: string,
+    update: RecipeUpdate,
+  ): Promise<RecipeRecord | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.recipe.findFirst({
+        where: whereNotDeleted({
+          id,
+          householdId: scope.householdId,
+          moduleId: scope.moduleId,
+        }),
+      });
+      if (existing === null) {
+        return null;
+      }
+      const now = new Date();
+      if (update.ingredients !== undefined) {
+        await replaceIngredients(tx, existing.id, update.ingredients, now);
+      }
+      if (update.steps !== undefined) {
+        await replaceSteps(tx, existing.id, update.steps, now);
+      }
+      await tx.recipe.update({
+        where: { id: existing.id },
+        data: { ...scalarUpdate(update), updatedAt: now },
+      });
+      const loaded = await tx.recipe.findFirst({
+        where: { id: existing.id },
+        include: recipeInclude,
+      });
+      if (loaded === null) {
+        throw new Error(`Recipe ${existing.id} disappeared during update.`);
+      }
+      return toRecord(loaded);
+    });
+  }
+
+  async remove(scope: RecipeScope, id: string): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.recipe.findFirst({
+        where: whereNotDeleted({
+          id,
+          householdId: scope.householdId,
+          moduleId: scope.moduleId,
+        }),
+      });
+      if (existing === null) {
+        return false;
+      }
+      const now = new Date();
+      await tx.recipe.update({
+        where: { id: existing.id },
+        data: { deletedAt: now },
+      });
+      await tx.recipeIngredient.updateMany({
+        where: { recipeId: existing.id, deletedAt: null },
+        data: { deletedAt: now },
+      });
+      await tx.recipeStep.updateMany({
+        where: { recipeId: existing.id, deletedAt: null },
+        data: { deletedAt: now },
+      });
+      return true;
+    });
+  }
+
+  private async loadInOrder(ids: readonly string[]): Promise<RecipeRecord[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const rows = await this.prisma.recipe.findMany({
+      where: { id: { in: [...ids] } },
+      include: recipeInclude,
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.map((id) => {
+      const row = byId.get(id);
+      if (row === undefined) {
+        throw new Error(`Recipe ${id} was not loaded.`);
+      }
+      return toRecord(row);
+    });
+  }
+}
+
+async function replaceIngredients(
+  tx: Prisma.TransactionClient,
+  recipeId: string,
+  ingredients: readonly RecipeIngredientDraft[],
+  deletedAt: Date,
+): Promise<void> {
+  await tx.recipeIngredient.updateMany({
+    where: { recipeId, deletedAt: null },
+    data: { deletedAt },
+  });
+  if (ingredients.length === 0) {
+    return;
+  }
+  await tx.recipeIngredient.createMany({
+    data: ingredients.map((ingredient, position) => ({
+      recipeId,
+      ...ingredientData(ingredient, position),
+    })),
+  });
+}
+
+async function replaceSteps(
+  tx: Prisma.TransactionClient,
+  recipeId: string,
+  steps: readonly RecipeStepDraft[],
+  deletedAt: Date,
+): Promise<void> {
+  await tx.recipeStep.updateMany({
+    where: { recipeId, deletedAt: null },
+    data: { deletedAt },
+  });
+  if (steps.length === 0) {
+    return;
+  }
+  await tx.recipeStep.createMany({
+    data: steps.map((step, position) => ({
+      recipeId,
+      ...stepData(step, position),
+    })),
+  });
+}
+
+function ingredientData(
+  ingredient: RecipeIngredientDraft,
+  position: number,
+): Prisma.RecipeIngredientCreateWithoutRecipeInput {
+  return {
+    position,
+    quantity: ingredient.quantity,
+    unit: ingredient.unit,
+    foodId: ingredient.foodId,
+    name: ingredient.name,
+    note: ingredient.note,
+  };
+}
+
+function stepData(
+  step: RecipeStepDraft,
+  position: number,
+): Prisma.RecipeStepCreateWithoutRecipeInput {
+  return { position, text: step.text };
+}
+
+function scalarUpdate(update: RecipeUpdate): Prisma.RecipeUpdateInput {
+  const data: Prisma.RecipeUpdateInput = {};
+  if (update.title !== undefined) {
+    data.title = update.title;
+  }
+  if (update.description !== undefined) {
+    data.description = update.description;
+  }
+  if (update.prepMinutes !== undefined) {
+    data.prepMinutes = update.prepMinutes;
+  }
+  if (update.cookMinutes !== undefined) {
+    data.cookMinutes = update.cookMinutes;
+  }
+  if (update.servings !== undefined) {
+    data.servings = update.servings;
+  }
+  if (update.sourceUrl !== undefined) {
+    data.sourceUrl = update.sourceUrl;
+  }
+  if (update.unitSystem !== undefined) {
+    data.unitSystem = update.unitSystem;
+  }
+  if (update.tags !== undefined) {
+    data.tags = [...update.tags];
+  }
+  return data;
+}
+
+function toRecord(row: RecipeRow): RecipeRecord {
+  return {
+    id: row.id,
+    householdId: row.householdId,
+    moduleId: row.moduleId,
+    title: row.title,
+    description: row.description,
+    prepMinutes: row.prepMinutes,
+    cookMinutes: row.cookMinutes,
+    servings: row.servings.toString(),
+    sourceUrl: row.sourceUrl,
+    unitSystem: unitSystemOf(row.unitSystem),
+    tags: row.tags,
+    ingredients: row.ingredients.map((ingredient) => ({
+      id: ingredient.id,
+      position: ingredient.position,
+      quantity: ingredient.quantity.toString(),
+      unit: ingredient.unit,
+      foodId: ingredient.foodId,
+      name: ingredient.name,
+      note: ingredient.note,
+    })),
+    steps: row.steps.map((step) => ({
+      id: step.id,
+      position: step.position,
+      text: step.text,
+    })),
+    createdById: row.createdById,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function unitSystemOf(value: RecipeUnitSystem | null): RecipeUnitSystem | null {
+  if (value === null) {
+    return null;
+  }
+  if (value === 'IMPERIAL' || value === 'METRIC') {
+    return value;
+  }
+  throw new Error(`Recipe unit system "${String(value)}" is not supported.`);
+}
+
+function readId(id: string): string {
+  if (typeof id !== 'string' || id === '') {
+    throw new Error('Recipe search returned an id that is not a string.');
+  }
+  return id;
+}
