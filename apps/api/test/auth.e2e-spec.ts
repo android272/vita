@@ -12,6 +12,7 @@ import {
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
+import { stampCreatedAt } from './stamp-created-at.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -80,6 +81,7 @@ describe('password authentication', () => {
   it('starts a session for a valid login and keeps the two roles distinct', async () => {
     const home = await households.create(`${HOUSEHOLD_PREFIX}Home`);
     const later = await households.create(`${HOUSEHOLD_PREFIX}Later`);
+    await stampCreatedAt(prisma, 'household', [home.id, later.id]);
     const ada = await users.create({
       email: `Ada${EMAIL_SUFFIX}`,
       username: `${USERNAME_PREFIX}ada`,
@@ -331,6 +333,7 @@ describe('password authentication', () => {
   it('moves the active household when that membership is gone', async () => {
     const home = await households.create(`${HOUSEHOLD_PREFIX}First`);
     const later = await households.create(`${HOUSEHOLD_PREFIX}Second`);
+    await stampCreatedAt(prisma, 'household', [home.id, later.id]);
     const ada = await users.create({
       username: `${USERNAME_PREFIX}move`,
       displayName: 'Ada',

@@ -17,6 +17,7 @@ import {
   UserNotFoundError,
   UserRepository,
 } from '../src/repository/user.repository.js';
+import { stampCreatedAt } from './stamp-created-at.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -106,6 +107,7 @@ describe('accounts', () => {
     const created = await bootstrapHousehold(prisma, '  First Home  ');
     const again = await bootstrapHousehold(prisma, 'Second Home');
     const extra = await households.create('  Second Home  ');
+    await stampCreatedAt(prisma, 'household', [created.id, extra.id]);
 
     expect(again.id).toBe(created.id);
     expect(again.name).toBe('First Home');
@@ -173,6 +175,7 @@ describe('accounts', () => {
       householdId: home.id,
       role: 'MEMBER',
     });
+    await stampCreatedAt(prisma, 'householdMember', [adaHome.id, graceHome.id]);
 
     expect(ada.role).toBe('ADMIN');
     expect(adaHome.role).toBe('MEMBER');
