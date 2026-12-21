@@ -17,6 +17,7 @@ export default defineConfig({
       'test/settings.e2e-spec.ts',
       'test/foods.e2e-spec.ts',
       'test/platform.e2e-spec.ts',
+      'test/files.e2e-spec.ts',
     ],
     fileParallelism: false,
     hookTimeout: 30_000,

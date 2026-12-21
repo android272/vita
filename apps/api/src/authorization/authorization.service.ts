@@ -18,6 +18,13 @@ import {
   type AuthorizationPolicy,
   type OpenHouseholdFacts,
 } from './open-household-policy.js';
+import {
+  CORE_FILE_MODULE_ID,
+  CORE_FILE_PERMISSIONS,
+  FILE_NOT_FOUND_MESSAGE,
+  fileOutsideScope,
+  type FileAssetScope,
+} from './file-access.js';
 import { FILE_ASSET_RESOURCE } from './shopping-visibility.js';
 
 /**
@@ -49,6 +56,13 @@ export interface AuthorizationCheck {
 
 export interface FileDownloadCheck extends AuthorizationCheck {
   assetId: string;
+}
+
+/** Core file read or write. `asset` is set once the row has been loaded. */
+export interface FileAccessCheck {
+  permission: string;
+  asset?: FileAssetScope;
+  clientHouseholdId?: string;
 }
 
 /**
@@ -206,8 +220,9 @@ export class AuthorizationService {
   }
 
   /**
-   * File download check. The asset id is recorded on the request.
-   * Byte access still goes through `FileAsset` when that service exists.
+   * File download check for a module permission.
+   * The asset id is recorded on the request.
+   * Byte access goes through `FileAssetService`, which calls `authorizeFileAccess`.
    */
   authorizeFileDownload(
     principal: AuthorizationPrincipal,
@@ -223,11 +238,91 @@ export class AuthorizationService {
     });
   }
 
+  /**
+   * Core file check. `core` is not a product module.
+   * When `asset` is set, another household is denied, and a personal file
+   * (`userId` set) is denied for every other user. A URL or asset id is not
+   * enough: this method still requires an active household member.
+   */
+  async authorizeFileAccess(
+    principal: AuthorizationPrincipal,
+    check: FileAccessCheck,
+  ): Promise<AuthorizationDecision> {
+    const request: AuthorizationRequest = {
+      userId: principal.userId ?? '',
+      householdId: principal.activeHouseholdId,
+      moduleId: CORE_FILE_MODULE_ID,
+      permission: check.permission,
+    };
+    if (check.asset !== undefined) {
+      request.resource = { type: FILE_ASSET_RESOURCE, id: check.asset.assetId };
+    }
+    const session: SessionAuthorization = {
+      activeHouseholdId: principal.activeHouseholdId,
+    };
+    if (check.clientHouseholdId !== undefined) {
+      session.clientHouseholdId = check.clientHouseholdId;
+    }
+    const decision = await this.authorizeDeclaredCore(
+      request,
+      session,
+      CORE_FILE_PERMISSIONS,
+    );
+    if (!decision.allowed || check.asset === undefined) {
+      return decision;
+    }
+    const householdId = decision.request.householdId;
+    if (
+      householdId === null ||
+      fileOutsideScope(check.asset, decision.request.userId, householdId)
+    ) {
+      return denyAuthorization({
+        reason: 'file-asset-hidden',
+        message: FILE_NOT_FOUND_MESSAGE,
+        moduleId: CORE_FILE_MODULE_ID,
+        permission: check.permission,
+      });
+    }
+    return decision;
+  }
+
   private authorizePrincipal(
     principal: AuthorizationPrincipal,
     check: AuthorizationCheck,
   ): Promise<AuthorizationDecision> {
     return this.authorize(...callFromPrincipal(principal, check));
+  }
+
+  /**
+   * Check a Vita Core permission list. `core` is not a product module, so
+   * `authorize` would report it as unregistered. `declaredPermissions` is
+   * the server catalog, not a client list.
+   */
+  private async authorizeDeclaredCore(
+    request: AuthorizationRequest,
+    session: SessionAuthorization,
+    declaredPermissions: readonly string[],
+  ): Promise<AuthorizationDecision> {
+    if (
+      request.userId.trim() === '' ||
+      request.moduleId !== CORE_FILE_MODULE_ID
+    ) {
+      return this.policy.decide({
+        ...factsFor(request, session),
+        moduleRegistered: false,
+        moduleEnabled: false,
+        declaredPermissions: [],
+        isActiveMember: false,
+      });
+    }
+    const isActiveMember = await this.membershipOf(request, session);
+    return this.policy.decide({
+      ...factsFor(request, session),
+      moduleRegistered: true,
+      moduleEnabled: true,
+      declaredPermissions,
+      isActiveMember,
+    });
   }
 
   /**

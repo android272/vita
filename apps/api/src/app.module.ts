@@ -6,6 +6,7 @@ import { AuthorizationModule } from './authorization/authorization.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { CommandsModule } from './commands/commands.module.js';
 import { EventsModule } from './events/events.module.js';
+import { FilesModule } from './files/files.module.js';
 import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
 import { JobsModule } from './jobs/jobs.module.js';
@@ -29,6 +30,7 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
     CatalogModule,
     CommandsModule,
     EventsModule,
+    FilesModule,
     SetupModule,
     UsersModule,
     UnitSystemModule,

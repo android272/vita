@@ -67,6 +67,7 @@ const requiredKeys = [
   'NODE_ENV',
   'NEXT_PUBLIC_API_URL',
   'WEB_ORIGIN',
+  'UPLOADS_DIR',
   'DO_NOT_TRACK',
   'NEXT_TELEMETRY_DISABLED',
   'TURBO_TELEMETRY_DISABLED',
@@ -127,6 +128,7 @@ test('.env.example lists the dev stack variables and no live secrets', () => {
     `http://localhost:${values.API_PORT}`,
   );
   assert.equal(values.WEB_ORIGIN, `http://localhost:${values.WEB_PORT}`);
+  assert.equal(values.UPLOADS_DIR, '/data/uploads');
   assert.equal(values.NODE_ENV, 'development');
   assert.equal(values.NEXT_TELEMETRY_DISABLED, '1');
   assert.equal(values.TURBO_TELEMETRY_DISABLED, '1');
@@ -187,6 +189,9 @@ test('compose defines postgres, redis, api, and web', () => {
     'Nest deletes apps/api/dist on startup, so it cannot be a volume mount',
   );
   assert.match(api, /\/health/);
+  assert.match(api, /UPLOADS_DIR: \$\{UPLOADS_DIR:-\/data\/uploads\}/);
+  assert.match(api, /uploads_data:\$\{UPLOADS_DIR:-\/data\/uploads\}/);
+  assert.match(compose, /^  uploads_data:$/m);
   assert.match(web, /:\/app\/apps\/web\/\.next$/m);
   assert.doesNotMatch(compose, /image: \S+:latest/);
   assert.match(

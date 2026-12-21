@@ -23,6 +23,7 @@ import {
 } from './shopping-visibility.js';
 
 const USER = 'user-1';
+const ROOMMATE = 'user-2';
 const HOUSEHOLD = 'household-1';
 const OTHER = 'household-2';
 
@@ -378,6 +379,93 @@ describe('readClientHouseholdId', () => {
       supplied: true,
       householdId: '',
     });
+  });
+
+  it('allows a household file and denies another household or a personal file', async () => {
+    let memberships = 0;
+    const { service } = harness({
+      members: {
+        async isActiveMember(userId, householdId) {
+          memberships += 1;
+          return (
+            householdId === HOUSEHOLD &&
+            (userId === USER || userId === ROOMMATE)
+          );
+        },
+      },
+    });
+    const shared = {
+      assetId: 'asset-1',
+      householdId: HOUSEHOLD,
+      userId: null,
+    };
+    const personal = {
+      assetId: 'asset-2',
+      householdId: HOUSEHOLD,
+      userId: USER,
+    };
+
+    await expect(
+      service.authorizeFileAccess(
+        { userId: ROOMMATE, activeHouseholdId: HOUSEHOLD },
+        { permission: 'files:read', asset: shared },
+      ),
+    ).resolves.toMatchObject({ allowed: true });
+
+    await expect(
+      service.authorizeFileAccess(
+        { userId: USER, activeHouseholdId: HOUSEHOLD },
+        { permission: 'files:read', asset: personal },
+      ),
+    ).resolves.toMatchObject({
+      allowed: true,
+      request: { resource: { type: FILE_ASSET_RESOURCE, id: 'asset-2' } },
+    });
+
+    const otherHousehold = await service.authorizeFileAccess(
+      { userId: USER, activeHouseholdId: HOUSEHOLD },
+      {
+        permission: 'files:write',
+        asset: { ...shared, householdId: OTHER },
+      },
+    );
+    expect(otherHousehold).toMatchObject({
+      allowed: false,
+      reason: 'file-asset-hidden',
+      message: 'File was not found.',
+    });
+
+    const otherUser = await service.authorizeFileAccess(
+      { userId: ROOMMATE, activeHouseholdId: HOUSEHOLD },
+      { permission: 'files:write', asset: personal },
+    );
+    expect(otherUser).toMatchObject({
+      allowed: false,
+      reason: 'file-asset-hidden',
+    });
+
+    const mismatch = await service.authorizeFileAccess(
+      { userId: USER, activeHouseholdId: HOUSEHOLD },
+      {
+        permission: 'files:read',
+        asset: shared,
+        clientHouseholdId: OTHER,
+      },
+    );
+    expect(mismatch).toMatchObject({
+      allowed: false,
+      reason: 'household-mismatch',
+    });
+
+    const missing = await service.authorizeFileAccess(
+      { userId: null, activeHouseholdId: null },
+      { permission: 'files:read', asset: shared },
+    );
+    expect(missing).toMatchObject({
+      allowed: false,
+      reason: 'unauthenticated',
+    });
+    expect(memberships).toBe(5);
   });
 });
 

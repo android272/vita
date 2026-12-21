@@ -60,6 +60,7 @@ services:
       # Empty in .env.example so production compose still refuses that file.
       # A household server sets SESSION_SECRET in its production env file.
       SESSION_SECRET: ${SESSION_SECRET:-dev-only-session-secret-not-for-production}
+      UPLOADS_DIR: ${UPLOADS_DIR:-/data/uploads}
     ports:
       - '127.0.0.1:${API_PORT:-3001}:${API_PORT:-3001}'
     volumes:
@@ -78,6 +79,8 @@ services:
       - api_types_dist:/app/packages/types/dist
       - api_ui_dist:/app/packages/ui/dist
       - api_units_dist:/app/packages/units/dist
+      # Photo bytes. UPLOADS_DIR matches this mount. The volume survives container recreation.
+      - uploads_data:${UPLOADS_DIR:-/data/uploads}
     depends_on:
       postgres:
         condition: service_healthy
@@ -190,3 +193,4 @@ volumes:
   web_types_dist:
   web_ui_dist:
   web_units_dist:
+  uploads_data:

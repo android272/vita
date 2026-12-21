@@ -253,7 +253,7 @@ docker compose -f docker-compose.prod.yml start api web
 
 If Compose says the `postgres` service is not running, `COMPOSE_PROFILES` is missing `bundled`. Export it or pass `--profile bundled`.
 
-Uploads live on the `uploads_data` volume, mounted at `/app/uploads` in the API container. The process runs as `node` (uid 1000). Copy that volume out with the name from `docker volume ls`:
+Uploads live on the `uploads_data` volume, mounted at `/app/uploads` in the API container. `UPLOADS_DIR` is that same path. Development compose uses the volume name `uploads_data` as well, mounted at `UPLOADS_DIR` (default `/data/uploads`). The process runs as `node` (uid 1000). Copy that volume out with the name from `docker volume ls`:
 
 ```bash
 docker run --rm \
