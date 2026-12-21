@@ -2,8 +2,9 @@ import type { JsonObject } from './json.js';
 
 /**
  * Widget contract (docs/MODULES.md section 7).
- * Data providers are code bound under `id` by a later registry.
+ * Data providers are code bound under `id`.
  * Providers must return rows the caller is already allowed to see.
+ * Core checks again and drops anything the caller cannot open.
  */
 export const WIDGET_SIZES = ['sm', 'md', 'lg'] as const;
 

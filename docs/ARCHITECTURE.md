@@ -113,7 +113,7 @@ Core discovers modules. A module does not register by editing Core.
 
 The manifest declares `defaultEnabled`. Core copies that default only when `InstanceModule` has no row yet. A restart does not turn a module back on or off. Core MUST NOT keep a hardcoded module-id list. Kitchen manifests set `defaultEnabled: true`. `sample` and later optional modules set `false`. Adding a module is a new folder and manifest.
 
-Handlers are code next to the manifest, keyed by the ids the manifest lists. The registries that bind those handlers are a later wave. Registration of the manifest itself is idempotent. A failed manifest load stops startup rather than keeping a partial catalog.
+Handlers are code next to the manifest, keyed by the ids the manifest lists. Command, widget, and search registries bind those handlers at startup. A declaration without a handler, or a handler without a declaration, stops startup. Registration is idempotent. A failed manifest load or a failed handler bind stops startup rather than keeping a partial catalog.
 
 Build-time discovery stays. Do not load arbitrary packages at runtime. External plugins are Phase 5 in [DESIGN.md](../DESIGN.md).
 
@@ -149,7 +149,7 @@ Three layers, specified in [UX.md](UX.md):
 
 **Drafts.** Short-lived, non-sensitive unsaved form text MAY live in `sessionStorage`. It MUST NOT live in `localStorage`. Credentials, tokens, food-log notes, symptoms, and private shopping content stay in memory or in an authorized server record. See [MODULES.md](MODULES.md) and [DATA_MODEL.md](DATA_MODEL.md).
 
-One workspace per user per module is the first shape. The key is `(userId, moduleId)` so later named workspaces can be added without a new store.
+One workspace per user per module is the first shape. The stored key is `(userId, moduleId, workspaceKey)` with `workspaceKey` `default`, so a later named workspace does not need a new store. `GET` and `PUT /workspace/:moduleId` read and write that default workspace for the signed-in user.
 
 ## 9. Commands, widgets, search, and events
 

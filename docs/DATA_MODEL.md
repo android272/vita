@@ -222,13 +222,15 @@ Declared values are stored by scope: `UserSetting` (user and household), `Module
 
 **Disabled, Locked, and Hidden** stay separate. Disabled is `InstanceModule.enabled`. Locked and Hidden are `UserModulePrivacy.locked` and `UserModulePrivacy.hidden` for that user, household, and module. Phase 1 stores the flags. Phase 3 is when unlock and the private area read them. A row for one member does not change another member's row or `enabled`.
 
-`WorkspaceState` is Core, one row per (`userId`, `moduleId`):
+`WorkspaceState` is Core. Phase 1 stores one workspace per (`userId`, `moduleId`) under `workspaceKey` `default`. The unique key is (`userId`, `moduleId`, `workspaceKey`) so a later named workspace is another key in this table, not a new store. `GET` and `PUT /workspace/:moduleId` read and write `default` for the signed-in user. A client-supplied user or household id is not the owner.
+
+Columns:
 
 - `schemaVersion`
-- JSON for open tabs, filters, selected record ids, and scroll or view state
+- JSON `state` for open tabs, filters, selected record ids, and scroll or view state
 - `updatedAt`
 
-It is not a health record. Do not put credentials, tokens, food-log notes, symptoms, or private shopping bodies in it. Invalid or unauthorized JSON is discarded on read. The client re-checks access before rendering.
+It is not a health record. Do not put credentials, tokens, food-log notes, symptoms, or private shopping bodies in it. Invalid, unknown-version, or unauthorized JSON is discarded on read. The client re-checks access before rendering.
 
 Unsaved form drafts are not this table. Non-sensitive drafts MAY use browser `sessionStorage` under `vita.draft.<moduleId>.<draftId>`. They MUST NOT use `localStorage`. Sensitive fields stay in memory or in an authorized server write. `sessionStorage` ends with the browser session, which is what shared devices need.
 

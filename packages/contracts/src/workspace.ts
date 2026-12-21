@@ -1,6 +1,6 @@
 /**
  * Workspace contract (docs/MODULES.md section 5).
- * Core stores one `WorkspaceState` per user and module.
+ * Core stores one `WorkspaceState` per user and module (`workspaceKey` `default`).
  * The module serializes UI state and restores it, or lands safely.
  * Saved JSON is not a grant. Credentials, tokens, food-log notes, symptoms,
  * and private shopping content do not belong in this document.

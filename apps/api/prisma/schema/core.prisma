@@ -67,6 +67,7 @@ model User {
   createdFoods      Food[]
   userSettings      UserSetting[]
   modulePrivacy     UserModulePrivacy[]
+  workspaceStates   WorkspaceState[]
 }
 
 /// A household on this instance. Phase 1 setup creates one default household.
@@ -252,6 +253,29 @@ model UserModulePrivacy {
   @@unique([userId, householdId, moduleId])
   @@index([householdId])
   @@index([userId])
+}
+
+/// UI state for one user and one module.
+/// Phase 1 reads and writes workspaceKey `default`, which is one workspace
+/// per (userId, moduleId). A later named workspace is another key in this
+/// table, not a new store.
+/// This is not a health record and not user content, so there is no deletedAt.
+/// Do not store credentials, tokens, food-log notes, symptoms, or private
+/// shopping bodies. Invalid or unauthorized JSON is discarded on read.
+model WorkspaceState {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String   @db.Uuid
+  moduleId      String
+  /// `default` is the Phase 1 workspace. Another value is a later named workspace.
+  workspaceKey  String   @default("default")
+  schemaVersion Int
+  /// Versioned document: destination, tabs, filters, selection, sort, and scroll.
+  state         Json     @db.JsonB
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(6)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, moduleId, workspaceKey])
 }
 
 /// Where a catalog row came from.

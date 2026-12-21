@@ -89,6 +89,7 @@ Phase 1 UI uses that default household. New members join it. A household switche
 - Instance-wide tables, including USDA nutrition data, `InstanceSetting`, and `InstanceModule`, have no `householdId`.
 - Household-scoped tables (recipes, pantry, meal plans, shopping lists, and later shared kitchen records) carry a required `householdId`. API queries scope them by the signed-in user's active household.
 - Personal tables, including food log entries, carry `userId`. In Phase 1 those entries are visible to the household. Do not add food-log privacy columns in Phase 1.
+- `WorkspaceState` is per user. It carries `userId` and no `householdId`. Phase 1 stores one row per user and module under `workspaceKey` `default`. It is UI state, not a health record, and has no `deletedAt`.
 - The household `Food` catalog holds both scopes in one table. `USER` rows require `householdId`. `USDA_FDC` and `VITA` rows are instance-wide and leave `householdId` null. See [nutrition-data.md](nutrition-data.md).
 
 ## Ownership

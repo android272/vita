@@ -240,6 +240,41 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('"hidden" BOOLEAN NOT NULL DEFAULT false');
     expect(sql).not.toContain('"enabled" BOOLEAN');
   });
+
+  it('stores workspace state per user, module, and workspace key', () => {
+    const schemaDir = fileURLToPath(
+      new URL('../../prisma/schema/', import.meta.url),
+    );
+    const schema = readdirSync(schemaDir)
+      .filter((name) => name.endsWith('.prisma'))
+      .map((name) => readFileSync(join(schemaDir, name), 'utf8'))
+      .join('\n');
+    const workspace = modelBlock(schema, 'WorkspaceState');
+    expect(workspace).toMatch(/userId\s+String/);
+    expect(workspace).toMatch(/moduleId\s+String/);
+    expect(workspace).toMatch(/workspaceKey\s+String\s+@default\("default"\)/);
+    expect(workspace).toMatch(/schemaVersion\s+Int/);
+    expect(workspace).toMatch(/state\s+Json/);
+    expect(workspace).toMatch(/@@unique\(\[userId, moduleId, workspaceKey\]\)/);
+    expect(workspace).not.toMatch(/householdId/);
+    expect(workspace).not.toMatch(/deletedAt/);
+
+    const sql = readFileSync(
+      join(
+        migrationsDir,
+        '20261221120000_add_workspace_state',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain('CREATE TABLE "WorkspaceState"');
+    expect(sql).toContain('"workspaceKey" TEXT NOT NULL DEFAULT \'default\'');
+    expect(sql).toContain('"schemaVersion" INTEGER NOT NULL');
+    expect(sql).toContain('"state" JSONB NOT NULL');
+    expect(sql).toContain(
+      'CREATE UNIQUE INDEX "WorkspaceState_userId_moduleId_workspaceKey_key"',
+    );
+  });
 });
 
 function modelBlock(schema: string, name: string): string {
