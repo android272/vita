@@ -26,6 +26,11 @@ import {
   type FileAssetScope,
 } from './file-access.js';
 import { FILE_ASSET_RESOURCE } from './shopping-visibility.js';
+import {
+  CORE_REFERENCE_MODULE_ID,
+  CORE_REFERENCE_PERMISSIONS,
+  NUTRITION_IMPORT_PERMISSION,
+} from './reference-import-access.js';
 
 /**
  * Server principal. Fill this from the session, or from an actor the server
@@ -266,6 +271,7 @@ export class AuthorizationService {
     const decision = await this.authorizeDeclaredCore(
       request,
       session,
+      CORE_FILE_MODULE_ID,
       CORE_FILE_PERMISSIONS,
     );
     if (!decision.allowed || check.asset === undefined) {
@@ -294,6 +300,29 @@ export class AuthorizationService {
   }
 
   /**
+   * Instance-wide USDA import. `core` is not a product module.
+   * An active household member is required. Instance role `ADMIN` is a
+   * separate check in `NutritionImportAuthorizer`, the same gate as
+   * `AdminGuard`, because this policy does not read `User.role`.
+   */
+  authorizeReferenceImport(
+    principal: AuthorizationPrincipal,
+  ): Promise<AuthorizationDecision> {
+    const request: AuthorizationRequest = {
+      userId: principal.userId ?? '',
+      householdId: principal.activeHouseholdId,
+      moduleId: CORE_REFERENCE_MODULE_ID,
+      permission: NUTRITION_IMPORT_PERMISSION,
+    };
+    return this.authorizeDeclaredCore(
+      request,
+      { activeHouseholdId: principal.activeHouseholdId },
+      CORE_REFERENCE_MODULE_ID,
+      CORE_REFERENCE_PERMISSIONS,
+    );
+  }
+
+  /**
    * Check a Vita Core permission list. `core` is not a product module, so
    * `authorize` would report it as unregistered. `declaredPermissions` is
    * the server catalog, not a client list.
@@ -301,12 +330,10 @@ export class AuthorizationService {
   private async authorizeDeclaredCore(
     request: AuthorizationRequest,
     session: SessionAuthorization,
+    expectedModuleId: string,
     declaredPermissions: readonly string[],
   ): Promise<AuthorizationDecision> {
-    if (
-      request.userId.trim() === '' ||
-      request.moduleId !== CORE_FILE_MODULE_ID
-    ) {
+    if (request.userId.trim() === '' || request.moduleId !== expectedModuleId) {
       return this.policy.decide({
         ...factsFor(request, session),
         moduleRegistered: false,

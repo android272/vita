@@ -1,0 +1,504 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { basename } from 'node:path';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import {
+  NutritionIngestionService,
+  readNutritionImportId,
+  readUsdaDatasetVersion,
+  type NutritionImportRecord,
+} from './nutrition-ingestion.service.js';
+import {
+  discoverUsdaDatasetDirectories,
+  prepareUsdaFiles,
+  readUsdaDatasetFiles,
+  UsdaBrandedOnlyDatasetError,
+} from './usda-files.js';
+import { readUsdaImportRoot, resolveUsdaImportDirectory } from './usda-path.js';
+
+const PURGE_TIMEOUT_MS = 120_000;
+
+export interface UsdaBulkImportRequest {
+  path: string;
+  datasetVersion: string;
+  /** Default false. Branded Foods are not staged or published unless this is true. */
+  includeBranded: boolean;
+  /** Default false. Raw staging rows are deleted after a successful translation. */
+  keepStaging: boolean;
+  /**
+   * True for the API and the import job. The path must stay inside USDA_IMPORT_ROOT.
+   * The CLI sets this false so an operator can pass an absolute path when the root is unset.
+   * A configured root is still enforced.
+   */
+  requireImportRoot: boolean;
+}
+
+export type UsdaImportPhase =
+  'discover' | 'read' | 'stage' | 'translate' | 'purge' | 'complete';
+
+export interface UsdaImportProgress {
+  phase: UsdaImportPhase;
+  message: string;
+  datasetIndex: number;
+  datasetCount: number;
+  importId: string | null;
+}
+
+export interface UsdaDatasetImportResult {
+  directory: string;
+  importId: string;
+  datasetVersion: string;
+  foodCount: number;
+  nutrientCount: number;
+  portionCount: number;
+  stagingPurgedAt: string | null;
+  stagingRowCount: number | null;
+  includeBranded: boolean;
+  keepStaging: boolean;
+  skippedBrandedFoods: number;
+}
+
+export interface UsdaSkippedDataset {
+  directory: string;
+  reason: string;
+}
+
+export interface UsdaBulkImportResult {
+  datasets: UsdaDatasetImportResult[];
+  skippedDirectories: UsdaSkippedDataset[];
+}
+
+export interface UsdaPruneImportResult {
+  importId: string;
+  source: 'USDA_FDC';
+  datasetVersion: string;
+  translationStatus: 'LOADED' | 'SUCCEEDED' | 'FAILED';
+  stagingPurgedAt: string;
+  stagingRowCount: number;
+  alreadyPurged: boolean;
+  rowsDeleted: number;
+}
+
+export interface UsdaPruneResult {
+  imports: UsdaPruneImportResult[];
+  purgedImportCount: number;
+  purgedRowCount: number;
+}
+
+export class NutritionImportNotFoundError extends NutritionIngestionError {
+  constructor(id: string) {
+    super(`Nutrition import ${id} was not found.`);
+    this.name = 'NutritionImportNotFoundError';
+  }
+}
+
+interface ImportHooks {
+  onProgress?: (progress: UsdaImportProgress) => void | Promise<void>;
+}
+
+/**
+ * Reads USDA FoodData Central CSV files from a local directory, loads staging,
+ * and runs the USDA translator. It does not download files or call USDA.
+ * Staging rows are deleted after a successful translation unless keepStaging is set.
+ */
+@Injectable()
+export class UsdaBulkImportService {
+  private readonly logger = new Logger(UsdaBulkImportService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ingestion: NutritionIngestionService,
+  ) {}
+
+  /**
+   * Check the dataset version and the local path before a job is queued.
+   * The worker checks them again. This does not read the CSV bodies.
+   */
+  async validateRequest(request: UsdaBulkImportRequest): Promise<void> {
+    readUsdaDatasetVersion(request.datasetVersion);
+    const resolved = await resolveUsdaImportDirectory({
+      requestedPath: request.path,
+      root: readUsdaImportRoot(),
+      cwd: process.cwd(),
+      requireRoot: request.requireImportRoot,
+    });
+    await discoverUsdaDatasetDirectories(resolved);
+  }
+
+  async importFromPath(
+    request: UsdaBulkImportRequest,
+    hooks: ImportHooks = {},
+  ): Promise<UsdaBulkImportResult> {
+    const datasetVersion = readUsdaDatasetVersion(request.datasetVersion);
+    const includeBranded = request.includeBranded === true;
+    const keepStaging = request.keepStaging === true;
+    const resolved = await resolveUsdaImportDirectory({
+      requestedPath: request.path,
+      root: readUsdaImportRoot(),
+      cwd: process.cwd(),
+      requireRoot: request.requireImportRoot,
+    });
+    const directories = await discoverUsdaDatasetDirectories(resolved);
+    await this.report(
+      {
+        phase: 'discover',
+        message: `Found ${directories.length} USDA dataset director${directories.length === 1 ? 'y' : 'ies'} in ${resolved}.`,
+        datasetIndex: 0,
+        datasetCount: directories.length,
+        importId: null,
+      },
+      hooks,
+    );
+
+    const datasets: UsdaDatasetImportResult[] = [];
+    const skippedDirectories: UsdaSkippedDataset[] = [];
+    for (const [index, directory] of directories.entries()) {
+      const datasetIndex = index + 1;
+      try {
+        const imported = await this.importDirectory({
+          directory,
+          datasetVersion: versionForDataset(
+            datasetVersion,
+            directory,
+            directories.length,
+          ),
+          includeBranded,
+          keepStaging,
+          datasetIndex,
+          datasetCount: directories.length,
+          hooks,
+        });
+        if (imported === null) {
+          const reason = `USDA directory ${directory} contains only Branded Foods. Set includeBranded to import it.`;
+          skippedDirectories.push({ directory, reason });
+          await this.report(
+            {
+              phase: 'read',
+              message: `Skipped ${directory}: only Branded Foods are present and includeBranded is off.`,
+              datasetIndex,
+              datasetCount: directories.length,
+              importId: null,
+            },
+            hooks,
+          );
+          continue;
+        }
+        datasets.push(imported);
+      } catch (error: unknown) {
+        const message =
+          error instanceof Error ? error.message : 'USDA import failed.';
+        const detailed = message.includes(directory)
+          ? message
+          : `USDA import of ${directory} failed: ${message}`;
+        this.logger.error(detailed);
+        throw new NutritionIngestionError(detailed);
+      }
+    }
+
+    if (datasets.length === 0) {
+      const reasons = skippedDirectories.map((row) => row.reason).join(' ');
+      throw new NutritionIngestionError(
+        `No Foundation Foods or SR Legacy dataset was found under ${resolved}. Branded Foods stay off unless includeBranded is set. ${reasons}`.trim(),
+      );
+    }
+
+    await this.report(
+      {
+        phase: 'complete',
+        message: `USDA import finished: ${datasets.length} dataset${datasets.length === 1 ? '' : 's'}.`,
+        datasetIndex: datasets.length,
+        datasetCount: directories.length,
+        importId: datasets[datasets.length - 1]?.importId ?? null,
+      },
+      hooks,
+    );
+    return { datasets, skippedDirectories };
+  }
+
+  async getImport(importId: string): Promise<NutritionImportRecord> {
+    try {
+      return await this.ingestion.getUsdaImport(importId);
+    } catch (error: unknown) {
+      if (
+        error instanceof NutritionIngestionError &&
+        error.message.endsWith('was not found.')
+      ) {
+        throw new NutritionImportNotFoundError(readNutritionImportId(importId));
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Delete raw staging rows for retained or failed imports.
+   * The NutritionImport audit row stays. Catalog foods stay.
+   * Omit importId to purge every import that still has staging.
+   */
+  async pruneStaging(importId?: string): Promise<UsdaPruneResult> {
+    if (importId !== undefined) {
+      const one = await this.purgeImport(importId);
+      return {
+        imports: [one],
+        purgedImportCount: one.alreadyPurged ? 0 : 1,
+        purgedRowCount: one.rowsDeleted,
+      };
+    }
+
+    const pending = await this.prisma.nutritionImport.findMany({
+      where: { stagingPurgedAt: null, source: 'USDA_FDC' },
+      select: { id: true },
+      orderBy: { loadedAt: 'asc' },
+    });
+    if (pending.length === 0) {
+      this.logger.log('No nutrition import staging was waiting to be purged.');
+      return { imports: [], purgedImportCount: 0, purgedRowCount: 0 };
+    }
+
+    const imports: UsdaPruneImportResult[] = [];
+    for (const row of pending) {
+      imports.push(await this.purgeImport(row.id));
+    }
+    const purgedRowCount = imports.reduce(
+      (sum, row) => sum + row.rowsDeleted,
+      0,
+    );
+    this.logger.log(
+      `Purged staging for ${imports.length} nutrition import${imports.length === 1 ? '' : 's'} (${purgedRowCount} rows).`,
+    );
+    return {
+      imports,
+      purgedImportCount: imports.length,
+      purgedRowCount,
+    };
+  }
+
+  private async importDirectory(input: {
+    directory: string;
+    datasetVersion: string;
+    includeBranded: boolean;
+    keepStaging: boolean;
+    datasetIndex: number;
+    datasetCount: number;
+    hooks: ImportHooks;
+  }): Promise<UsdaDatasetImportResult | null> {
+    const files = await readUsdaDatasetFiles(input.directory);
+    const bytes = Object.values(files).reduce(
+      (sum, text) => sum + Buffer.byteLength(text, 'utf8'),
+      0,
+    );
+    await this.report(
+      {
+        phase: 'read',
+        message: `Read ${Object.keys(files).length} USDA files (${bytes} bytes) from ${input.directory} (${input.datasetIndex} of ${input.datasetCount}).`,
+        datasetIndex: input.datasetIndex,
+        datasetCount: input.datasetCount,
+        importId: null,
+      },
+      input.hooks,
+    );
+
+    let prepared;
+    try {
+      prepared = prepareUsdaFiles(input.directory, files, input.includeBranded);
+    } catch (error: unknown) {
+      if (error instanceof UsdaBrandedOnlyDatasetError) {
+        return null;
+      }
+      throw error;
+    }
+    if (prepared.skippedBrandedFoods > 0) {
+      await this.report(
+        {
+          phase: 'read',
+          message: `Skipped ${prepared.skippedBrandedFoods} branded foods in ${input.directory} because includeBranded is off.`,
+          datasetIndex: input.datasetIndex,
+          datasetCount: input.datasetCount,
+          importId: null,
+        },
+        input.hooks,
+      );
+    }
+
+    const staged = await this.ingestion.loadUsdaStaging({
+      datasetVersion: input.datasetVersion,
+      files: prepared.files,
+    });
+    await this.report(
+      {
+        phase: 'stage',
+        message: `Staged USDA import ${staged.id} from ${input.directory}.`,
+        datasetIndex: input.datasetIndex,
+        datasetCount: input.datasetCount,
+        importId: staged.id,
+      },
+      input.hooks,
+    );
+
+    const translated = await this.ingestion.translateUsdaImport(staged.id, {
+      includeBranded: input.includeBranded,
+    });
+    await this.report(
+      {
+        phase: 'translate',
+        message: `Translated USDA import ${staged.id}: ${translated.foodCount} foods, ${translated.nutrientCount} nutrients, ${translated.portionCount} portions.`,
+        datasetIndex: input.datasetIndex,
+        datasetCount: input.datasetCount,
+        importId: staged.id,
+      },
+      input.hooks,
+    );
+
+    if (input.keepStaging) {
+      await this.report(
+        {
+          phase: 'purge',
+          message: `Kept staging for USDA import ${staged.id} because keepStaging is set.`,
+          datasetIndex: input.datasetIndex,
+          datasetCount: input.datasetCount,
+          importId: staged.id,
+        },
+        input.hooks,
+      );
+      return {
+        directory: input.directory,
+        importId: staged.id,
+        datasetVersion: translated.import.datasetVersion,
+        foodCount: translated.foodCount,
+        nutrientCount: translated.nutrientCount,
+        portionCount: translated.portionCount,
+        stagingPurgedAt: null,
+        stagingRowCount: null,
+        includeBranded: input.includeBranded,
+        keepStaging: true,
+        skippedBrandedFoods: prepared.skippedBrandedFoods,
+      };
+    }
+
+    const purged = await this.purgeImport(staged.id);
+    await this.report(
+      {
+        phase: 'purge',
+        message: `Purged ${purged.rowsDeleted} staging rows for USDA import ${staged.id}.`,
+        datasetIndex: input.datasetIndex,
+        datasetCount: input.datasetCount,
+        importId: staged.id,
+      },
+      input.hooks,
+    );
+    return {
+      directory: input.directory,
+      importId: staged.id,
+      datasetVersion: translated.import.datasetVersion,
+      foodCount: translated.foodCount,
+      nutrientCount: translated.nutrientCount,
+      portionCount: translated.portionCount,
+      stagingPurgedAt: purged.stagingPurgedAt,
+      stagingRowCount: purged.stagingRowCount,
+      includeBranded: input.includeBranded,
+      keepStaging: false,
+      skippedBrandedFoods: prepared.skippedBrandedFoods,
+    };
+  }
+
+  private async purgeImport(importId: string): Promise<UsdaPruneImportResult> {
+    const id = readNutritionImportId(importId);
+    const existing = await this.prisma.nutritionImport.findUnique({
+      where: { id },
+    });
+    if (existing === null) {
+      throw new NutritionImportNotFoundError(id);
+    }
+    if (existing.source !== 'USDA_FDC') {
+      throw new NutritionIngestionError(
+        `Nutrition import ${id} is ${existing.source}. This prune command deletes USDA staging rows.`,
+      );
+    }
+
+    const purged = await this.prisma.$transaction(
+      async (tx) => {
+        const rowsDeleted = await deleteUsdaStaging(tx, id);
+        if (existing.stagingPurgedAt !== null && rowsDeleted === 0) {
+          return {
+            rowsDeleted: 0,
+            stagingPurgedAt: existing.stagingPurgedAt,
+            stagingRowCount: existing.stagingRowCount ?? 0,
+            datasetVersion: existing.datasetVersion,
+            translationStatus: existing.translationStatus,
+            alreadyPurged: true,
+          };
+        }
+        const stagingRowCount = (existing.stagingRowCount ?? 0) + rowsDeleted;
+        const purgedAt = new Date();
+        const saved = await tx.nutritionImport.update({
+          where: { id },
+          data: {
+            stagingPurgedAt: purgedAt,
+            stagingRowCount,
+          },
+        });
+        return {
+          rowsDeleted,
+          stagingPurgedAt: saved.stagingPurgedAt ?? purgedAt,
+          stagingRowCount,
+          datasetVersion: saved.datasetVersion,
+          translationStatus: saved.translationStatus,
+          alreadyPurged: false,
+        };
+      },
+      { timeout: PURGE_TIMEOUT_MS },
+    );
+    if (purged.alreadyPurged) {
+      this.logger.log(`Nutrition import ${id} staging was already purged.`);
+    } else {
+      this.logger.log(
+        `Purged ${purged.rowsDeleted} staging rows for nutrition import ${id}.`,
+      );
+    }
+    return {
+      importId: id,
+      source: 'USDA_FDC',
+      datasetVersion: purged.datasetVersion,
+      translationStatus: purged.translationStatus,
+      stagingPurgedAt: purged.stagingPurgedAt.toISOString(),
+      stagingRowCount: purged.stagingRowCount,
+      alreadyPurged: purged.alreadyPurged,
+      rowsDeleted: purged.rowsDeleted,
+    };
+  }
+
+  private async report(
+    progress: UsdaImportProgress,
+    hooks: ImportHooks,
+  ): Promise<void> {
+    this.logger.log(progress.message);
+    await hooks.onProgress?.(progress);
+  }
+}
+
+function versionForDataset(
+  datasetVersion: string,
+  directory: string,
+  total: number,
+): string {
+  if (total <= 1) {
+    return datasetVersion;
+  }
+  return readUsdaDatasetVersion(`${datasetVersion} (${basename(directory)})`);
+}
+
+async function deleteUsdaStaging(
+  tx: Prisma.TransactionClient,
+  importId: string,
+): Promise<number> {
+  const tables = [
+    await tx.usdaFood.deleteMany({ where: { importId } }),
+    await tx.usdaNutrient.deleteMany({ where: { importId } }),
+    await tx.usdaFoodNutrient.deleteMany({ where: { importId } }),
+    await tx.usdaFoodPortion.deleteMany({ where: { importId } }),
+    await tx.usdaMeasureUnit.deleteMany({ where: { importId } }),
+    await tx.usdaFoodCategory.deleteMany({ where: { importId } }),
+    await tx.usdaBrandedFood.deleteMany({ where: { importId } }),
+  ];
+  return tables.reduce((sum, result) => sum + result.count, 0);
+}

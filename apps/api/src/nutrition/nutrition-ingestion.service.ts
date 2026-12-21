@@ -43,6 +43,14 @@ export interface NutritionImportRecord {
   translatedAt: Date | null;
   errorMessage: string | null;
   errorDetails: string | null;
+  /** Null while raw staging rows for this import are still stored. */
+  stagingPurgedAt: Date | null;
+  /** Catalog rows from the last successful translation. Null until then. */
+  foodCount: number | null;
+  nutrientCount: number | null;
+  portionCount: number | null;
+  /** Staging rows removed when `stagingPurgedAt` was set. Null until a purge. */
+  stagingRowCount: number | null;
 }
 
 export interface UsdaTranslationResult {
@@ -60,6 +68,19 @@ export interface UsdaTranslationResult {
 @Injectable()
 export class NutritionIngestionService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async getUsdaImport(importId: string): Promise<NutritionImportRecord> {
+    const id = readImportId(importId);
+    const existing = await this.prisma.nutritionImport.findUnique({
+      where: { id },
+    });
+    if (existing === null) {
+      throw new NutritionIngestionError(
+        `Nutrition import ${id} was not found.`,
+      );
+    }
+    return toImportRecord(existing);
+  }
 
   async loadUsdaStaging(
     input: LoadUsdaStagingInput,
@@ -111,6 +132,7 @@ export class NutritionIngestionService {
     try {
       const rows = await readStaging(this.prisma, id);
       const plan = buildUsdaTranslationPlan(rows, { includeBranded });
+      const counts = countPlan(plan);
       const saved = await this.prisma.$transaction(
         async (tx) => {
           await writePlan(tx, plan);
@@ -121,17 +143,30 @@ export class NutritionIngestionService {
               translatedAt: new Date(),
               errorMessage: null,
               errorDetails: null,
+              foodCount: counts.foodCount,
+              nutrientCount: counts.nutrientCount,
+              portionCount: counts.portionCount,
             },
           });
         },
         { timeout: TRANSLATION_TIMEOUT_MS },
       );
-      return { import: toImportRecord(saved), ...countPlan(plan) };
+      return { import: toImportRecord(saved), ...counts };
     } catch (error: unknown) {
       await markFailed(this.prisma, id, error);
       throw error;
     }
   }
+}
+
+/** Dataset label stored on NutritionImport. Rejects blank and control characters. */
+export function readUsdaDatasetVersion(value: string): string {
+  return readDatasetVersion(value);
+}
+
+/** Import id used by translation, purge, and status. */
+export function readNutritionImportId(value: string): string {
+  return readImportId(value);
 }
 
 function readDatasetVersion(value: string): string {
@@ -170,6 +205,11 @@ function toImportRecord(row: NutritionImport): NutritionImportRecord {
     translatedAt: row.translatedAt,
     errorMessage: row.errorMessage,
     errorDetails: row.errorDetails,
+    stagingPurgedAt: row.stagingPurgedAt,
+    foodCount: row.foodCount,
+    nutrientCount: row.nutrientCount,
+    portionCount: row.portionCount,
+    stagingRowCount: row.stagingRowCount,
   };
 }
 

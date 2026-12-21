@@ -67,6 +67,7 @@ const requiredKeys = [
   'NODE_ENV',
   'NEXT_PUBLIC_API_URL',
   'WEB_ORIGIN',
+  'USDA_IMPORT_ROOT',
   'UPLOADS_DIR',
   'DO_NOT_TRACK',
   'NEXT_TELEMETRY_DISABLED',

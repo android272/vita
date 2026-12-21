@@ -1,0 +1,369 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { NutritionIngestionService } from '../src/nutrition/nutrition-ingestion.service.js';
+import { UsdaBulkImportService } from '../src/nutrition/usda-bulk-import.service.js';
+import { usdaFixtureBadAmount } from '../src/nutrition/usda-fixture.js';
+
+const databaseUrl = process.env.DATABASE_URL;
+if (databaseUrl === undefined || databaseUrl.trim() === '') {
+  throw new Error(
+    'DATABASE_URL is not set. Start PostgreSQL and set DATABASE_URL before running the USDA import database tests.',
+  );
+}
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtures = join(here, '../src/nutrition/fixtures');
+const sampleDir = join(fixtures, 'usda-sample');
+const brandedDir = join(fixtures, 'usda-branded-only');
+const VERSION = 'FoodData Central fixture bulk';
+const KEEP_VERSION = 'FoodData Central fixture keep staging';
+const BRANDED_VERSION = 'FoodData Central fixture include branded';
+const FAIL_VERSION = 'FoodData Central fixture bad bulk';
+const SOURCE_IDS = [
+  '321358',
+  '167512',
+  '555001',
+  '777001',
+  '555901',
+  '9000101',
+  '9000102',
+];
+
+describe('USDA bulk import', () => {
+  let prisma: PrismaService;
+  let imports: UsdaBulkImportService;
+  const previousRoot = process.env.USDA_IMPORT_ROOT;
+  const temps: string[] = [];
+
+  beforeAll(async () => {
+    delete process.env.USDA_IMPORT_ROOT;
+    prisma = new PrismaService();
+    await prisma.$connect();
+    imports = new UsdaBulkImportService(
+      prisma,
+      new NutritionIngestionService(prisma),
+    );
+    await removeRows(prisma);
+  });
+
+  afterAll(async () => {
+    restoreRoot(previousRoot);
+    if (prisma !== undefined) {
+      await removeRows(prisma);
+      await prisma.$disconnect();
+    }
+    await Promise.all(
+      temps.map((path) => rm(path, { recursive: true, force: true })),
+    );
+  });
+
+  it('imports the fixture, purges staging, and a second run does not duplicate foods', async () => {
+    const first = await imports.importFromPath({
+      path: sampleDir,
+      datasetVersion: VERSION,
+      includeBranded: false,
+      keepStaging: false,
+      requireImportRoot: false,
+    });
+    expect(first.skippedDirectories).toEqual([]);
+    expect(first.datasets).toHaveLength(1);
+    expect(first.datasets[0]).toMatchObject({
+      foodCount: 2,
+      nutrientCount: 2,
+      portionCount: 3,
+      keepStaging: false,
+      includeBranded: false,
+      skippedBrandedFoods: 1,
+      stagingRowCount: expect.any(Number),
+    });
+    expect(first.datasets[0]?.stagingPurgedAt).toEqual(expect.any(String));
+    expect(first.datasets[0]?.stagingRowCount ?? 0).toBeGreaterThan(0);
+
+    const importId = first.datasets[0]?.importId ?? '';
+    const audit = await prisma.nutritionImport.findUniqueOrThrow({
+      where: { id: importId },
+    });
+    expect(audit).toMatchObject({
+      source: 'USDA_FDC',
+      datasetVersion: VERSION,
+      translationStatus: 'SUCCEEDED',
+      foodCount: 2,
+      nutrientCount: 2,
+      portionCount: 3,
+    });
+    expect(audit.stagingPurgedAt).toBeInstanceOf(Date);
+    expect(await stagingCount(prisma, importId)).toBe(0);
+
+    const hummus = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: '321358' } },
+    });
+    expect(hummus).toMatchObject({
+      source: 'USDA_FDC',
+      sourceId: '321358',
+      name: 'Hummus, commercial',
+      householdId: null,
+    });
+    await expect(catalogIds(prisma)).resolves.toEqual(['167512', '321358']);
+
+    const second = await imports.importFromPath({
+      path: sampleDir,
+      datasetVersion: VERSION,
+      includeBranded: false,
+      keepStaging: false,
+      requireImportRoot: false,
+    });
+    const again = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: '321358' } },
+    });
+    expect(again.id).toBe(hummus.id);
+    expect(await catalogIds(prisma)).toEqual(['167512', '321358']);
+    const audits = await prisma.nutritionImport.findMany({
+      where: { datasetVersion: VERSION },
+    });
+    expect(audits).toHaveLength(2);
+    expect(audits.every((row) => row.stagingPurgedAt !== null)).toBe(true);
+    expect(second.datasets[0]?.importId).not.toBe(importId);
+  });
+
+  it('keeps staging when asked and prune deletes those rows', async () => {
+    const result = await imports.importFromPath({
+      path: sampleDir,
+      datasetVersion: KEEP_VERSION,
+      includeBranded: false,
+      keepStaging: true,
+      requireImportRoot: false,
+    });
+    const importId = result.datasets[0]?.importId ?? '';
+    expect(result.datasets[0]?.stagingPurgedAt).toBeNull();
+    const stored = await prisma.nutritionImport.findUniqueOrThrow({
+      where: { id: importId },
+      include: { usdaFoods: true, usdaBrandedFoods: true },
+    });
+    expect(stored.stagingPurgedAt).toBeNull();
+    expect(stored.usdaBrandedFoods).toEqual([]);
+    expect(stored.usdaFoods.map((row) => row.dataType).sort()).toEqual([
+      'foundation_food',
+      'sample_food',
+      'sr_legacy_food',
+    ]);
+
+    const pruned = await imports.pruneStaging(importId);
+    expect(pruned.purgedImportCount).toBe(1);
+    expect(pruned.purgedRowCount).toBeGreaterThan(0);
+    expect(await stagingCount(prisma, importId)).toBe(0);
+    const after = await prisma.nutritionImport.findUniqueOrThrow({
+      where: { id: importId },
+    });
+    expect(after.translationStatus).toBe('SUCCEEDED');
+    expect(after.stagingPurgedAt).toBeInstanceOf(Date);
+    expect(after.foodCount).toBe(2);
+    expect(await catalogIds(prisma)).toEqual(['167512', '321358']);
+
+    const again = await imports.pruneStaging(importId);
+    expect(again.imports[0]?.alreadyPurged).toBe(true);
+    expect(again.purgedRowCount).toBe(0);
+    expect(again.imports[0]?.stagingRowCount).toBe(after.stagingRowCount);
+  });
+
+  it('leaves Branded Foods out unless includeBranded is set', async () => {
+    await expect(catalogIds(prisma)).resolves.toEqual(['167512', '321358']);
+    const branded = await imports.importFromPath({
+      path: sampleDir,
+      datasetVersion: BRANDED_VERSION,
+      includeBranded: true,
+      keepStaging: false,
+      requireImportRoot: false,
+    });
+    expect(branded.datasets[0]?.skippedBrandedFoods).toBe(0);
+    expect(branded.datasets[0]?.includeBranded).toBe(true);
+    const chips = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: '555001' } },
+    });
+    expect(chips).toMatchObject({
+      source: 'USDA_FDC',
+      name: 'BANANA CHIPS',
+      brand: 'Nice Bananas',
+      householdId: null,
+    });
+    const sample = await prisma.food.findUnique({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: '777001' } },
+    });
+    expect(sample).toBeNull();
+    expect(
+      await prisma.food.count({
+        where: { source: 'USDA_FDC', sourceId: '321358' },
+      }),
+    ).toBe(1);
+  });
+
+  it('skips a branded-only directory and still imports generic foods beside it', async () => {
+    process.env.USDA_IMPORT_ROOT = fixtures;
+    try {
+      const result = await imports.importFromPath({
+        path: fixtures,
+        datasetVersion: `${VERSION} library`,
+        includeBranded: false,
+        keepStaging: false,
+        requireImportRoot: true,
+      });
+      expect(result.datasets).toHaveLength(1);
+      expect(result.datasets[0]?.directory).toBe(sampleDir);
+      expect(result.skippedDirectories).toHaveLength(1);
+      expect(result.skippedDirectories[0]?.directory).toBe(brandedDir);
+      expect(result.skippedDirectories[0]?.reason).toMatch(
+        /only Branded Foods/,
+      );
+      const onlyBranded = await prisma.food.findUnique({
+        where: { source_sourceId: { source: 'USDA_FDC', sourceId: '555901' } },
+      });
+      expect(onlyBranded).toBeNull();
+    } finally {
+      delete process.env.USDA_IMPORT_ROOT;
+    }
+  });
+
+  it('keeps failed staging until prune and does not publish a partial food', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'usda-bad-'));
+    temps.push(directory);
+    const files = usdaFixtureBadAmount();
+    for (const [name, text] of Object.entries(files)) {
+      await writeFile(join(directory, name), text);
+    }
+    await expect(
+      imports.importFromPath({
+        path: directory,
+        datasetVersion: FAIL_VERSION,
+        includeBranded: false,
+        keepStaging: false,
+        requireImportRoot: false,
+      }),
+    ).rejects.toThrow(/9000102/);
+    const failed = await prisma.nutritionImport.findFirstOrThrow({
+      where: { datasetVersion: FAIL_VERSION },
+    });
+    expect(failed.translationStatus).toBe('FAILED');
+    expect(failed.stagingPurgedAt).toBeNull();
+    expect(failed.errorMessage).toMatch(/9000102/);
+    expect(await stagingCount(prisma, failed.id)).toBeGreaterThan(0);
+    expect(
+      await prisma.food.findMany({
+        where: { sourceId: { in: ['9000101', '9000102'] } },
+      }),
+    ).toEqual([]);
+
+    const pruned = await imports.pruneStaging(failed.id);
+    expect(pruned.purgedRowCount).toBeGreaterThan(0);
+    const after = await prisma.nutritionImport.findUniqueOrThrow({
+      where: { id: failed.id },
+    });
+    expect(after.translationStatus).toBe('FAILED');
+    expect(after.stagingPurgedAt).toBeInstanceOf(Date);
+    expect(await stagingCount(prisma, failed.id)).toBe(0);
+  });
+
+  it('rejects a path outside USDA_IMPORT_ROOT', async () => {
+    process.env.USDA_IMPORT_ROOT = sampleDir;
+    try {
+      await expect(
+        imports.importFromPath({
+          path: brandedDir,
+          datasetVersion: VERSION,
+          includeBranded: false,
+          keepStaging: false,
+          requireImportRoot: true,
+        }),
+      ).rejects.toThrow(/outside the allowed directory/);
+      await expect(
+        imports.importFromPath({
+          path: sampleDir,
+          datasetVersion: 'FoodData Central fixture inside root',
+          includeBranded: false,
+          keepStaging: false,
+          requireImportRoot: true,
+        }),
+      ).resolves.toMatchObject({
+        datasets: [expect.objectContaining({ foodCount: 2 })],
+      });
+    } finally {
+      delete process.env.USDA_IMPORT_ROOT;
+    }
+  });
+
+  it('refuses an API import when USDA_IMPORT_ROOT is unset', async () => {
+    delete process.env.USDA_IMPORT_ROOT;
+    await expect(
+      imports.importFromPath({
+        path: sampleDir,
+        datasetVersion: VERSION,
+        includeBranded: false,
+        keepStaging: false,
+        requireImportRoot: true,
+      }),
+    ).rejects.toThrow(/USDA_IMPORT_ROOT is not set/);
+  });
+});
+
+async function catalogIds(prisma: PrismaService): Promise<string[]> {
+  const rows = await prisma.food.findMany({
+    where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
+    select: { sourceId: true },
+    orderBy: { sourceId: 'asc' },
+  });
+  return rows.map((row) => row.sourceId);
+}
+
+async function stagingCount(
+  prisma: PrismaService,
+  importId: string,
+): Promise<number> {
+  const [
+    foods,
+    nutrients,
+    foodNutrients,
+    portions,
+    measures,
+    categories,
+    branded,
+  ] = await Promise.all([
+    prisma.usdaFood.count({ where: { importId } }),
+    prisma.usdaNutrient.count({ where: { importId } }),
+    prisma.usdaFoodNutrient.count({ where: { importId } }),
+    prisma.usdaFoodPortion.count({ where: { importId } }),
+    prisma.usdaMeasureUnit.count({ where: { importId } }),
+    prisma.usdaFoodCategory.count({ where: { importId } }),
+    prisma.usdaBrandedFood.count({ where: { importId } }),
+  ]);
+  return (
+    foods +
+    nutrients +
+    foodNutrients +
+    portions +
+    measures +
+    categories +
+    branded
+  );
+}
+
+async function removeRows(prisma: PrismaService): Promise<void> {
+  await prisma.food.deleteMany({
+    where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
+  });
+  await prisma.nutrient.deleteMany({
+    where: { code: { in: ['203', '205', '208'] } },
+  });
+  await prisma.nutritionImport.deleteMany({
+    where: { datasetVersion: { startsWith: 'FoodData Central fixture' } },
+  });
+}
+
+function restoreRoot(previous: string | undefined): void {
+  if (previous === undefined) {
+    delete process.env.USDA_IMPORT_ROOT;
+    return;
+  }
+  process.env.USDA_IMPORT_ROOT = previous;
+}

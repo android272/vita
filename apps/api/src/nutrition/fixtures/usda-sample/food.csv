@@ -1,0 +1,5 @@
+fdc_id,data_type,description,food_category_id,publication_date,market_country
+321358,foundation_food,"Hummus, commercial",16,2019-04-01,US
+167512,sr_legacy_food,"Milk, whole, 3.25% milkfat",1,2018-04-01,
+555001,branded_food,"BANANA CHIPS",16,2020-01-01,US
+777001,sample_food,"HUMMUS, SABRA CLASSIC",16,2019-04-01,

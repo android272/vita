@@ -467,6 +467,37 @@ describe('readClientHouseholdId', () => {
     });
     expect(memberships).toBe(5);
   });
+
+  it('allows a household member to run a reference import check', async () => {
+    const { service } = harness();
+    await expect(
+      service.authorizeReferenceImport({
+        userId: USER,
+        activeHouseholdId: HOUSEHOLD,
+      }),
+    ).resolves.toMatchObject({
+      allowed: true,
+      request: {
+        moduleId: 'core',
+        permission: 'nutrition:import',
+        householdId: HOUSEHOLD,
+      },
+    });
+  });
+
+  it('denies a reference import without an active household membership', async () => {
+    const { service } = harness();
+    await expect(
+      service.authorizeReferenceImport({
+        userId: USER,
+        activeHouseholdId: null,
+      }),
+    ).resolves.toMatchObject({
+      allowed: false,
+      reason: 'not-household-member',
+      permission: 'nutrition:import',
+    });
+  });
 });
 
 function memberRequest(): { user: unknown } {
