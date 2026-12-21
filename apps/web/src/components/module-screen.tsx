@@ -13,6 +13,30 @@ export interface ModuleScreenProps {
 }
 
 export function ModuleScreen({ moduleId }: ModuleScreenProps): ReactElement {
+  return (
+    <ModuleAvailability moduleId={moduleId}>
+      {(module) => {
+        const registered = moduleScreenElement(module);
+        if (registered !== null) {
+          return registered;
+        }
+        return <GenericModule module={module} />;
+      }}
+    </ModuleAvailability>
+  );
+}
+
+/**
+ * Shared gate for a module route. Disabled is the household switch.
+ * Locked and Hidden are not decided here.
+ */
+export function ModuleAvailability({
+  moduleId,
+  children,
+}: {
+  moduleId: string;
+  children: (module: ModuleSummary) => ReactElement;
+}): ReactElement {
   const { modules, errorMessage, loading, reload } = useModules();
   const found = findModule(modules, moduleId);
 
@@ -44,12 +68,7 @@ export function ModuleScreen({ moduleId }: ModuleScreenProps): ReactElement {
       />
     );
   }
-
-  const registered = moduleScreenElement(found);
-  if (registered !== null) {
-    return registered;
-  }
-  return <GenericModule module={found} />;
+  return children(found);
 }
 
 function GenericModule({ module }: { module: ModuleSummary }): ReactElement {

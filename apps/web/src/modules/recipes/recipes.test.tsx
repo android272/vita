@@ -1,0 +1,421 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import {
+  scaleServings,
+  type ApiClient,
+  type ModuleSummary,
+  type ModuleUnitSystemDetail,
+  type RecipeNutritionResponse,
+  type RecipeResponse,
+  type RecipeSearchInput,
+} from '@vita/core';
+import { displayQuantity, formatQuantity } from '@vita/units';
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { ModulesContext } from '../../components/modules-context';
+import { stubApiClient } from '../../test/stub-api-client';
+import { RecipeDetailScreen } from './recipe-detail';
+import { RecipesScreen } from './recipe-list';
+
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    className,
+  }: {
+    href: string;
+    children: ReactNode;
+    className?: string;
+  }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ),
+}));
+
+const RECIPE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const OTHER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+const recipesModule: ModuleSummary = {
+  id: 'recipes',
+  name: 'Recipes',
+  description: 'Create, edit, and search recipes.',
+  version: '0.1.0',
+  permissions: ['recipes:read'],
+  enabled: true,
+  icon: 'book-open',
+  categories: ['kitchen'],
+};
+
+function metricSettings(): ModuleUnitSystemDetail {
+  return {
+    id: 'recipes',
+    override: null,
+    instanceDefault: 'METRIC',
+    effective: 'METRIC',
+    defaults: { volume: 'METRIC', weight: 'METRIC', length: 'METRIC' },
+    overrides: { volume: null, weight: null, length: null },
+    effectiveSystems: { volume: 'METRIC', weight: 'METRIC', length: 'METRIC' },
+  };
+}
+
+function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
+  return {
+    id: RECIPE_ID,
+    householdId: 'home',
+    moduleId: 'recipes',
+    title: 'Weeknight chili',
+    description: 'A bowl of chili.',
+    prepMinutes: 15,
+    cookMinutes: 30,
+    servings: '4',
+    sourceUrl: 'https://example.com/chili',
+    unitSystem: null,
+    tags: ['spicy'],
+    photo: {
+      id: 'photo-1',
+      mimeType: 'image/jpeg',
+      byteSize: 12,
+      status: 'READY',
+      hasThumbnail: true,
+      contentUrl: 'http://127.0.0.1:3001/files/photo-1/content',
+      thumbnailUrl: 'http://127.0.0.1:3001/files/photo-1/thumbnail',
+    },
+    ingredients: [
+      {
+        id: 'flour',
+        position: 0,
+        quantity: '1',
+        unit: 'cup',
+        foodId: 'food-flour',
+        name: 'flour',
+        note: null,
+      },
+      {
+        id: 'garlic',
+        position: 1,
+        quantity: '2',
+        unit: 'clove',
+        foodId: null,
+        name: 'garlic',
+        note: null,
+      },
+      {
+        id: 'parsley',
+        position: 2,
+        quantity: '1',
+        unit: 'bunch',
+        foodId: null,
+        name: 'parsley',
+        note: null,
+      },
+    ],
+    steps: [
+      { id: 'step-1', position: 0, text: 'Chop the garlic.' },
+      { id: 'step-2', position: 1, text: 'Simmer the chili.' },
+    ],
+    createdById: null,
+    createdAt: '2026-12-21T00:00:00.000Z',
+    updatedAt: '2026-12-21T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function nutrition(
+  overrides: Partial<RecipeNutritionResponse> = {},
+): RecipeNutritionResponse {
+  return {
+    recipeId: RECIPE_ID,
+    storedServings: '4',
+    servings: '4',
+    servingsSource: 'stored',
+    status: 'complete',
+    perRecipe: [
+      {
+        code: 'ENERC_KCAL',
+        name: 'Energy',
+        unit: 'kcal',
+        amount: 200,
+        status: 'complete',
+        excludedIngredientIds: [],
+      },
+    ],
+    perServing: [
+      {
+        code: 'ENERC_KCAL',
+        name: 'Energy',
+        unit: 'kcal',
+        amount: 50,
+        status: 'complete',
+        excludedIngredientIds: [],
+      },
+    ],
+    ingredients: [],
+    issues: [],
+    ...overrides,
+  };
+}
+
+function renderWithModules(
+  ui: ReactNode,
+  client: ApiClient,
+  module: ModuleSummary = recipesModule,
+): void {
+  render(
+    <ModulesContext.Provider
+      value={{
+        modules: [module],
+        errorMessage: null,
+        loading: false,
+        reload: () => undefined,
+        applyModule: () => undefined,
+        client,
+      }}
+    >
+      {ui}
+    </ModulesContext.Provider>,
+  );
+}
+
+function kitchenQuantity(
+  amount: number,
+  unit: 'cup',
+  system: 'IMPERIAL' | 'METRIC',
+): string {
+  return formatQuantity(displayQuantity({ amount, unit }, system), {
+    style: 'name',
+  });
+}
+
+describe('recipe list', () => {
+  it('searches by text, tag, and max total time against the API', async () => {
+    const user = userEvent.setup();
+    const chili = recipe();
+    const bread = recipe({
+      id: OTHER_ID,
+      title: 'Sandwich bread',
+      tags: ['baking'],
+      prepMinutes: 20,
+      cookMinutes: 40,
+      photo: null,
+      servings: '1',
+    });
+    const searchRecipes = vi.fn(async (input: RecipeSearchInput = {}) => {
+      const recipes = [chili, bread].filter((item) => {
+        if (
+          input.q !== undefined &&
+          !item.title.toLowerCase().includes(input.q.toLowerCase())
+        ) {
+          return false;
+        }
+        if (
+          input.tag !== undefined &&
+          !item.tags.some(
+            (tag) => tag.toLowerCase() === input.tag?.toLowerCase(),
+          )
+        ) {
+          return false;
+        }
+        if (input.maxTotalMinutes !== undefined) {
+          const total = (item.prepMinutes ?? 0) + (item.cookMinutes ?? 0);
+          if (total > input.maxTotalMinutes) {
+            return false;
+          }
+        }
+        return true;
+      });
+      return { recipes };
+    });
+    renderWithModules(
+      <RecipesScreen module={recipesModule} />,
+      stubApiClient({ searchRecipes }),
+    );
+
+    expect(
+      await screen.findByRole('link', { name: /Weeknight chili/ }),
+    ).toBeTruthy();
+    const breadLink = screen.getByRole('link', { name: /Sandwich bread/ });
+    expect(breadLink.textContent).toContain('No photo');
+    expect(breadLink.textContent).toContain('1 hr');
+    expect(breadLink.textContent).toContain('1 serving');
+    const chiliLink = screen.getByRole('link', { name: /Weeknight chili/ });
+    expect(chiliLink.textContent).toContain('45 min');
+    expect(chiliLink.textContent).toContain('4 servings');
+    expect(chiliLink.textContent).toContain('spicy');
+    expect(chiliLink.querySelector('img')?.getAttribute('src')).toBe(
+      'http://127.0.0.1:3001/files/photo-1/thumbnail',
+    );
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'chili');
+    await user.type(screen.getByRole('textbox', { name: 'Tag' }), 'spicy');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Max total time' }),
+      '45',
+    );
+    await user.click(screen.getByRole('button', { name: 'Search recipes' }));
+
+    await waitFor(() => {
+      expect(searchRecipes).toHaveBeenCalledWith(
+        { q: 'chili', tag: 'spicy', maxTotalMinutes: 45 },
+        expect.any(AbortSignal),
+      );
+    });
+    expect(
+      await screen.findByRole('link', { name: /Weeknight chili/ }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Sandwich bread/ })).toBeNull();
+  });
+});
+
+describe('recipe detail', () => {
+  it('scales ingredient quantities and nutrition when servings change', async () => {
+    const user = userEvent.setup();
+    const loaded = recipe({ unitSystem: 'IMPERIAL' });
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => loaded,
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Weeknight chili' }),
+    ).toBeTruthy();
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(
+      loaded.photo?.contentUrl,
+    );
+    expect(screen.getByText('1 cup')).toBeTruthy();
+    expect(screen.getByText('Total 200 kcal')).toBeTruthy();
+    expect(screen.getByText('Per serving 50 kcal')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+
+    const scaled = scaleServings({
+      fromServings: '4',
+      toServings: '8',
+      lines: [{ id: 'flour', quantity: '1' }],
+    });
+    expect(scaled.lines[0]?.quantity).toBe('2');
+    expect(await screen.findByText('2 cups')).toBeTruthy();
+    expect(screen.getByText('4 cloves')).toBeTruthy();
+    expect(screen.getByText('2 bunch')).toBeTruthy();
+    expect(screen.getByText('Shown as entered.')).toBeTruthy();
+    expect(screen.getByText('Total 400 kcal')).toBeTruthy();
+    expect(screen.getByText('Per serving 50 kcal')).toBeTruthy();
+    expect(screen.getByText('Showing amounts for 8 servings.')).toBeTruthy();
+  });
+
+  it('converts quantities with the unit system toggle and keeps units that cannot convert', async () => {
+    const user = userEvent.setup();
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe(),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    const metricCup = kitchenQuantity(1, 'cup', 'METRIC');
+    expect(await screen.findByText(metricCup)).toBeTruthy();
+    expect(screen.getByText('2 cloves')).toBeTruthy();
+    expect(screen.getByText('1 bunch')).toBeTruthy();
+    expect(screen.getByText('Shown as entered.')).toBeTruthy();
+
+    await user.click(screen.getByLabelText('Unit system'));
+    await user.click(screen.getByRole('option', { name: 'Imperial' }));
+
+    expect(
+      screen.getByText(kitchenQuantity(1, 'cup', 'IMPERIAL')),
+    ).toBeTruthy();
+    expect(screen.queryByText(metricCup)).toBeNull();
+    expect(screen.getByText('2 cloves')).toBeTruthy();
+    expect(screen.getByText('1 bunch')).toBeTruthy();
+    expect(screen.getByText('Shown as entered.')).toBeTruthy();
+  });
+
+  it('shows a partial nutrition note naming the missing ingredient and nutrient', async () => {
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe(),
+        getModuleUnitSystem: async () => metricSettings(),
+        getRecipeNutrition: async () =>
+          nutrition({
+            status: 'partial',
+            perRecipe: [
+              {
+                code: 'VITC',
+                name: 'Vitamin C',
+                unit: 'mg',
+                amount: 0,
+                status: 'partial',
+                excludedIngredientIds: ['honey'],
+              },
+            ],
+            perServing: [
+              {
+                code: 'VITC',
+                name: 'Vitamin C',
+                unit: 'mg',
+                amount: 0,
+                status: 'partial',
+                excludedIngredientIds: ['honey'],
+              },
+            ],
+            ingredients: [
+              {
+                ingredientId: 'honey',
+                name: 'Honey',
+                quantity: '1',
+                unit: 'tbsp',
+                foodId: null,
+                grams: null,
+                status: 'uncalculated',
+                issues: [],
+              },
+            ],
+            issues: [
+              {
+                code: 'MISSING_FOOD',
+                message:
+                  'Ingredient "Honey" has no Food link, so it was not calculated.',
+                ingredientId: 'honey',
+                ingredientName: 'Honey',
+                foodId: null,
+                nutrientCode: 'VITC',
+              },
+            ],
+          }),
+      }),
+    );
+
+    const note = await screen.findByRole('note', { name: 'Partial nutrition' });
+    expect(note.textContent).toContain('Nutrition is partial.');
+    expect(note.textContent).toContain(
+      'Honey (VITC): Ingredient "Honey" has no Food link, so it was not calculated.',
+    );
+    expect(
+      screen.getByText(
+        'Partial. Some ingredients were left out of this nutrient.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('says the module is turned off and does not load the recipe', async () => {
+    const getRecipe = vi.fn();
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({ getRecipe }),
+      { ...recipesModule, enabled: false },
+    );
+
+    expect(await screen.findByText('Recipes is turned off')).toBeTruthy();
+    expect(getRecipe).not.toHaveBeenCalled();
+  });
+});
