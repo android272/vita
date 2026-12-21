@@ -30,19 +30,32 @@ This is the Phase 1 registry on `main`. It is not a plugin loader. External pack
 
 ### 2.1 Manifest
 
-`ModuleManifest` in `packages/types`:
+`ModuleManifest` is `ApplicationContract` in `@vita/contracts` (`packages/contracts`). `parseModuleManifest` reads it. `GET /modules` still returns `ModuleSummary` from `@vita/types` and does not add these fields to the HTTP body.
 
-| Field         | Required | Meaning                                                                              |
-| ------------- | -------- | ------------------------------------------------------------------------------------ |
-| `id`          | yes      | Stable id. Lowercase kebab-case. Used in URLs and `InstanceModule.moduleId`.         |
-| `name`        | yes      | Name shown to people.                                                                |
-| `description` | yes      | What the module is for.                                                              |
-| `version`     | yes      | `major.minor.patch`.                                                                 |
-| `permissions` | no       | Lowercase capabilities such as `food_log:read` or `camera`. Duplicates are rejected. |
+| Field             | Required | When omitted                            | Meaning                                                                                             |
+| ----------------- | -------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `id`              | yes      |                                         | Stable id. Lowercase kebab-case, at most 64 characters. Used in URLs and `InstanceModule.moduleId`. |
+| `name`            | yes      |                                         | Name shown to people.                                                                               |
+| `description`     | yes      |                                         | What the module is for.                                                                             |
+| `version`         | yes      |                                         | `major.minor.patch`.                                                                                |
+| `platformVersion` | no       | `"1"`                                   | Vita Core contract version. Any other value fails startup.                                          |
+| `icon`            | no       | `"box"`                                 | Lucide icon name in kebab-case, such as `book-open`.                                                |
+| `defaultEnabled`  | no       | `false`                                 | Initial `InstanceModule.enabled` when that row does not exist yet.                                  |
+| `categories`      | no       | `[]`                                    | Discovery categories, lowercase kebab-case.                                                         |
+| `aliases`         | no       | `[]`                                    | Alternate names and phrases used in search.                                                         |
+| `permissions`     | no       | `[]`                                    | Lowercase capabilities such as `food_log:read` or `camera`. Duplicates are rejected.                |
+| `routes`          | no       | `[]`                                    | Route declarations. See section 3.                                                                  |
+| `commands`        | no       | `[]`                                    | Command declarations. See section 6.                                                                |
+| `widgets`         | no       | `[]`                                    | Widget declarations. See section 7.                                                                 |
+| `searchProviders` | no       | `[]`                                    | Search providers. See section 10.                                                                   |
+| `settings`        | no       | `[]`                                    | Setting declarations. See section 11.                                                               |
+| `events`          | no       | `{ "publishes": [], "subscribes": [] }` | Event contracts. See section 9.                                                                     |
 
-Unknown fields are rejected so a typo is not dropped. Enabled state is not in the manifest. It is stored per instance.
+A v1 manifest that only has `id`, `name`, `description`, `version`, and `permissions` still loads. Omission uses the default. An empty string or a wrong type is an error. Unknown fields, including unknown fields inside a declaration, are rejected so a typo is not dropped.
 
-**Today** those permission strings are returned by `GET /modules` and are not evaluated. **Target** (section 8) is that the same strings are what `AuthorizationService` checks. Do not add a second permission vocabulary.
+`defaultEnabled` is not the instance's current enabled flag. That flag is `InstanceModule.enabled`. Core inserts a row from `defaultEnabled` only when no row exists. A later startup leaves the stored row alone.
+
+**Today** permission strings are returned by `GET /modules` and are not evaluated. **Target** (section 8) is that the same strings are what `AuthorizationService` checks. Do not add a second permission vocabulary. The nine contract types are exported from `@vita/contracts`. The registries behind them are later waves.
 
 ### 2.2 Catalog
 
@@ -66,7 +79,7 @@ Shipped manifests:
 
 `sample` is a reference enablement gate (`GET /sample`). It is not a kitchen feature. It is not the Wave 4 nine-contract reference module.
 
-The "starts enabled" bit is implemented as `CORE_KITCHEN_MODULE_IDS` in `apps/api/src/registry/core-kitchen.ts`. That constant is removed when declarative registration (section 4) lands. A row that already exists is left alone on startup, so a restart does not turn a module back on.
+The "starts enabled" bit is `defaultEnabled` on that module's manifest. Kitchen manifests set `true`. `sample` sets `false`. A row that already exists is left alone on startup, so a restart does not turn a module back on or off. Core does not keep a list of module ids.
 
 ### 2.3 How a module is added today
 
@@ -78,6 +91,7 @@ The "starts enabled" bit is implemented as `CORE_KITCHEN_MODULE_IDS` in `apps/ap
   "name": "Notes",
   "description": "Household notes kept with the kitchen.",
   "version": "0.1.0",
+  "defaultEnabled": false,
   "permissions": ["notes:read", "notes:write"]
 }
 ```
@@ -90,7 +104,7 @@ The "starts enabled" bit is implemented as `CORE_KITCHEN_MODULE_IDS` in `apps/ap
 
 5. Restart the API so it reads the new file. Enabling or disabling an already registered module does not need a restart.
 
-Until `defaultEnabled` exists, an id outside the five kitchen ids starts disabled.
+Set `defaultEnabled`. Omitted v2 fields use the defaults in section 2.1. Do not edit Core to name the new id.
 
 ### 2.4 Enable and disable HTTP
 
@@ -132,7 +146,7 @@ Every module MUST have a stable id, name, description, icon, `version`, `platfor
 
 `icon` is a Lucide icon name ([UI.md](UI.md)).
 
-Conceptual manifest, extending section 2.1. The parser rejects unknown fields until Wave 1 adds these keys. Do not fork a second manifest file format.
+This is the same `module.json` as section 2.1. Do not add a second manifest file.
 
 ```json
 {
@@ -159,7 +173,20 @@ Handlers are TypeScript next to the manifest, exported under those ids. Startup 
 
 ### Routes
 
-A route declaration includes a stable destination id, path, label, aliases, required permission, whether it may be deep-linked, and how workspace state is restored. Opening a deep link re-checks authorization.
+A route object in `routes` uses `RouteDeclaration` in `@vita/contracts`:
+
+| Field              | Meaning                                                             |
+| ------------------ | ------------------------------------------------------------------- |
+| `id`               | `<moduleId>.<name>`                                                 |
+| `path`             | Absolute path, such as `/recipes/:id`                               |
+| `label`            | Display label                                                       |
+| `aliases`          | Phrases for search. May be empty.                                   |
+| `permission`       | A permission this module declares                                   |
+| `deepLink`         | Whether the route may be opened directly                            |
+| `workspaceRestore` | `restore` keeps this destination. `landing` opens the safe landing. |
+| `parent`           | Another route id on this module, or omit it for a top-level route   |
+
+Opening a deep link re-checks authorization.
 
 `@RequireModule` stays the enablement gate. The permission check is `AuthorizationService`, not a second decorator family per module.
 
@@ -167,8 +194,8 @@ A route declaration includes a stable destination id, path, label, aliases, requ
 
 Core discovers every manifest in the two catalog roots and builds its registries from those declarations.
 
-- Adding a module MUST NOT require an edit to `apps/api/src/registry/core-kitchen.ts` or any successor list of module ids.
-- `defaultEnabled` replaces `CORE_KITCHEN_MODULE_IDS`. Kitchen manifests set `true`. `sample` and optional modules set `false`.
+- Adding a module MUST NOT require an edit to Vita Core, and Core MUST NOT keep a list of module ids.
+- `defaultEnabled` is the only initial enablement. Kitchen manifests set `true`. `sample` and optional modules set `false`.
 - Existing `InstanceModule` rows win over `defaultEnabled`.
 - Core does not branch on `if (moduleId === 'recipes')` for platform services. Domain behavior stays in the recipe service, which other modules call with an explicit `moduleId`.
 - Partial registration is a startup error.
@@ -187,7 +214,7 @@ Recipes stay useful when Pantry is disabled. "Check pantry" is an optional integ
 
 ## 5. Workspace contract
 
-Core stores one `WorkspaceState` per user per module ([DATA_MODEL.md](DATA_MODEL.md)). The module provides:
+Core stores one `WorkspaceState` per user per module ([DATA_MODEL.md](DATA_MODEL.md)). The TypeScript shape is `WorkspaceContract` in `@vita/contracts`. The store is a later wave. The module provides:
 
 - `serialize()` → versioned JSON: destination, selected record, tabs, filters, sort, scroll.
 - `restore(json)` → validated state, or a safe landing when the version is unknown, the record is gone, or the caller is not allowed to see it.
@@ -203,17 +230,19 @@ Restoring state is not authorization. The server checks again.
 
 A command id looks like `recipes.add-ingredient`.
 
-| Field                        | Required                                     |
-| ---------------------------- | -------------------------------------------- |
-| `id`, `title`, `description` | yes                                          |
-| `aliases`                    | yes, may be empty                            |
-| `moduleId`, `category`       | yes                                          |
-| `contexts`                   | `global`, `module`, `route`, `selection`     |
-| `permission`                 | a declared permission id                     |
-| `input`                      | schema validated on the server               |
-| `contextPolicy`              | `resolve`, `prompt`, or `unavailable`        |
-| `confirm`                    | true for destructive or hard-to-undo actions |
-| handler                      | exported under `id`                          |
+| Field                        | Required                                        |
+| ---------------------------- | ----------------------------------------------- |
+| `id`, `title`, `description` | yes                                             |
+| `aliases`                    | yes, may be empty                               |
+| `moduleId`, `category`       | yes                                             |
+| `contexts`                   | `global`, `module`, `route`, `selection`        |
+| `permission`                 | a declared permission id                        |
+| `input`                      | schema validated on the server                  |
+| `contextPolicy`              | `resolve`, `prompt`, or `unavailable`           |
+| `confirm`                    | true for destructive or hard-to-undo actions    |
+| handler                      | exported under `id`. Not a `module.json` field. |
+
+Those columns are `CommandContract` in `@vita/contracts`. `input` is a JSON object stored for the later dispatcher.
 
 Policies:
 
@@ -227,14 +256,16 @@ Core searches commands. Core does not execute a fuzzy match automatically. The d
 
 ## 7. Widget contract
 
-| Field                                            | Required                        |
-| ------------------------------------------------ | ------------------------------- |
-| `id`                                             | `<moduleId>.<name>`             |
-| `title`, `description`, `icon`                   | yes                             |
-| `sizes`                                          | subset of `sm`, `md`, `lg`      |
-| `configSchema`, `defaultConfig`, `configVersion` | yes                             |
-| `permission`                                     | yes                             |
-| data provider                                    | returns rows already authorized |
+| Field                                            | Required                                                    |
+| ------------------------------------------------ | ----------------------------------------------------------- |
+| `id`                                             | `<moduleId>.<name>`                                         |
+| `title`, `description`, `icon`                   | yes                                                         |
+| `sizes`                                          | subset of `sm`, `md`, `lg`                                  |
+| `configSchema`, `defaultConfig`, `configVersion` | yes                                                         |
+| `permission`                                     | yes                                                         |
+| data provider                                    | returns rows already authorized. Not a `module.json` field. |
+
+Those fields are `WidgetContract`. `icon` is a Lucide kebab-case name. `sizes` is a non-empty subset of `sm`, `md`, and `lg`. `configVersion` is an integer greater than or equal to 1.
 
 States: loading, empty, error, restricted, ready. A missing optional module omits the integration or explains it. It does not break the dashboard.
 
@@ -256,6 +287,8 @@ interface AuthorizationRequest {
 }
 ```
 
+`PermissionContract` and `AuthorizationRequest` are exported from `@vita/contracts`. `AuthorizationService` is not implemented yet.
+
 `AuthorizationService.authorize` is the only check. Call it from API handlers, command dispatch, widget providers, search providers, event subscribers, jobs, exports, and file download.
 
 **Phase 1 policy**
@@ -276,14 +309,14 @@ UI may hide an action the service would deny. The server still checks.
 
 ## 9. Event contract
 
-| Field          | Required                                                 |
-| -------------- | -------------------------------------------------------- |
-| `name`         | dotted, stable, for example `shopping.item.purchased`    |
-| `version`      | integer                                                  |
-| `moduleId`     | producer                                                 |
-| payload schema | ids and the fields the contract lists                    |
-| sensitivity    | `identifiers-only` unless a field is explicitly approved |
-| idempotency    | a key subscribers can store                              |
+| Field           | Required                                                                   |
+| --------------- | -------------------------------------------------------------------------- |
+| `name`          | dotted, stable, owned by `moduleId`, for example `shopping.item.purchased` |
+| `version`       | integer greater than or equal to 1                                         |
+| `moduleId`      | producer                                                                   |
+| `payloadSchema` | JSON object describing the payload. Identifiers, not a copied record.      |
+| `sensitivity`   | `identifiers-only`. Another classification needs a contract change.        |
+| `idempotency`   | A key subscribers can store, such as `eventId`.                            |
 
 Delivery MAY be in-process at first if retries and idempotency are defined. Durable work uses the BullMQ runner in [jobs.md](jobs.md). Subscribers load current rows through the owner's service and call `AuthorizationService`. An event is not a grant and not a command. If the caller needs a result, it calls a service.
 
@@ -301,7 +334,7 @@ Other cross-module flows (meal plan → shopping generation, recipe cooked → s
 
 ## 10. Search contract
 
-A provider declares `id`, `moduleId`, `recordType`, `permission`, searchable fields, aliases, and a destination resolver.
+A provider is `SearchContract`: `id` (`<moduleId>.<name>`), `moduleId`, `recordType`, `permission`, `fields`, and `aliases`. The destination resolver is code bound under `id` later, not a `module.json` field.
 
 `search()` returns only rows the caller may open. Do not leak titles, snippets, or counts for hidden rows. Core applies fuzzy match, singular and plural, and ranking. Modules supply aliases and domain fields.
 
@@ -320,13 +353,13 @@ Four scopes:
 
 Precedence for non-security values: user, then module, then household, then instance. A user setting MUST NOT grant a permission or weaken shopping visibility.
 
-A declaration has `key`, `scope`, `type`, `default`, `description`, and `writePermission`. Keys are `<moduleId>.<name>` or `core.<name>`.
+A declaration is `SettingsContract`: `key`, `scope`, `type`, `default`, `description`, and `writePermission`. Keys are `<moduleId>.<name>` or `core.<name>`, for example `shopping.restockPantry`. `type` is `boolean`, `string`, `number`, or `integer`, and `default` must match it. `writePermission` is a permission the same manifest declares.
 
 Phase 1 has no per-user unit preference. Do not add one. Theme is a user setting and is specified in [UI.md](UI.md).
 
 ## 12. Persistence contract
 
-The module owns `apps/api/prisma/schema/<moduleId>.prisma` after the folder split, and only the models [DATA_MODEL.md](DATA_MODEL.md) assigns to it.
+The module owns `apps/api/prisma/schema/<moduleId>.prisma` after the folder split, and only the models [DATA_MODEL.md](DATA_MODEL.md) assigns to it. `PersistenceContract` in `@vita/contracts` names that file. It is not a `module.json` field.
 
 - Shared `Food`, `FileAsset`, and `WorkspaceState` stay in `core.prisma`.
 - Recipe rows stay in the recipe service's file and are filtered by `moduleId`.
@@ -355,7 +388,7 @@ Before writing code, read [ARCHITECTURE.md](ARCHITECTURE.md), [DATA_MODEL.md](DA
 
 1. Name the domain and the tables it owns. Name the Core services it will call.
 2. If a platform service is missing, add it to Core first. Do not stub it inside the module.
-3. Add a manifest with `defaultEnabled` and the capability lists. Do not edit `CORE_KITCHEN_MODULE_IDS`.
+3. Add a manifest with `defaultEnabled` and the capability lists. Do not add the module id to Core.
 4. Declare permissions and call `AuthorizationService` at every boundary.
 5. Register routes, workspace, commands, widgets, search, settings, and events the module actually needs.
 6. Put schema changes in the owned `.prisma` file and the Core migration history.

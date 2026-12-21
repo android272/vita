@@ -28,6 +28,20 @@ describe('loadMonorepoModules', () => {
       'sample',
       'shopping',
     ]);
+    for (const id of [
+      'recipes',
+      'pantry',
+      'meal-planning',
+      'shopping',
+      'food-log',
+    ]) {
+      expect(
+        manifests.find((manifest) => manifest.id === id)?.defaultEnabled,
+      ).toBe(true);
+    }
+    expect(
+      manifests.find((manifest) => manifest.id === 'sample')?.defaultEnabled,
+    ).toBe(false);
     expect(manifests.some((manifest) => manifest.id === 'core')).toBe(false);
     expect(
       manifests.find((manifest) => manifest.id === 'recipes'),
@@ -57,19 +71,39 @@ describe('loadMonorepoModules', () => {
     expect(manifests.map((manifest) => manifest.id)).toContain('recipes');
   });
 
-  it('fails when a core kitchen module is missing', () => {
+  it('loads a catalog that does not include every kitchen module', () => {
     const root = createRepo();
-    writeCatalog(root, [
-      'pantry',
-      'meal-planning',
-      'shopping',
-      'food-log',
+    writeCatalog(root, ['sample']);
+
+    expect(loadMonorepoModules(root).map((manifest) => manifest.id)).toEqual([
       'sample',
     ]);
+  });
 
-    expect(() => loadMonorepoModules(root)).toThrow(
-      /Core kitchen modules are not registered: recipes/,
-    );
+  it('uses a new package manifest defaultEnabled without a core id list', () => {
+    const root = createRepo();
+    writeCatalog(root, ['sample']);
+    writeManifest(join(root, 'packages', 'spice-rack'), {
+      id: 'spice-rack',
+      name: 'Spice rack',
+      description: 'A module added without editing Core.',
+      version: '0.1.0',
+      defaultEnabled: true,
+    });
+
+    const manifests = loadMonorepoModules(root);
+
+    expect(manifests.map((manifest) => manifest.id)).toEqual([
+      'sample',
+      'spice-rack',
+    ]);
+    expect(
+      manifests.find((manifest) => manifest.id === 'spice-rack')
+        ?.defaultEnabled,
+    ).toBe(true);
+    expect(
+      manifests.find((manifest) => manifest.id === 'sample')?.defaultEnabled,
+    ).toBe(false);
   });
 
   it('fails when a package manifest repeats a catalog id', () => {
@@ -141,12 +175,7 @@ function writeCatalog(
 
 function writeManifest(
   directory: string,
-  manifest: {
-    id: string;
-    name: string;
-    description: string;
-    version: string;
-  },
+  manifest: Record<string, unknown>,
 ): void {
   mkdirSync(directory, { recursive: true });
   writeFileSync(

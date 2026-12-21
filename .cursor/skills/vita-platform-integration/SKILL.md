@@ -47,7 +47,7 @@ If the Core service does not exist yet, implement that service before the module
 
 ## Anti-patterns
 
-- `CORE_KITCHEN_MODULE_IDS` or a new hardcoded module list.
+- A hardcoded module-id list in Core.
 - Shopping importing Pantry.
 - A module-local file uploader, search index, or settings table.
 - `localStorage` for drafts or workspace.

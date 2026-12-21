@@ -138,12 +138,13 @@ The job runner is documented in [docs/jobs.md](docs/jobs.md).
 
 ## Modules
 
-Feature modules register with the API and can be enabled or disabled for the whole instance. Core kitchen modules start enabled. `GET /modules` lists every registered module, including ones that are off. `PATCH /modules/:id` with `{ "enabled": true }` or `{ "enabled": false }` changes one. How to add a module, and the rule that modules do not call each other, is in [docs/MODULES.md](docs/MODULES.md). The platform specs are indexed in [AGENTS.md](AGENTS.md).
+Feature modules register with the API and can be enabled or disabled for the whole instance. A new instance uses each manifest's `defaultEnabled`. Core kitchen modules set that to true, and `sample` sets it to false. An enablement row that already exists is left as stored. `GET /modules` lists every registered module, including ones that are off. `PATCH /modules/:id` with `{ "enabled": true }` or `{ "enabled": false }` changes one. How to add a module, and the rule that modules do not call each other, is in [docs/MODULES.md](docs/MODULES.md). The platform specs are indexed in [AGENTS.md](AGENTS.md).
 
 ## Layout
 
 - `apps/api` — NestJS API
 - `apps/web` — Next.js App Router, Tailwind, and the Phase 1 web client
+- `packages/contracts` — Vita Core module contracts (`@vita/contracts`)
 - `packages/types` — shared TypeScript types
 - `packages/core` — shared server-side helpers
 - `packages/ui` — shared React components

@@ -25,6 +25,7 @@
     "@node-rs/argon2": "^2.2.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@vita/contracts": "workspace:*",
     "@vita/core": "workspace:*",
     "@vita/types": "workspace:*",
     "@vita/units": "workspace:*",

@@ -23,16 +23,16 @@ The architecture MUST:
 
 Read this before assuming a registry already exists.
 
-| Area        | On `main` today                                                                                                                                                                                                   | Target                                                                                                               |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| API         | NestJS in `apps/api`. Sessions in PostgreSQL. httpOnly cookie.                                                                                                                                                    | Same auth. Add `AuthorizationService`.                                                                               |
-| Web         | Next.js App Router in `apps/web`. Shell navigation from `GET /modules`.                                                                                                                                           | Same client. Shell grows the navigation in [UX.md](UX.md).                                                           |
-| Data        | One Prisma 7 schema, `apps/api/prisma/schema.prisma`. Models: `User`, `Household`, `HouseholdMember`, `Session`, `InstanceSetting`, `InstanceModule`, `UserDataRecord`.                                           | `prisma/schema/` folder. See [DATA_MODEL.md](DATA_MODEL.md).                                                         |
-| Modules     | `module.json` under `apps/api/modules/<id>/` and `packages/<id>/`. Fields: `id`, `name`, `description`, `version`, `permissions`.                                                                                 | Declarative registration of all nine systems.                                                                        |
-| Enablement  | `InstanceModule.enabled`. `CORE_KITCHEN_MODULE_IDS` in `apps/api/src/registry/core-kitchen.ts` turns on `recipes`, `pantry`, `meal-planning`, `shopping`, and `food-log` for a new instance. `sample` starts off. | `defaultEnabled` on the manifest. Remove that Core constant.                                                         |
-| Permissions | Manifest strings are stored and returned. They are not evaluated. `AdminGuard` protects instance admin routes.                                                                                                    | Every boundary calls `AuthorizationService`. Phase 1 policy is open for household members, plus shopping visibility. |
-| Jobs        | BullMQ on Redis, in the API process. Example queue only.                                                                                                                                                          | Module jobs register with the Core runner and re-check auth.                                                         |
-| UI          | `@vita/ui` shell pieces. Tailwind 4 stone/sand tokens in `apps/web/src/app/globals.css`.                                                                                                                          | Theme toggle and Lucide icons. See [UI.md](UI.md).                                                                   |
+| Area        | On `main` today                                                                                                                                                                                | Target                                                                                                               |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| API         | NestJS in `apps/api`. Sessions in PostgreSQL. httpOnly cookie.                                                                                                                                 | Same auth. Add `AuthorizationService`.                                                                               |
+| Web         | Next.js App Router in `apps/web`. Shell navigation from `GET /modules`.                                                                                                                        | Same client. Shell grows the navigation in [UX.md](UX.md).                                                           |
+| Data        | One Prisma 7 schema, `apps/api/prisma/schema.prisma`. Models: `User`, `Household`, `HouseholdMember`, `Session`, `InstanceSetting`, `InstanceModule`, `UserDataRecord`.                        | `prisma/schema/` folder. See [DATA_MODEL.md](DATA_MODEL.md).                                                         |
+| Modules     | `module.json` under `apps/api/modules/<id>/` and `packages/<id>/`. Manifest v2 is in [MODULES.md](MODULES.md). Omitted v2 fields use the documented defaults. Types live in `@vita/contracts`. | Registries that bind the nine contracts.                                                                             |
+| Enablement  | `InstanceModule.enabled`. A missing row is inserted from the manifest `defaultEnabled`. Kitchen manifests set `true`. `sample` sets `false`. An existing row is left as stored.                | Same.                                                                                                                |
+| Permissions | Manifest strings are stored and returned. They are not evaluated. `AdminGuard` protects instance admin routes.                                                                                 | Every boundary calls `AuthorizationService`. Phase 1 policy is open for household members, plus shopping visibility. |
+| Jobs        | BullMQ on Redis, in the API process. Example queue only.                                                                                                                                       | Module jobs register with the Core runner and re-check auth.                                                         |
+| UI          | `@vita/ui` shell pieces. Tailwind 4 stone/sand tokens in `apps/web/src/app/globals.css`.                                                                                                       | Theme toggle and Lucide icons. See [UI.md](UI.md).                                                                   |
 
 Kitchen tables (foods, recipes, pantry, shopping, food log) are specified in [DESIGN.md](../DESIGN.md) and [DATA_MODEL.md](DATA_MODEL.md). They are not in the schema yet.
 
@@ -109,15 +109,15 @@ An in-process event dispatch plus BullMQ is enough. Do not add a broker.
 
 Core discovers modules. A module does not register by editing Core.
 
-**Today.** `load-modules` reads `module.json` from `apps/api/modules/<id>/` and from `packages/<id>/`. The folder name matches `id`. An invalid manifest or a duplicate id stops startup. A package without `module.json` is a library and is skipped. Unknown manifest fields are rejected. Which ids start enabled is `CORE_KITCHEN_MODULE_IDS` inside Core. That list is a platform leak: adding `apothecary` or any later module would require a Core edit to choose its default.
+`load-modules` reads `module.json` from `apps/api/modules/<id>/` and from `packages/<id>/`. The folder name matches `id`. An invalid manifest, an unsupported `platformVersion`, or a duplicate id stops startup. A package without `module.json` is a library and is skipped. Unknown manifest fields are rejected.
 
-**Target.** The same two folders stay the catalog. The manifest declares `defaultEnabled`. Core copies that default only when `InstanceModule` has no row yet. A restart does not turn a module back on. Core MUST NOT keep `CORE_KITCHEN_MODULE_IDS` or any other hardcoded module-id list. Kitchen manifests set `defaultEnabled: true`. `sample` and later optional modules set `false`.
+The manifest declares `defaultEnabled`. Core copies that default only when `InstanceModule` has no row yet. A restart does not turn a module back on or off. Core MUST NOT keep a hardcoded module-id list. Kitchen manifests set `defaultEnabled: true`. `sample` and later optional modules set `false`. Adding a module is a new folder and manifest.
 
-Handlers are code next to the manifest, keyed by the ids the manifest lists. Startup fails if a manifest id has no handler or a handler has no manifest entry. Registration is idempotent. A failed registration leaves no ghost route, command, or widget.
+Handlers are code next to the manifest, keyed by the ids the manifest lists. The registries that bind those handlers are a later wave. Registration of the manifest itself is idempotent. A failed manifest load stops startup rather than keeping a partial catalog.
 
 Build-time discovery stays. Do not load arbitrary packages at runtime. External plugins are Phase 5 in [DESIGN.md](../DESIGN.md).
 
-The manifest fields and the nine contracts are in [MODULES.md](MODULES.md).
+The manifest fields and the nine contracts are in [MODULES.md](MODULES.md). The TypeScript types are `@vita/contracts`.
 
 ## 7. Disabled, locked, and hidden
 
@@ -189,7 +189,7 @@ Module HTTP follows the patterns already in the API:
 - Session cookie and active household from the server, never a client-supplied household id.
 - `401` when authentication is required and missing. `403` when the instance admin guard rejects a member. `404` when a disabled module's `@RequireModule` route is called, with `Module <id> is disabled.`
 - Stable UUID ids. Pagination and errors stay explicit. Do not swallow failures.
-- Shared types live in `@vita/types`. The HTTP client is hand-written in `@vita/core` (`createApiClient`). The API does not publish OpenAPI.
+- Shared HTTP types live in `@vita/types`. Module contracts live in `@vita/contracts`. The HTTP client is hand-written in `@vita/core` (`createApiClient`). The API does not publish OpenAPI.
 
 Cross-module mutations go through the owning service. A Meal Plan that stores a recipe id does not make that recipe readable to everyone who can see the plan.
 
@@ -236,13 +236,13 @@ A module tests its domain logic against mocked Core ports and, where it touches 
 
 Waves order Vita Core. They do not move product phases in [DESIGN.md](../DESIGN.md). Phase 2 is still granular admin RBAC. Phase 3 is still Locked and Hidden.
 
-| Wave | Lands                                                                                                                                                                                                           | Unblocks                                                      |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 0    | This specification, aligned with DESIGN.md and the code                                                                                                                                                         | Implementation against one contract                           |
-| 1    | Core contracts package: manifest, Permission, and the nine system types                                                                                                                                         | Nutrition and USDA backend issues #21, #22, #23, #24, and #52 |
-| 2    | `AuthorizationService` with the open household policy, shopping visibility enforced in that path, Prisma schema folder, central migration lint, declarative `defaultEnabled` (remove `CORE_KITCHEN_MODULE_IDS`) | Further platform work on a real check                         |
-| 3    | Registries for workspace, commands, widgets, search, four-tier settings, events (`shopping.item.purchased`), jobs, and `FileAsset` (#25)                                                                        | Modules that need those services                              |
-| 4    | A reference module that uses all nine systems, plus shell integration, without a Core special case                                                                                                              | Kitchen product UI                                            |
+| Wave | Lands                                                                                                                                          | Unblocks                                                      |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 0    | This specification, aligned with DESIGN.md and the code                                                                                        | Implementation against one contract                           |
+| 1    | `@vita/contracts`: manifest v2 and the nine system types. Declarative `defaultEnabled`.                                                        | Nutrition and USDA backend issues #21, #22, #23, #24, and #52 |
+| 2    | `AuthorizationService` with the open household policy, shopping visibility enforced in that path, Prisma schema folder, central migration lint | Further platform work on a real check                         |
+| 3    | Registries for workspace, commands, widgets, search, four-tier settings, events (`shopping.item.purchased`), jobs, and `FileAsset` (#25)       | Modules that need those services                              |
+| 4    | A reference module that uses all nine systems, plus shell integration, without a Core special case                                             | Kitchen product UI                                            |
 
 **Kitchen UI issues wait for Waves 0–4:** #20 (unit settings UI), #28 through #39 (recipe, pantry, meal plan, shopping, and food log screens and the kitchen APIs those issues track), and #74 (unit choice during admin onboarding).
 
@@ -265,7 +265,7 @@ Recorded on 2026-12-21. Do not reopen them inside a module PR.
 | Restock             | Event `shopping.item.purchased`. Households can turn it off.                                                                               |
 | Workspace           | Server `WorkspaceState`. Drafts in `sessionStorage` only.                                                                                  |
 | Visual system       | Stone/sand tokens, light/dark/system, Lucide.                                                                                              |
-| Registration        | Manifest `defaultEnabled`. No `CORE_KITCHEN_MODULE_IDS`.                                                                                   |
+| Registration        | Manifest `defaultEnabled`. No hardcoded module-id list in Core.                                                                            |
 | Plugins             | Build-time modules until Phase 5.                                                                                                          |
 
 Still open, and still listed in [DESIGN.md](../DESIGN.md): recipe import legality, calendar sync, export formats, backup and restore procedure, and offline shopping conflict handling.

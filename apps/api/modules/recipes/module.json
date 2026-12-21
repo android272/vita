@@ -3,5 +3,16 @@
   "name": "Recipes",
   "description": "Create, edit, and search recipes, including ingredients and nutrition from foods stored in Vita.",
   "version": "0.1.0",
-  "permissions": ["recipes:read", "recipes:write"]
+  "platformVersion": "1",
+  "icon": "book-open",
+  "defaultEnabled": true,
+  "categories": ["kitchen"],
+  "aliases": ["cookbook", "cooking"],
+  "permissions": ["recipes:read", "recipes:write"],
+  "routes": [],
+  "commands": [],
+  "widgets": [],
+  "searchProviders": [],
+  "settings": [],
+  "events": { "publishes": [], "subscribes": [] }
 }

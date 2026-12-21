@@ -22,6 +22,18 @@ describe('parseModuleManifest', () => {
       name: 'Sample',
       description: 'Reference module.',
       version: '0.0.0',
+      platformVersion: '1',
+      icon: 'box',
+      defaultEnabled: false,
+      categories: [],
+      aliases: [],
+      permissions: [],
+      routes: [],
+      commands: [],
+      widgets: [],
+      searchProviders: [],
+      settings: [],
+      events: { publishes: [], subscribes: [] },
     });
   });
 
@@ -53,6 +65,23 @@ describe('parseModuleManifest', () => {
         source,
       ),
     ).toThrow(InvalidModuleManifestError);
+  });
+
+  it('rejects an unsupported platformVersion with a startup error', () => {
+    expect(() =>
+      parseModuleManifest(
+        {
+          id: 'sample',
+          name: 'Sample',
+          description: 'Reference module.',
+          version: '0.0.0',
+          platformVersion: '2',
+        },
+        source,
+      ),
+    ).toThrow(
+      /Invalid module manifest test-manifest: platformVersion "2" is not supported/,
+    );
   });
 
   it('rejects a duplicate permission', () => {

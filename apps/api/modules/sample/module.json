@@ -3,5 +3,16 @@
   "name": "Sample",
   "description": "Reference module that shows how a route is gated by enablement. It is not a kitchen feature.",
   "version": "0.0.0",
-  "permissions": ["sample:read"]
+  "platformVersion": "1",
+  "icon": "box",
+  "defaultEnabled": false,
+  "categories": ["reference"],
+  "aliases": [],
+  "permissions": ["sample:read"],
+  "routes": [],
+  "commands": [],
+  "widgets": [],
+  "searchProviders": [],
+  "settings": [],
+  "events": { "publishes": [], "subscribes": [] }
 }

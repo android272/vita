@@ -1,0 +1,7 @@
+{
+  "id": "field-notes",
+  "name": "Field notes",
+  "description": "Fixture module. Its defaultEnabled is false, and Core does not name this id.",
+  "version": "0.1.0",
+  "defaultEnabled": false
+}

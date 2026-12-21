@@ -1,0 +1,18 @@
+{
+  "id": "spice-rack",
+  "name": "Spice rack",
+  "description": "Fixture module. Its defaultEnabled is true, and Core does not name this id.",
+  "version": "0.1.0",
+  "platformVersion": "1",
+  "icon": "archive",
+  "defaultEnabled": true,
+  "categories": ["kitchen"],
+  "aliases": ["spices"],
+  "permissions": ["spice_rack:read"],
+  "routes": [],
+  "commands": [],
+  "widgets": [],
+  "searchProviders": [],
+  "settings": [],
+  "events": { "publishes": [], "subscribes": [] }
+}
