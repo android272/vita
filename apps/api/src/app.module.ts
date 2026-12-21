@@ -10,6 +10,7 @@ import { FilesModule } from './files/files.module.js';
 import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
 import { JobsModule } from './jobs/jobs.module.js';
+import { NutritionModule } from './nutrition/nutrition.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SampleModule } from './modules/sample/sample.module.js';
 import { RegistryModule } from './registry/registry.module.js';
@@ -25,6 +26,7 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
   imports: [
     PrismaModule,
     JobsModule,
+    NutritionModule,
     RegistryModule,
     SampleModule,
     AuthModule,

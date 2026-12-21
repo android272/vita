@@ -23,6 +23,7 @@ export default defineConfig({
       'test/settings.e2e-spec.ts',
       'test/platform.e2e-spec.ts',
       'test/files.e2e-spec.ts',
+      'test/nutrition-ingestion.e2e-spec.ts',
     ],
   },
 });

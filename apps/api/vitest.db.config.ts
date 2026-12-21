@@ -18,6 +18,7 @@ export default defineConfig({
       'test/foods.e2e-spec.ts',
       'test/platform.e2e-spec.ts',
       'test/files.e2e-spec.ts',
+      'test/nutrition-ingestion.e2e-spec.ts',
     ],
     fileParallelism: false,
     hookTimeout: 30_000,

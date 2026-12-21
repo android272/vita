@@ -2,7 +2,7 @@
 
 Background work runs in the API process through [BullMQ](https://docs.bullmq.io/) and the Redis service from Docker Compose. PostgreSQL stays the source of truth. Redis only holds the queue.
 
-The USDA import is not part of this runner. [DESIGN.md](../DESIGN.md) section 7.1 describes that import as three layers: staging in the source's own shape, one plain-code translator per source, and Vita's food tables. A later job will load staging and run the translator. This scaffold does not download nutrition data or write food rows.
+The USDA import job is not part of this runner. [nutrition-ingestion.md](nutrition-ingestion.md) is the staging and translation pipeline that job will call. This scaffold does not download nutrition data or write food rows.
 
 ## Configuration
 
