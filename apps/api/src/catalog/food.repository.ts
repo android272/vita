@@ -13,6 +13,9 @@ import type {
   FoodPortionDraft,
   UpdateFoodDraft,
 } from './food-body.js';
+import { FOOD_SEARCH_WORD_SIMILARITY_THRESHOLD_TEXT } from './food-search-rank.js';
+import type { ParsedFoodSearch } from './food-search-query.js';
+import { foodSearchPageSql } from './food-search-sql.js';
 import { assertCustomFood } from './food-source.js';
 
 export const foodInclude = {
@@ -73,6 +76,16 @@ export interface NewCustomFood extends CreateFoodDraft {
   householdId: string;
   createdById: string;
   sourceId: string;
+}
+
+export interface FoodSearchPageRows {
+  total: number;
+  foods: FoodWithDetails[];
+}
+
+interface FoodSearchHitRow {
+  id: string | null;
+  total: number | bigint;
 }
 
 /**
@@ -144,6 +157,47 @@ export class FoodRepository {
     });
   }
 
+  /**
+   * Foods the household can read that match the query.
+   * Custom rows from another household are excluded. Soft-deleted rows
+   * are excluded. The text config and source ranks live in food-search-rank.
+   */
+  async searchVisible(
+    householdId: string,
+    search: ParsedFoodSearch,
+  ): Promise<FoodSearchPageRows> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT set_config(
+          'pg_trgm.word_similarity_threshold',
+          ${FOOD_SEARCH_WORD_SIMILARITY_THRESHOLD_TEXT},
+          true
+        )
+      `;
+      const rows = await tx.$queryRaw<FoodSearchHitRow[]>(
+        foodSearchPageSql({ ...search, householdId }),
+      );
+      const { total, ids } = readSearchHits(rows);
+      if (ids.length === 0) {
+        return { total, foods: [] };
+      }
+      const loaded = await tx.food.findMany({
+        where: { id: { in: ids } },
+        include: foodInclude,
+      });
+      const byId = new Map(loaded.map((food) => [food.id, food]));
+      const foods: FoodWithDetails[] = [];
+      for (const id of ids) {
+        const food = byId.get(id);
+        if (food === undefined) {
+          throw new Error(`Food search result ${id} was not loaded.`);
+        }
+        foods.push(food);
+      }
+      return { total, foods };
+    });
+  }
+
   async update(
     id: string,
     householdId: string,
@@ -204,6 +258,44 @@ export class FoodRepository {
     });
     return existing;
   }
+}
+
+function readSearchHits(rows: readonly FoodSearchHitRow[]): {
+  total: number;
+  ids: string[];
+} {
+  const first = rows[0];
+  if (first === undefined) {
+    throw new Error('Food search did not return a total.');
+  }
+  const total = readSearchTotal(first.total);
+  const ids: string[] = [];
+  for (const row of rows) {
+    if (readSearchTotal(row.total) !== total) {
+      throw new Error('Food search returned inconsistent totals.');
+    }
+    if (row.id === null) {
+      continue;
+    }
+    if (typeof row.id !== 'string' || row.id === '') {
+      throw new Error('Food search returned an id that is not a string.');
+    }
+    ids.push(row.id);
+  }
+  return { total, ids };
+}
+
+function readSearchTotal(value: unknown): number {
+  if (typeof value === 'bigint') {
+    if (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error('Food search returned a total that is not a count.');
+    }
+    return Number(value);
+  }
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new Error('Food search returned a total that is not a count.');
+  }
+  return value;
 }
 
 function portionData(

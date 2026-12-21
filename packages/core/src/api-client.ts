@@ -6,6 +6,8 @@ import type {
   CreateFoodInput,
   CreatedUserResult,
   FoodRecord,
+  FoodSearchPage,
+  FoodSearchQuery,
   HouseholdRole,
   JsonValue,
   ModuleSummary,
@@ -37,7 +39,7 @@ import {
 import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuthProfile } from './auth-profile.js';
-import { parseFoodRecord } from './food-response.js';
+import { parseFoodRecord, parseFoodSearchPage } from './food-response.js';
 import { parseResolvedSetting, settingUrl } from './setting-response.js';
 import {
   createSampleNote as postSampleNote,
@@ -192,6 +194,10 @@ export interface ApiClient {
     signal?: AbortSignal,
   ): Promise<ModuleUnitSystemDetail>;
   createFood(input: CreateFoodInput, signal?: AbortSignal): Promise<FoodRecord>;
+  searchFoods(
+    input: FoodSearchQuery,
+    signal?: AbortSignal,
+  ): Promise<FoodSearchPage>;
   getFood(id: string, signal?: AbortSignal): Promise<FoodRecord>;
   updateFood(
     id: string,
@@ -669,6 +675,21 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       return parseFoodRecord(loaded.body, url, loaded.status, 'POST /foods');
     },
 
+    async searchFoods(
+      input: FoodSearchQuery,
+      signal?: AbortSignal,
+    ): Promise<FoodSearchPage> {
+      const url = foodSearchUrl(baseUrl, input);
+      const loaded = await readJson(fetchImpl, url, 'GET /foods', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      return parseFoodSearchPage(loaded.body, url, loaded.status);
+    },
+
     async getFood(id: string, signal?: AbortSignal): Promise<FoodRecord> {
       const url = foodUrl(baseUrl, id);
       const loaded = await readJson(fetchImpl, url, 'GET /foods/:id', {
@@ -841,6 +862,24 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
 
 const FOOD_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function foodSearchUrl(baseUrl: string, input: FoodSearchQuery): string {
+  const params = new URLSearchParams();
+  params.set('q', input.q);
+  if (input.source !== undefined) {
+    params.set('source', input.source);
+  }
+  if (input.limit !== undefined) {
+    params.set('limit', String(input.limit));
+  }
+  if (input.offset !== undefined) {
+    params.set('offset', String(input.offset));
+  }
+  if (input.householdId !== undefined) {
+    params.set('householdId', input.householdId);
+  }
+  return `${baseUrl}/foods?${params.toString()}`;
+}
 
 function foodUrl(baseUrl: string, id: string): string {
   if (!FOOD_ID.test(id)) {

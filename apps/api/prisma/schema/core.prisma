@@ -349,6 +349,10 @@ model Food {
   /// Free-form label such as "herbs" or "cleaning supplies". Not an enum.
   category    String?
   brand       String?
+  /// Full-text document for food search. `simple` config over name,
+  /// description, brand, and category. The food_search_vector trigger
+  /// writes it. The API does not.
+  searchVector Unsupported("tsvector")?
   createdAt   DateTime   @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime   @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime?  @db.Timestamptz(6)
@@ -363,6 +367,8 @@ model Food {
   @@index([deletedAt])
   @@index([createdById])
   @@index([source])
+  @@index([name(ops: raw("gin_trgm_ops"))], map: "Food_name_trgm_idx", type: Gin)
+  @@index([searchVector], map: "Food_searchVector_idx", type: Gin)
 }
 
 /// Instance-wide nutrient reference. No householdId and no deletedAt.

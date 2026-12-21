@@ -63,15 +63,28 @@ The catalog is not a module. `AuthorizationService` is still the check. A read i
 | Method   | Path         | Effect                                                                                                       |
 | -------- | ------------ | ------------------------------------------------------------------------------------------------------------ |
 | `POST`   | `/foods`     | Create a `USER` food. `201` and the food, including nutrients and portions.                                  |
+| `GET`    | `/foods?q=`  | Search foods this household can read. See Search below.                                                      |
 | `GET`    | `/foods/:id` | That food, or `404`.                                                                                         |
 | `PATCH`  | `/foods/:id` | Update a `USER` food. A present `nutrients` or `portions` array replaces that set. An empty array clears it. |
 | `DELETE` | `/foods/:id` | Soft-delete a `USER` food. `200` and the food as it was.                                                     |
 
-There is no list or search route. Search is issue #23.
-
 `POST /foods` with `{ "name": "White vinegar", "category": "cleaning supplies" }` is a valid custom food. `category` can be any short text, including values that are not USDA food groups. `source` other than `USER`, `sourceId`, and domain fields (`tags`, `domain`, `edible`) are rejected rather than stored.
 
-Shared HTTP types are `FoodRecord`, `CreateFoodInput`, and `UpdateFoodInput` in `@vita/types`.
+Shared HTTP types are `FoodRecord`, `FoodSearchQuery`, `FoodSearchPage`, `CreateFoodInput`, and `UpdateFoodInput` in `@vita/types`. The web client calls search through `searchFoods`.
+
+## Search
+
+`GET /foods?q=` searches foods the signed-in household can read: its `USER` rows, plus instance-wide `USDA_FDC` and `VITA` rows. Another household's custom foods are left out. Soft-deleted foods are left out. The query does not read nutrition staging and does not call USDA.
+
+`q` is required, trimmed, and at most 200 characters. `source` is optional: `USDA_FDC`, `VITA`, or `USER`. `limit` defaults to 20 and cannot be higher than 50. `offset` defaults to 0 and cannot be higher than 10000. A `householdId` query is only a claim. A different household is `403`.
+
+The body is `{ query, source, limit, offset, total, foods }`. `source` is null when the request did not filter. `foods` is that page of `FoodRecord` values, including nutrients and portions. A page past the end has `foods: []` and the real `total`.
+
+Matching uses PostgreSQL full-text search and trigram search. The text config is `simple`, over `name`, `description`, `brand`, and `category`. The `food_search_vector` trigger stores that document on `Food.searchVector`. A GIN index covers the document. A GIN trigram index on `name` (`pg_trgm`) covers substrings and typos. Migration `20261221233000_add_food_search` creates the extension, the column, the indexes, and the trigger. The API does not write `searchVector`.
+
+A higher text score sorts first. When the text score ties, `USER` and `VITA` sort before `USDA_FDC`, then by name, then by id. A closer text match still beats a custom food. The weights are `FOOD_SOURCE_SEARCH_RANK` and `FOOD_SEARCH_WEIGHT` in `apps/api/src/catalog/food-search-rank.ts`.
+
+A missing session is `401`. A signed-in user with no household is `403`. When recipes, pantry, and the food log are all disabled, search returns `404` `The food catalog is not available.` The rows stay.
 
 ## Calculation
 
