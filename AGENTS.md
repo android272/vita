@@ -83,7 +83,7 @@ Do not implement module-specific infrastructure when an equivalent Vita Core cap
 - `/apps/api` — NestJS backend
 - `/apps/web` — Next.js frontend and Phase 1 PWA
 - `/apps/mobile` — Flutter app, deferred. Do not create this directory in Phase 1.
-- `/packages/` — shared packages (core, ui, types, units, individual modules)
+- `/packages/` — shared packages (contracts, core, ui, types, units, individual modules)
 - `/docs` — design documents and guides
 - `/.cursor/skills/` — repo-level Grok Build skills
 - Root: docker-compose.yml, README.md, AGENTS.md, DESIGN.md
@@ -91,7 +91,7 @@ Do not implement module-specific infrastructure when an equivalent Vita Core cap
 ## Architecture Rules
 
 - All modules go through a shared service / repository layer to access data. Modules do not call each other directly. Shared catalog, locations, recipes, shopping, and files have the owners in [docs/DATA_MODEL.md](docs/DATA_MODEL.md).
-- Modules register declaratively. Do not add module ids to `CORE_KITCHEN_MODULE_IDS` or a replacement list inside Core. `defaultEnabled` on the manifest is the target.
+- Modules register declaratively. A new `InstanceModule` row uses the manifest `defaultEnabled`. Do not add a module-id list inside Core. An existing row wins on restart.
 - Every module boundary declares permissions and calls `AuthorizationService`. Phase 1 policy is the open household-member default, plus shopping visibility. See [docs/MODULES.md](docs/MODULES.md).
 - Feature flags control which modules are enabled for the household. Disabled, Locked, and Hidden are not the same flag.
 - Prefer extending shared entities over creating private data stores.

@@ -3,5 +3,16 @@
   "name": "Meal planning",
   "description": "Plan meals for the household.",
   "version": "0.1.0",
-  "permissions": ["meal_plan:read", "meal_plan:write"]
+  "platformVersion": "1",
+  "icon": "calendar",
+  "defaultEnabled": true,
+  "categories": ["kitchen"],
+  "aliases": ["meal prep", "meals"],
+  "permissions": ["meal_plan:read", "meal_plan:write"],
+  "routes": [],
+  "commands": [],
+  "widgets": [],
+  "searchProviders": [],
+  "settings": [],
+  "events": { "publishes": [], "subscribes": [] }
 }

@@ -15,7 +15,7 @@ A module integrates with nine systems: Application, Workspace, Command, Widget, 
 ## Checklist
 
 1. Pick a lowercase kebab-case `id`. The folder name matches it.
-2. Put `module.json` in `apps/api/modules/<id>/` or `packages/<id>/`. Include `defaultEnabled` once the parser accepts it. Do not edit `CORE_KITCHEN_MODULE_IDS`.
+2. Put `module.json` in `apps/api/modules/<id>/` or `packages/<id>/`. Set `defaultEnabled`. Do not add the id to a list in Core.
 3. Declare permissions (`module:read`, `module:write`, or `camera`). Call `AuthorizationService` at every boundary. Phase 1 policy is open for household members, plus shopping visibility. Do not skip the call.
 4. Gate HTTP with `@RequireModule('<id>')`. Disabled stays `404`, not `403`.
 5. Register only the routes, commands, widgets, search providers, settings, and events this module needs, under ids the manifest lists.
@@ -25,7 +25,7 @@ A module integrates with nine systems: Application, Workspace, Command, Widget, 
 
 ## Shipped today
 
-Manifest fields that parse today are `id`, `name`, `description`, `version`, and `permissions`. Unknown fields fail startup. `CORE_KITCHEN_MODULE_IDS` still decides the initial enabled bit. New platform work removes that constant in favor of `defaultEnabled`. Until that lands, do not add another hardcoded id list.
+The manifest is `@vita/contracts` `ModuleManifest`. v2 fields are in [docs/MODULES.md](../../../docs/MODULES.md) section 2.1. A v1 file that omits them still loads, using the defaults in that section (`defaultEnabled` defaults to false). Unknown fields, bad ids, and an unsupported `platformVersion` fail startup. Do not add a hardcoded module-id list.
 
 ## Anti-patterns
 

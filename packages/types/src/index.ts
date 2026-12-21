@@ -36,24 +36,10 @@ export type ApiHealthReport =
     };
 
 /**
- * A capability a module declares. Phase 1 records it and does not enforce it.
- * Examples: `food_log:read`, `pantry:write`, `camera`.
- */
-export type ModulePermission = string;
-
-/** Static description of a module. Enabled state is stored per instance. */
-export interface ModuleManifest {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
-  permissions?: readonly ModulePermission[];
-}
-
-/**
  * One module as returned by `GET /modules`.
  * `enabled` is the instance flag. `permissions` is always present; it is empty
- * when the manifest omits the field. Phase 1 does not enforce permissions.
+ * when the manifest omits the field. The manifest type is `ModuleManifest`
+ * in `@vita/contracts`. Phase 1 does not enforce permissions.
  */
 export interface ModuleSummary {
   id: string;

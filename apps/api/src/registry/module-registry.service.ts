@@ -1,11 +1,11 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import type { ModuleManifest, ModuleSummary } from '@vita/types';
+import type { ModuleManifest } from '@vita/contracts';
+import type { ModuleSummary } from '@vita/types';
 import {
   InvalidUnitSystemError,
   isUnitSystem,
   type UnitSystem,
 } from '@vita/units';
-import { moduleDefaultsToEnabled } from './core-kitchen.js';
 import {
   INSTANCE_MODULE_STORE,
   type InstanceModuleStore,
@@ -60,7 +60,7 @@ export class ModuleRegistryService implements OnModuleInit {
     this.logger.log(`Loaded modules: ${ids}.`);
   }
 
-  /** Replace the in-memory catalog and insert any missing enabled rows. */
+  /** Replace the in-memory catalog and insert rows that are not stored yet. */
   async load(manifests: readonly ModuleManifest[]): Promise<void> {
     this.installManifests(manifests);
     await this.ensureStored();
@@ -69,7 +69,7 @@ export class ModuleRegistryService implements OnModuleInit {
 
   /**
    * Add one module that was not in the catalog loaded at startup.
-   * An existing enabled row is kept. A missing row uses the default.
+   * An existing row is kept. A missing row uses the manifest `defaultEnabled`.
    */
   async register(manifest: ModuleManifest): Promise<ModuleSummary> {
     this.assertReady();
@@ -79,7 +79,7 @@ export class ModuleRegistryService implements OnModuleInit {
     }
 
     const existing = await this.readOne(parsed.id);
-    const enabled = existing?.enabled ?? moduleDefaultsToEnabled(parsed.id);
+    const enabled = existing?.enabled ?? parsed.defaultEnabled;
     if (existing === null) {
       await this.insertDefault(parsed.id, enabled);
     }
@@ -320,10 +320,7 @@ export class ModuleRegistryService implements OnModuleInit {
       if (known.has(manifest.id)) {
         continue;
       }
-      await this.insertDefault(
-        manifest.id,
-        moduleDefaultsToEnabled(manifest.id),
-      );
+      await this.insertDefault(manifest.id, manifest.defaultEnabled);
     }
   }
 
@@ -400,8 +397,7 @@ export class ModuleRegistryService implements OnModuleInit {
       name: manifest.name,
       description: manifest.description,
       version: manifest.version,
-      permissions:
-        manifest.permissions === undefined ? [] : [...manifest.permissions],
+      permissions: [...manifest.permissions],
       enabled,
     };
   }

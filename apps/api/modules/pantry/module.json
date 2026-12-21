@@ -3,5 +3,16 @@
   "name": "Pantry",
   "description": "Track what is in the kitchen and what is running low.",
   "version": "0.1.0",
-  "permissions": ["pantry:read", "pantry:write"]
+  "platformVersion": "1",
+  "icon": "archive",
+  "defaultEnabled": true,
+  "categories": ["kitchen"],
+  "aliases": ["cupboard", "stock"],
+  "permissions": ["pantry:read", "pantry:write"],
+  "routes": [],
+  "commands": [],
+  "widgets": [],
+  "searchProviders": [],
+  "settings": [],
+  "events": { "publishes": [], "subscribes": [] }
 }

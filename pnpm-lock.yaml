@@ -50,6 +50,9 @@ importers:
       '@prisma/client':
         specifier: 7.10.1
         version: 7.10.1(prisma@7.10.1(@types/node@22.20.8)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3))(typescript@6.0.3)
+      '@vita/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@vita/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -169,6 +172,24 @@ importers:
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vite:
+        specifier: ^8.4.2
+        version: 8.4.2(@types/node@22.20.8)(jiti@2.7.0)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.8)(happy-dom@21.0.4)(vite@8.4.2(@types/node@22.20.8)(jiti@2.7.0))
+
+  packages/contracts:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
+      eslint:
+        specifier: ^10.16.0
+        version: 10.16.0(jiti@2.7.0)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

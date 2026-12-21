@@ -3,5 +3,16 @@
   "name": "Food log",
   "description": "Record what each household member eats. Entries are visible to the household.",
   "version": "0.1.0",
-  "permissions": ["food_log:read", "food_log:write"]
+  "platformVersion": "1",
+  "icon": "utensils",
+  "defaultEnabled": true,
+  "categories": ["kitchen"],
+  "aliases": ["food diary", "diary"],
+  "permissions": ["food_log:read", "food_log:write"],
+  "routes": [],
+  "commands": [],
+  "widgets": [],
+  "searchProviders": [],
+  "settings": [],
+  "events": { "publishes": [], "subscribes": [] }
 }

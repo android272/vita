@@ -27,6 +27,7 @@ if ! pnpm exec turbo --no-update-notifier run build \
   --output-logs=full \
   --force \
   --cache-dir=/tmp/vita-turbo \
+  --filter=@vita/contracts \
   --filter=@vita/types \
   --filter=@vita/core \
   --filter=@vita/ui \
@@ -36,6 +37,7 @@ if ! pnpm exec turbo --no-update-notifier run build \
 fi
 
 for built in \
+  packages/contracts/dist/index.js \
   packages/types/dist/index.js \
   packages/core/dist/index.js \
   packages/ui/dist/index.js \
@@ -59,6 +61,7 @@ watch_package() {
     --pretty false &
 }
 
+watch_package @vita/contracts
 watch_package @vita/types
 watch_package @vita/core
 watch_package @vita/ui

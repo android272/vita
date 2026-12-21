@@ -1,8 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ModuleManifest } from '@vita/types';
-import { missingCoreKitchenModules } from './core-kitchen.js';
+import type { ModuleManifest } from '@vita/contracts';
 import { InvalidModuleManifestError } from './module-errors.js';
 import { parseModuleManifest } from './module-manifest.js';
 
@@ -115,13 +114,6 @@ export function combineManifests(
       }
       byId.set(manifest.id, manifest);
     }
-  }
-
-  const missing = missingCoreKitchenModules([...byId.values()]);
-  if (missing.length > 0) {
-    throw new Error(
-      `Core kitchen modules are not registered: ${missing.join(', ')}.`,
-    );
   }
 
   return [...byId.values()].sort((left, right) =>

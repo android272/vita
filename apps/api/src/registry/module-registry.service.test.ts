@@ -1,4 +1,4 @@
-import type { ModuleManifest } from '@vita/types';
+import type { ModuleManifest } from '@vita/contracts';
 import { describe, expect, it } from 'vitest';
 import type {
   InstanceModuleStore,
@@ -6,10 +6,11 @@ import type {
 } from './instance-module.store.js';
 import { MemoryInstanceModuleStore } from './memory-instance-module.store.js';
 import { ModuleRegistryUnavailableError } from './module-errors.js';
+import { parseModuleManifest } from './module-manifest.js';
 import { ModuleRegistryService } from './module-registry.service.js';
 
 describe('ModuleRegistryService', () => {
-  it('loads the catalog and enables core kitchen modules by default', async () => {
+  it('enables modules from each manifest defaultEnabled', async () => {
     const registry = await loadedRegistry(new MemoryInstanceModuleStore());
     const modules = await registry.list();
 
@@ -82,7 +83,7 @@ describe('ModuleRegistryService', () => {
     ).toBe(true);
   });
 
-  it('persists enabled state across registry instances', async () => {
+  it('leaves stored enabled flags alone when the registry restarts', async () => {
     const store = new MemoryInstanceModuleStore();
     const first = await loadedRegistry(store);
     await first.setEnabled('shopping', false);
@@ -102,7 +103,7 @@ describe('ModuleRegistryService', () => {
     );
   });
 
-  it('does not replace a stored flag with the default when insert races', async () => {
+  it('keeps a stored flag when defaultEnabled disagrees, including a lost insert race', async () => {
     const store = new MemoryInstanceModuleStore();
     await store.insert('recipes', false);
     let listings = 0;
@@ -226,11 +227,11 @@ class FailingInstanceModuleStore extends MemoryInstanceModuleStore {
 
 function kitchenManifests(): ModuleManifest[] {
   return [
-    manifest('recipes', ['recipes:read', 'recipes:write']),
-    manifest('pantry', ['pantry:read', 'pantry:write']),
-    manifest('meal-planning', ['meal_plan:read', 'meal_plan:write']),
-    manifest('shopping', ['shopping:read', 'shopping:write']),
-    manifest('food-log', ['food_log:read', 'food_log:write']),
+    manifest('recipes', ['recipes:read', 'recipes:write'], true),
+    manifest('pantry', ['pantry:read', 'pantry:write'], true),
+    manifest('meal-planning', ['meal_plan:read', 'meal_plan:write'], true),
+    manifest('shopping', ['shopping:read', 'shopping:write'], true),
+    manifest('food-log', ['food_log:read', 'food_log:write'], true),
   ];
 }
 
@@ -238,17 +239,22 @@ function catalog(): ModuleManifest[] {
   return [...kitchenManifests(), manifest('sample', ['sample:read'])];
 }
 
-function manifest(id: string, permissions?: string[]): ModuleManifest {
-  const parsed: ModuleManifest = {
+function manifest(
+  id: string,
+  permissions?: string[],
+  defaultEnabled = false,
+): ModuleManifest {
+  return parseModuleManifest(
+    {
+      id,
+      name: id,
+      description: `${id} module.`,
+      version: '0.1.0',
+      defaultEnabled,
+      ...(permissions === undefined ? {} : { permissions }),
+    },
     id,
-    name: id,
-    description: `${id} module.`,
-    version: '0.1.0',
-  };
-  if (permissions !== undefined) {
-    parsed.permissions = permissions;
-  }
-  return parsed;
+  );
 }
 
 async function loadedRegistry(

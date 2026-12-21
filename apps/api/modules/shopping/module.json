@@ -3,5 +3,16 @@
   "name": "Shopping lists",
   "description": "Build shopping lists. Bought items are added to the pantry by default.",
   "version": "0.1.0",
-  "permissions": ["shopping:read", "shopping:write"]
+  "platformVersion": "1",
+  "icon": "shopping-cart",
+  "defaultEnabled": true,
+  "categories": ["kitchen"],
+  "aliases": ["groceries", "grocery list"],
+  "permissions": ["shopping:read", "shopping:write"],
+  "routes": [],
+  "commands": [],
+  "widgets": [],
+  "searchProviders": [],
+  "settings": [],
+  "events": { "publishes": [], "subscribes": [] }
 }
