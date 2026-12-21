@@ -1,6 +1,8 @@
 import type {
   AuthProfile,
+  CreateFoodInput,
   CreatedUserResult,
+  FoodRecord,
   HouseholdRole,
   ModuleSummary,
   ModuleUnitSystemDetail,
@@ -10,6 +12,7 @@ import type {
   UnitDimensionDefaults,
   UnitSystem,
   UnitSystemSettings,
+  UpdateFoodInput,
   UserAccount,
   UserRole,
 } from '@vita/types';
@@ -24,6 +27,7 @@ import {
 import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuthProfile } from './auth-profile.js';
+import { parseFoodRecord } from './food-response.js';
 import {
   parseModuleUnitSystem,
   parseUnitSystemSettings,
@@ -161,6 +165,14 @@ export interface ApiClient {
     input: ModuleUnitSystemInput,
     signal?: AbortSignal,
   ): Promise<ModuleUnitSystemDetail>;
+  createFood(input: CreateFoodInput, signal?: AbortSignal): Promise<FoodRecord>;
+  getFood(id: string, signal?: AbortSignal): Promise<FoodRecord>;
+  updateFood(
+    id: string,
+    input: UpdateFoodInput,
+    signal?: AbortSignal,
+  ): Promise<FoodRecord>;
+  deleteFood(id: string, signal?: AbortSignal): Promise<FoodRecord>;
 }
 
 export interface CreateApiClientOptions {
@@ -569,7 +581,87 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       );
       return parseModuleUnitSystem(loaded.body, url, loaded.status, id);
     },
+
+    async createFood(
+      input: CreateFoodInput,
+      signal?: AbortSignal,
+    ): Promise<FoodRecord> {
+      const url = `${baseUrl}/foods`;
+      const loaded = await readJson(fetchImpl, url, 'POST /foods', {
+        method: 'POST',
+        headers: jsonHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify(input),
+        signal,
+      });
+      return parseFoodRecord(loaded.body, url, loaded.status, 'POST /foods');
+    },
+
+    async getFood(id: string, signal?: AbortSignal): Promise<FoodRecord> {
+      const url = foodUrl(baseUrl, id);
+      const loaded = await readJson(fetchImpl, url, 'GET /foods/:id', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      return parseFoodRecord(loaded.body, url, loaded.status, 'GET /foods/:id');
+    },
+
+    async updateFood(
+      id: string,
+      input: UpdateFoodInput,
+      signal?: AbortSignal,
+    ): Promise<FoodRecord> {
+      const url = foodUrl(baseUrl, id);
+      const loaded = await readJson(fetchImpl, url, 'PATCH /foods/:id', {
+        method: 'PATCH',
+        headers: jsonHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify(input),
+        signal,
+      });
+      return parseFoodRecord(
+        loaded.body,
+        url,
+        loaded.status,
+        'PATCH /foods/:id',
+      );
+    },
+
+    async deleteFood(id: string, signal?: AbortSignal): Promise<FoodRecord> {
+      const url = foodUrl(baseUrl, id);
+      const loaded = await readJson(fetchImpl, url, 'DELETE /foods/:id', {
+        method: 'DELETE',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      return parseFoodRecord(
+        loaded.body,
+        url,
+        loaded.status,
+        'DELETE /foods/:id',
+      );
+    },
   };
+}
+
+const FOOD_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function foodUrl(baseUrl: string, id: string): string {
+  if (!FOOD_ID.test(id)) {
+    throw new ApiClientError(`Food id "${id}" must be a UUID.`, {
+      status: null,
+      url: `${baseUrl}/foods/${id}`,
+    });
+  }
+  return `${baseUrl}/foods/${encodeURIComponent(id)}`;
 }
 
 function moduleUnitSystemUrl(baseUrl: string, id: string): string {

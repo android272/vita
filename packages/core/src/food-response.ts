@@ -1,0 +1,201 @@
+import { isFoodSource, type FoodRecord } from '@vita/types';
+import { ApiClientError } from './api-error.js';
+
+export function parseFoodRecord(
+  value: unknown,
+  url: string,
+  status: number,
+  label: string,
+): FoodRecord {
+  if (!isRecord(value)) {
+    throw new ApiClientError(`${label} returned a body that is not a food.`, {
+      status,
+      url,
+    });
+  }
+  const source = value.source;
+  if (typeof source !== 'string' || !isFoodSource(source)) {
+    throw new ApiClientError(`${label} returned an unknown food source.`, {
+      status,
+      url,
+    });
+  }
+  return {
+    id: readString(value.id, 'id', label, url, status),
+    householdId: readNullableString(
+      value.householdId,
+      'householdId',
+      label,
+      url,
+      status,
+    ),
+    name: readString(value.name, 'name', label, url, status),
+    description: readNullableString(
+      value.description,
+      'description',
+      label,
+      url,
+      status,
+    ),
+    source,
+    sourceId: readString(value.sourceId, 'sourceId', label, url, status),
+    category: readNullableString(
+      value.category,
+      'category',
+      label,
+      url,
+      status,
+    ),
+    brand: readNullableString(value.brand, 'brand', label, url, status),
+    createdById: readNullableString(
+      value.createdById,
+      'createdById',
+      label,
+      url,
+      status,
+    ),
+    nutrients: readNutrients(value.nutrients, label, url, status),
+    portions: readPortions(value.portions, label, url, status),
+    createdAt: readString(value.createdAt, 'createdAt', label, url, status),
+    updatedAt: readString(value.updatedAt, 'updatedAt', label, url, status),
+  };
+}
+
+function readNutrients(
+  value: unknown,
+  label: string,
+  url: string,
+  status: number,
+): FoodRecord['nutrients'] {
+  if (!Array.isArray(value)) {
+    throw new ApiClientError(
+      `${label} returned nutrients that are not a list.`,
+      {
+        status,
+        url,
+      },
+    );
+  }
+  return value.map((entry) => {
+    if (!isRecord(entry)) {
+      throw new ApiClientError(
+        `${label} returned a nutrient that is not an object.`,
+        {
+          status,
+          url,
+        },
+      );
+    }
+    return {
+      id: readString(entry.id, 'nutrient id', label, url, status),
+      code: readString(entry.code, 'nutrient code', label, url, status),
+      name: readString(entry.name, 'nutrient name', label, url, status),
+      unit: readString(entry.unit, 'nutrient unit', label, url, status),
+      amountPer100g: readString(
+        entry.amountPer100g,
+        'amountPer100g',
+        label,
+        url,
+        status,
+      ),
+    };
+  });
+}
+
+function readPortions(
+  value: unknown,
+  label: string,
+  url: string,
+  status: number,
+): FoodRecord['portions'] {
+  if (!Array.isArray(value)) {
+    throw new ApiClientError(
+      `${label} returned portions that are not a list.`,
+      {
+        status,
+        url,
+      },
+    );
+  }
+  return value.map((entry) => {
+    if (!isRecord(entry)) {
+      throw new ApiClientError(
+        `${label} returned a portion that is not an object.`,
+        {
+          status,
+          url,
+        },
+      );
+    }
+    return {
+      id: readString(entry.id, 'portion id', label, url, status),
+      description: readString(
+        entry.description,
+        'portion description',
+        label,
+        url,
+        status,
+      ),
+      gramWeight: readString(
+        entry.gramWeight,
+        'gramWeight',
+        label,
+        url,
+        status,
+      ),
+      volumeAmount: readNullableString(
+        entry.volumeAmount,
+        'volumeAmount',
+        label,
+        url,
+        status,
+      ),
+      volumeUnit: readNullableString(
+        entry.volumeUnit,
+        'volumeUnit',
+        label,
+        url,
+        status,
+      ),
+    };
+  });
+}
+
+function readString(
+  value: unknown,
+  field: string,
+  label: string,
+  url: string,
+  status: number,
+): string {
+  if (typeof value !== 'string' || value === '') {
+    throw new ApiClientError(`${label} returned an invalid ${field}.`, {
+      status,
+      url,
+    });
+  }
+  return value;
+}
+
+function readNullableString(
+  value: unknown,
+  field: string,
+  label: string,
+  url: string,
+  status: number,
+): string | null {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'string') {
+    throw new ApiClientError(`${label} returned an invalid ${field}.`, {
+      status,
+      url,
+    });
+  }
+  return value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

@@ -170,6 +170,33 @@ describe('Prisma migrations', () => {
     const user = modelBlock(schema, 'User');
     expect(user).not.toMatch(/^\s*householdId\s/m);
   });
+
+  it('adds the shared food catalog in one migration', () => {
+    const sql = readFileSync(
+      join(migrationsDir, '20261221042326_add_food_catalog', 'migration.sql'),
+      'utf8',
+    );
+    expect(sql).toContain(
+      `CREATE TYPE "FoodSource" AS ENUM ('USDA_FDC', 'VITA', 'USER')`,
+    );
+    expect(sql).toContain('CREATE TABLE "Food"');
+    expect(sql).toContain('CREATE TABLE "Nutrient"');
+    expect(sql).toContain('CREATE TABLE "FoodNutrient"');
+    expect(sql).toContain('CREATE TABLE "FoodPortion"');
+    expect(sql).toContain('"householdId" UUID');
+    expect(sql).toContain('"category" TEXT');
+    expect(sql).toContain('"amountPer100g" DECIMAL(16,6) NOT NULL');
+    expect(sql).toContain('"gramWeight" DECIMAL(16,6) NOT NULL');
+    expect(sql).toContain('"volumeAmount" DECIMAL(16,6)');
+    expect(sql).toContain('"volumeUnit" TEXT');
+    expect(sql).toContain(
+      'CREATE UNIQUE INDEX "Food_source_sourceId_key" ON "Food"("source", "sourceId")',
+    );
+    expect(sql).toContain('Food_source_household_check');
+    expect(sql).toContain('"source" = \'USER\'');
+    expect(sql).toContain('"householdId" IS NULL');
+    expect(sql).toContain('FoodPortion_volume_pair_check');
+  });
 });
 
 function modelBlock(schema: string, name: string): string {

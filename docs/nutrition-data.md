@@ -1,0 +1,74 @@
+# Nutrition data
+
+Vita stores nutrition in its own tables. Recipes, the pantry, and the food log read those tables. The running app does not call USDA, or any other nutrition service.
+
+Imports use the three layers in [DESIGN.md](../DESIGN.md) section 7.1: staging in the source's own shape, one plain-code translator per source, and these tables. Issue #52 is the pipeline. Issue #22 loads the USDA bulk download into staging. This document is the catalog those translators write, and the custom foods a household adds itself.
+
+## Tables
+
+All four models live in `apps/api/prisma/schema/core.prisma`. The catalog is Core data. A module does not get its own food table. The migration is in `apps/api/prisma/migrations`, applied by the single Core runner.
+
+| Model          | Scope                                                          | Role                                                                                                                |
+| -------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `Food`         | Household for `USER`. Instance-wide for `USDA_FDC` and `VITA`. | One catalog item. Not every row is edible, and a row does not need nutrition.                                       |
+| `Nutrient`     | Instance                                                       | Reference row: `code`, `name`, and the unit of the amount (`g`, `kcal`, `mg`). No `householdId` and no `deletedAt`. |
+| `FoodNutrient` | Follows the food                                               | Links one food to one nutrient with `amountPer100g` (`DECIMAL(16, 6)`).                                             |
+| `FoodPortion`  | Follows the food                                               | `description`, `gramWeight` in grams, and optional `volumeAmount` plus `volumeUnit`.                                |
+
+`Food` columns:
+
+| Column                   | Rule                                                                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                     | UUID from PostgreSQL.                                                                                                                          |
+| `householdId`            | Required for `source = USER`. Null for `USDA_FDC` and `VITA`. A check constraint enforces that split.                                          |
+| `name`                   | Required.                                                                                                                                      |
+| `description`            | Optional.                                                                                                                                      |
+| `source`                 | `USDA_FDC`, `VITA`, or `USER`.                                                                                                                 |
+| `sourceId`               | Stable id within `source`. The pair `(source, sourceId)` is unique. The API generates a UUID for `USER`. Translators set the source's own id.  |
+| `category`               | Free-form text, nullable. It is not a closed enum. A household can file herbs, vinegar, baking soda, or cleaning supplies in the same catalog. |
+| `brand`                  | Optional.                                                                                                                                      |
+| `deletedAt`              | Set when a household soft-deletes a `USER` food. Imported rows cannot have `deletedAt`.                                                        |
+| `createdById`            | The member who created a `USER` food. Null for imports.                                                                                        |
+| `createdAt`, `updatedAt` | `timestamptz`.                                                                                                                                 |
+
+`FoodPortion.volumeUnit` is a volume unit id from `@vita/units` (`cup`, `mL`, and the rest). `volumeAmount` and `volumeUnit` are stored together or not at all. Gram weight is always required and is greater than zero. Density is that mass over that volume. Vita does not assume a density. `@vita/units` `convert` takes the portion as an explicit density when a caller turns volume into mass.
+
+`amountPer100g` and portion weights are decimal strings on the API (`"304"`, `"12.5"`), so a value is not rounded through binary floating point in JSON.
+
+## Source
+
+`USDA_FDC` is FoodData Central after a translator writes it. `VITA` is Vita's own reference data, written the same way. Both are instance-wide: `householdId` is null, and every household can read them.
+
+`USER` is a custom item owned by the active household. It may omit nutrients and portions. Creating one does not require a nutrition source to be loaded first. When a nutrient `code` is new, the request includes `name` and `unit` and the catalog adds that reference row. When the code already exists, a different name or unit is rejected. Codes are stored uppercase.
+
+Domain and edibility tags (`food`, `edible`, `apothecary`, `cleaning`, and the rest) are not columns on `Food`. Issue #30 adds them. Kitchen views will default to edible items then. This catalog does not guess that a row is food.
+
+## Who can change a row
+
+| Source                         | Read                    | Update                                             | Delete                                             |
+| ------------------------------ | ----------------------- | -------------------------------------------------- | -------------------------------------------------- |
+| `USER` in the active household | Yes, until soft-deleted | Yes                                                | Soft delete (`deletedAt`)                          |
+| `USER` in another household    | Not found               | Not found                                          | Not found                                          |
+| `USDA_FDC`, `VITA`             | Yes                     | `403` `Imported <source> foods cannot be changed.` | `403` `Imported <source> foods cannot be deleted.` |
+| Soft-deleted `USER`            | Not found               | Not found                                          | Not found                                          |
+
+Imported rows stay in place until that source's translator replaces them. The API does not soft-delete them and does not hard-delete them.
+
+The household id on a `USER` row is the session's active household. A `householdId` in the body or query is only a claim. A different id is `403`. A missing session is `401`. A signed-in user with no household membership is `403`.
+
+The catalog is not a module. `AuthorizationService` is still the check. A read is allowed when `recipes:read`, `pantry:read`, or `food_log:read` is allowed for the session. A write uses the matching `:write` permission. If recipes, pantry, and the food log are all disabled, the routes return `404` `The food catalog is not available.` The rows stay.
+
+## HTTP
+
+| Method   | Path         | Effect                                                                                                       |
+| -------- | ------------ | ------------------------------------------------------------------------------------------------------------ |
+| `POST`   | `/foods`     | Create a `USER` food. `201` and the food, including nutrients and portions.                                  |
+| `GET`    | `/foods/:id` | That food, or `404`.                                                                                         |
+| `PATCH`  | `/foods/:id` | Update a `USER` food. A present `nutrients` or `portions` array replaces that set. An empty array clears it. |
+| `DELETE` | `/foods/:id` | Soft-delete a `USER` food. `200` and the food as it was.                                                     |
+
+There is no list or search route. Search is issue #23.
+
+`POST /foods` with `{ "name": "White vinegar", "category": "cleaning supplies" }` is a valid custom food. `category` can be any short text, including values that are not USDA food groups. `source` other than `USER`, `sourceId`, and domain fields (`tags`, `domain`, `edible`) are rejected rather than stored.
+
+Shared HTTP types are `FoodRecord`, `CreateFoodInput`, and `UpdateFoodInput` in `@vita/types`.

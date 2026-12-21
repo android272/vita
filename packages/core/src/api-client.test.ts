@@ -359,4 +359,48 @@ describe('createApiClient', () => {
       }).setModuleEnabled('Not A Module', true),
     ).rejects.toThrow(/lowercase kebab-case/);
   });
+
+  it('creates a custom food and rejects a food id that is not a UUID', async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const food = {
+      id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      householdId: '11111111-2222-4333-8444-555555555555',
+      name: 'White vinegar',
+      description: null,
+      source: 'USER',
+      sourceId: 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      category: 'cleaning supplies',
+      brand: null,
+      createdById: 'cccccccc-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      nutrients: [],
+      portions: [],
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    };
+    const fetchImpl: ApiFetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      return jsonResponse(food, 201);
+    };
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3001',
+      fetch: fetchImpl,
+    });
+
+    const created = await client.createFood({
+      name: 'White vinegar',
+      category: 'cleaning supplies',
+    });
+
+    expect(created).toEqual(food);
+    expect(created.nutrients).toEqual([]);
+    expect(calls[0]?.url).toBe('http://localhost:3001/foods');
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.init?.credentials).toBe('include');
+    expect(calls[0]?.init?.body).toBe(
+      '{"name":"White vinegar","category":"cleaning supplies"}',
+    );
+    await expect(client.getFood('not-a-uuid')).rejects.toThrow(
+      /must be a UUID/,
+    );
+  });
 });

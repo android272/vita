@@ -3,6 +3,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AuthorizationModule } from './authorization/authorization.module.js';
+import { CatalogModule } from './catalog/catalog.module.js';
 import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
 import { JobsModule } from './jobs/jobs.module.js';
@@ -19,6 +20,7 @@ import { UsersModule } from './users/users.module.js';
     RegistryModule,
     AuthModule,
     AuthorizationModule,
+    CatalogModule,
     SetupModule,
     UsersModule,
     UnitSystemModule,

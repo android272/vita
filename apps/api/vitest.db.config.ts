@@ -14,6 +14,7 @@ export default defineConfig({
       'test/modules.e2e-spec.ts',
       'test/setup.e2e-spec.ts',
       'test/unit-system.e2e-spec.ts',
+      'test/foods.e2e-spec.ts',
     ],
     fileParallelism: false,
     hookTimeout: 30_000,

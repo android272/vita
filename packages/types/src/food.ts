@@ -1,0 +1,102 @@
+/**
+ * Shared household food catalog, including instance-wide imported foods.
+ * `category` is free-form text. A food may omit nutrients and portions.
+ * Domain tags are not part of this type.
+ */
+
+export const FOOD_SOURCES = ['USDA_FDC', 'VITA', 'USER'] as const;
+
+export type FoodSource = (typeof FOOD_SOURCES)[number];
+
+export function isFoodSource(value: string): value is FoodSource {
+  return (FOOD_SOURCES as readonly string[]).includes(value);
+}
+
+/** One nutrient amount per 100 g of food. `amountPer100g` is a decimal string. */
+export interface FoodNutrientAmount {
+  id: string;
+  code: string;
+  name: string;
+  unit: string;
+  amountPer100g: string;
+}
+
+/**
+ * A measured portion. `gramWeight` is grams, as a decimal string.
+ * `volumeAmount` and `volumeUnit` are both set or both null.
+ * `volumeUnit` is a volume unit id from `@vita/units`.
+ */
+export interface FoodPortionRecord {
+  id: string;
+  description: string;
+  gramWeight: string;
+  volumeAmount: string | null;
+  volumeUnit: string | null;
+}
+
+/**
+ * `GET /foods/:id`, and the body of create, update, and delete.
+ * `householdId` is null for imported `USDA_FDC` and `VITA` foods.
+ * Soft-deleted foods are not returned.
+ */
+export interface FoodRecord {
+  id: string;
+  householdId: string | null;
+  name: string;
+  description: string | null;
+  source: FoodSource;
+  sourceId: string;
+  category: string | null;
+  brand: string | null;
+  createdById: string | null;
+  nutrients: FoodNutrientAmount[];
+  portions: FoodPortionRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Nutrient amount on create or update. `name` and `unit` define a new code. */
+export interface FoodNutrientInput {
+  code: string;
+  name?: string;
+  unit?: string;
+  amountPer100g: string | number;
+}
+
+/** Portion on create or update. Volume fields are optional and paired. */
+export interface FoodPortionInput {
+  description: string;
+  gramWeight: string | number;
+  volumeAmount?: string | number | null;
+  volumeUnit?: string | null;
+}
+
+/**
+ * `POST /foods`. The server stores `source: USER` and generates `sourceId`.
+ * `householdId`, when present, must match the session. It is not the owner.
+ * Omit `nutrients` and `portions` to create a food with no nutrition data.
+ */
+export interface CreateFoodInput {
+  name: string;
+  description?: string | null;
+  category?: string | null;
+  brand?: string | null;
+  nutrients?: FoodNutrientInput[];
+  portions?: FoodPortionInput[];
+  householdId?: string;
+}
+
+/**
+ * `PATCH /foods/:id`. Omitted fields stay as they are.
+ * `nutrients` or `portions`, when present, replace the whole set.
+ * An empty array clears that set.
+ */
+export interface UpdateFoodInput {
+  name?: string;
+  description?: string | null;
+  category?: string | null;
+  brand?: string | null;
+  nutrients?: FoodNutrientInput[];
+  portions?: FoodPortionInput[];
+  householdId?: string;
+}

@@ -64,6 +64,7 @@ model User {
   memberships    HouseholdMember[]
   createdRecords UserDataRecord[]
   sessions       Session[]
+  createdFoods   Food[]
 }
 
 /// A household on this instance. Phase 1 setup creates one default household.
@@ -76,6 +77,7 @@ model Household {
 
   members  HouseholdMember[]
   sessions Session[]
+  foods    Food[]
 }
 
 /// Links a user to a household. userId plus householdId is unique.
@@ -167,4 +169,95 @@ model InstanceModule {
   lengthUnitSystem   UnitSystem?
   createdAt          DateTime    @default(now()) @db.Timestamptz(6)
   updatedAt          DateTime    @updatedAt @db.Timestamptz(6)
+}
+
+/// Where a catalog row came from.
+/// USDA_FDC and VITA are instance-wide imports. USER is a household custom item.
+enum FoodSource {
+  USDA_FDC
+  VITA
+  USER
+}
+
+/// Shared item catalog.
+/// USER rows belong to one household and may omit nutrition.
+/// USDA_FDC and VITA rows are instance-wide (`householdId` null) and are
+/// read-only through the API. `category` is free-form text. A row is not
+/// assumed to be edible. Domain tags are added later (issue #30), not here.
+/// `deletedAt` soft-deletes a USER food. Imports are replaced by their
+/// translator and are not soft-deleted.
+model Food {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Set for USER. Null for USDA_FDC and VITA.
+  householdId String?    @db.Uuid
+  name        String
+  description String?
+  source      FoodSource
+  /// Stable id within `source`. The API generates one for USER.
+  /// Unique together with `source`. Importers set the source's own id.
+  sourceId    String
+  /// Free-form label such as "herbs" or "cleaning supplies". Not an enum.
+  category    String?
+  brand       String?
+  createdAt   DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(6)
+  deletedAt   DateTime?  @db.Timestamptz(6)
+  createdById String?    @db.Uuid
+  household   Household? @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  createdBy   User?      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  nutrients   FoodNutrient[]
+  portions    FoodPortion[]
+
+  @@unique([source, sourceId])
+  @@index([householdId])
+  @@index([deletedAt])
+  @@index([createdById])
+  @@index([source])
+}
+
+/// Instance-wide nutrient reference. No householdId and no deletedAt.
+/// `unit` is the unit of FoodNutrient.amountPer100g (g, kcal, mg), not a food portion unit.
+model Nutrient {
+  id        String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code      String         @unique
+  name      String
+  unit      String
+  createdAt DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime       @updatedAt @db.Timestamptz(6)
+  foods     FoodNutrient[]
+}
+
+/// Amount of one nutrient in 100 g of a food. Absent rows mean the food has no nutrition data.
+model FoodNutrient {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  foodId        String   @db.Uuid
+  nutrientId    String   @db.Uuid
+  amountPer100g Decimal  @db.Decimal(16, 6)
+  food          Food     @relation(fields: [foodId], references: [id], onDelete: Cascade)
+  nutrient      Nutrient @relation(fields: [nutrientId], references: [id], onDelete: Restrict)
+
+  @@unique([foodId, nutrientId])
+  @@index([nutrientId])
+}
+
+/// A measured amount of a food.
+/// `gramWeight` is the mass in grams. `volumeAmount` and `volumeUnit` are set
+/// together when the portion is a volume, so mass and volume can be converted
+/// with an explicit density. Vita does not assume a density.
+model FoodPortion {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  foodId       String   @db.Uuid
+  /// Order within the food, matching the order the API stored.
+  position     Int
+  description  String
+  gramWeight   Decimal  @db.Decimal(16, 6)
+  volumeAmount Decimal? @db.Decimal(16, 6)
+  /// Volume unit id from @vita/units, such as cup or mL.
+  volumeUnit   String?
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+  food         Food     @relation(fields: [foodId], references: [id], onDelete: Cascade)
+
+  @@unique([foodId, position])
+  @@index([foodId])
 }
