@@ -1,274 +1,366 @@
 # Vita Module Contract
 
-> **Status:** Foundational proposal for repository review  
-> **Purpose:** Define the standard contract every Vita application must follow.  
-> **Primary audience:** Module authors and Grok Build.
+> **Status:** Accepted module specification, reconciled with the repository on 2026-12-21.
+> **Shipped behavior** is section 2. **Target contracts** are sections 3 through 14. Where they differ, section 2 is what the code does today and the later sections are what new platform work implements.
+> Platform context: [ARCHITECTURE.md](ARCHITECTURE.md). Data ownership: [DATA_MODEL.md](DATA_MODEL.md). Product behavior: [DESIGN.md](../DESIGN.md).
 
-## 1. What is a module?
+The design test for every contract:
 
-A Vita module is an independently useful application that participates in the shared Vita platform. Examples include Recipes, Pantry, Meal Planning, Shopping Lists, Food Log, and Exercise.
+> Can a new module integrate with all nine systems through declarative registration, without a bespoke Vita Core change and without a private copy of a platform service?
 
-A module owns its domain behavior and interface. Vita Core owns the shared platform services that make modules feel like one product.
+## 1. The nine systems
 
-The central design test is:
+| #   | System      | Module provides                           | Core provides                                    |
+| --- | ----------- | ----------------------------------------- | ------------------------------------------------ |
+| 1   | Application | Manifest, routes, lifecycle               | Discovery, enablement, shell                     |
+| 2   | Workspace   | Serializer and restore                    | `WorkspaceState` per user and module             |
+| 3   | Command     | Definitions and handlers                  | Registry, context, dispatch                      |
+| 4   | Widget      | Definitions and data providers            | Placement and access-aware rendering             |
+| 5   | Permission  | Declared permission ids                   | `AuthorizationService`                           |
+| 6   | Event       | Published and consumed contracts          | Routing, versioning, retries                     |
+| 7   | Search      | Providers that pre-filter                 | Matching and ranking                             |
+| 8   | Settings    | Keys, types, defaults, scope              | Instance, household, module, and user resolution |
+| 9   | Persistence | Its own `prisma/schema/<moduleId>.prisma` | One migration runner and the ownership lint      |
 
-> Can a new module be built using this contract and the documented Core services, without implementing its own global platform infrastructure or requiring bespoke changes to Vita Core?
+A module that does not need a system registers an empty list. It does not skip the manifest. It does not invent a parallel mechanism.
 
-## 2. Required module properties
+## 2. Registry that ships today
 
-Every module MUST have:
+This is the Phase 1 registry on `main`. It is not a plugin loader. External packages at runtime are Phase 5.
 
-- A stable, unique module ID.
-- Name, description, icon, and version.
-- Declared compatibility with Vita Core/module API versions.
-- Categories and search aliases.
-- A clear domain boundary and data ownership statement.
-- Declared dependencies and capabilities.
-- Routes and navigation metadata.
-- Permission requirements.
-- Tests for its domain logic and platform integrations.
+### 2.1 Manifest
 
-The exact manifest file format and code shape must be aligned with the current repository and chosen framework. Do not invent a second plugin system if the codebase already has a registration mechanism.
+`ModuleManifest` in `packages/types`:
 
-## 3. Module manifest
+| Field         | Required | Meaning                                                                              |
+| ------------- | -------- | ------------------------------------------------------------------------------------ |
+| `id`          | yes      | Stable id. Lowercase kebab-case. Used in URLs and `InstanceModule.moduleId`.         |
+| `name`        | yes      | Name shown to people.                                                                |
+| `description` | yes      | What the module is for.                                                              |
+| `version`     | yes      | `major.minor.patch`.                                                                 |
+| `permissions` | no       | Lowercase capabilities such as `food_log:read` or `camera`. Duplicates are rejected. |
 
-The manifest is the machine-readable declaration of a module. It should describe capabilities, not duplicate implementation logic.
+Unknown fields are rejected so a typo is not dropped. Enabled state is not in the manifest. It is stored per instance.
 
-Recommended conceptual fields:
+**Today** those permission strings are returned by `GET /modules` and are not evaluated. **Target** (section 8) is that the same strings are what `AuthorizationService` checks. Do not add a second permission vocabulary.
 
-- `id`: immutable identifier, e.g. `recipes`.
-- `name`, `description`, `icon`.
-- `version`.
-- `platformCompatibility`.
-- `categories`: one or more discovery categories.
-- `aliases`: alternate names and phrases used in search.
-- `dependencies`: required or optional modules/platform capabilities.
-- `routes`: module destinations and route metadata.
-- `permissions`: permissions the module defines or consumes.
-- `commands`: commands contributed by the module.
-- `widgets`: widgets contributed by the module.
-- `searchProviders`: searchable domain types.
-- `settings`: module setting schemas.
-- `events`: published and consumed event contracts.
-- `capabilities`: optional features supported by this module.
+### 2.2 Catalog
 
-This is a conceptual contract, not a prescribed JSON schema. Define the actual typed schema in the repository after auditing the existing stack.
+The registry loads manifests at startup.
 
-## 4. Registration and lifecycle
+1. `apps/api/modules/<id>/module.json` for modules that ship with the API.
+2. `packages/<id>/module.json` for a workspace package that opts in.
 
-Core is responsible for discovering and registering module capabilities.
+The folder name and `id` match. A package without `module.json` is a library and is skipped. An invalid `module.json` stops startup. The same id from both places stops startup.
 
-A module should have a predictable lifecycle, such as:
+Shipped manifests:
 
-1. Discover manifest.
-2. Validate manifest and platform compatibility.
-3. Resolve required dependencies.
-4. Register routes and capabilities.
-5. Apply or verify migrations through the central migration mechanism.
-6. Become available according to administrative and user access settings.
-7. Unregister capabilities safely when disabled.
-8. Preserve user/domain data unless an explicit data-removal workflow is approved.
+| id              | Starts enabled on a new instance | Permissions                         |
+| --------------- | -------------------------------- | ----------------------------------- |
+| `recipes`       | yes                              | `recipes:read`, `recipes:write`     |
+| `pantry`        | yes                              | `pantry:read`, `pantry:write`       |
+| `meal-planning` | yes                              | `meal_plan:read`, `meal_plan:write` |
+| `shopping`      | yes                              | `shopping:read`, `shopping:write`   |
+| `food-log`      | yes                              | `food_log:read`, `food_log:write`   |
+| `sample`        | no                               | `sample:read`                       |
 
-Registration must be deterministic and idempotent. A partially failed registration must not leave ghost commands, routes, or widgets.
+`sample` is a reference enablement gate (`GET /sample`). It is not a kitchen feature. It is not the Wave 4 nine-contract reference module.
 
-Distinguish installed, enabled, visible, pinned, and recently used states. See `UX.md`.
+The "starts enabled" bit is implemented as `CORE_KITCHEN_MODULE_IDS` in `apps/api/src/registry/core-kitchen.ts`. That constant is removed when declarative registration (section 4) lands. A row that already exists is left alone on startup, so a restart does not turn a module back on.
 
-## 5. Module isolation and dependencies
+### 2.3 How a module is added today
 
-Modules MUST NOT import another module's private implementation or directly mutate its private tables.
+1. Add `module.json` in one of the two catalog roots.
 
-Permitted integration patterns include:
+```json
+{
+  "id": "notes",
+  "name": "Notes",
+  "description": "Household notes kept with the kitchen.",
+  "version": "0.1.0",
+  "permissions": ["notes:read", "notes:write"]
+}
+```
 
-- Public service/API contracts.
-- Stable domain identifiers and read models explicitly exported by the owner.
-- Commands exposed for user-initiated workflows.
-- Versioned events for asynchronous reactions.
-- Shared domain packages with an explicitly assigned owner.
+2. Add a Nest controller. Mark it with `@RequireModule('<id>')` from `apps/api/src/registry/require-module.ts`.
 
-Dependencies should be minimized. If a module can operate without another module, declare that relationship as optional.
+3. Import that controller from a Nest module that `AppModule` loads. One global guard checks `@RequireModule`. Routes without it, including `GET /`, `GET /health`, and `GET /modules`, stay available.
 
-For example, Recipes should remain useful if Pantry is disabled. It may offer a “check pantry” integration when Pantry is available, but recipe creation and editing should not depend on Pantry.
+4. Read and write through a repository. Shared entities use `apps/api/src/repository/`. A module repository may call a shared repository. It does not import another feature module.
 
-## 6. Routes and navigation
+5. Restart the API so it reads the new file. Enabling or disabling an already registered module does not need a restart.
 
-Each module owns its internal route hierarchy and screen behavior. It registers destinations with Core so that global navigation, search, breadcrumbs where applicable, and deep links can discover them.
+Until `defaultEnabled` exists, an id outside the five kitchen ids starts disabled.
 
-A route declaration should identify:
+### 2.4 Enable and disable HTTP
 
-- Stable destination ID.
-- Path or route key according to the framework.
-- Display label and optional aliases.
-- Required permissions.
-- Whether it can be opened directly.
-- Optional parent/group metadata.
-- Workspace serialization/restoration behavior.
+`GET /modules` returns every registered module, including disabled ones, sorted by id. `permissions` is always an array.
 
-Opening a deep link or restoring a workspace MUST re-check authorization. Routes should not expose internal implementation details as public contracts.
+`PATCH /modules/:id` with `{ "enabled": true }` or `{ "enabled": false }` changes one module. Anything else is `400`. An unknown id is `404` with `Module <id> is not registered.` A bad id shape is `400`.
 
-## 7. Workspace contract
+The patch requires an instance admin. `User.role` is that role. `HouseholdMember.role` is not. `AdminGuard` (`apps/api/src/registry/admin.guard.ts`) uses the session user. No session is `401` `Authentication is required.` An instance member is `403` `Admin role is required.` An instance admin is allowed even when their household role is `MEMBER`. Login is documented in [auth.md](auth.md).
 
-Modules must support workspace save/restore through a Core-defined interface.
+If enabled state cannot be read, module routes and `GET /modules` return `503` with `Module registry could not read enabled state: ...`. `GET /health` still responds. The error redacts `postgresql://` and `redis://` URLs. The registry does not guess a default after startup has finished.
 
-A module declares how to:
+A `@RequireModule` route returns `404` when the module is disabled or not registered (`Module <id> is disabled.` or `Module <id> is not registered.`). `404` is used so a disabled module is not presented as a permission failure. `403` stays the admin check.
 
-- Serialize its restorable navigation state.
-- Validate and restore that state.
-- Handle outdated workspace versions.
-- Discard invalid or unauthorized state safely.
-- Preserve drafts where supported.
-- Report whether there are unsaved changes.
+This instance-wide switch is the Phase 1 form of **Disabled** for the single household. It is not Locked and it is not Hidden. See section 13.
 
-Workspace data may include route, selected entity, active tab, filters, sorting, and other safe UI state. Do not store credentials, access tokens, or sensitive health content in client-readable workspace payloads.
+### 2.5 Unit settings that ship today
 
-The first release may support one workspace per module per user. Avoid designing the contract in a way that prevents multiple workspaces later.
+Volume, weight, and length each have an instance default, `IMPERIAL` or `METRIC`. There is no per-user unit preference in Phase 1. First-run setup writes the three keys from the browser locale, an explicit `unitSystem` preset, or per-dimension fields. See [auth.md](auth.md).
 
-## 8. Command contract
+`GET /settings/unit-system` requires a signed-in member. `PATCH /settings/unit-system` and `PATCH /settings/unit-system/modules/:id` require an instance admin. Module overrides live on `InstanceModule` and are null to inherit. `resolveUnitSystemForDimension` in `@vita/units` applies a recipe or item override, then the module override, then the instance default. Unknown module ids are `404`. Values other than `IMPERIAL` and `METRIC` are `400`.
 
-Modules may contribute commands to the global command system.
+Those keys are the instance tier and the module tier of settings (section 11). Do not add a second unit store.
 
-Each command should define:
+### 2.6 Web shell today
 
-- Stable command ID.
-- Display name and concise description.
-- Aliases/synonyms.
-- Owning module and category.
-- Availability contexts (global, module, route, selected record).
-- Required context and input schema.
-- Permission requirements.
-- Handler.
-- Context-resolution policy.
-- Optional alternative/fallback commands.
-- Confirmation requirements for consequential actions.
+The shell reads `GET /modules` through `createApiClient` in `packages/core`. Navigation lists modules whose `enabled` flag is true, in that response order. A disabled module is left out of the sidebar and the phone tab bar. Home stays. Opening a disabled module by URL shows that it is off. An unregistered id shows that no module has that id.
 
-Context behavior should follow three policies:
+Instance admins use Settings → Modules, which calls `setModuleEnabled`. Members do not see Settings. The browser uses `NEXT_PUBLIC_API_URL`. `WEB_ORIGIN` is the CORS origin and includes the port.
 
-1. **Automatic resolution:** Execute when the required context is unambiguous and safe.
-2. **Prompt for missing context:** Ask the user to select or provide the missing object/input.
-3. **Unavailable with explanation:** Disable or reject when prerequisites or permissions are not met.
+The target shell in [UX.md](UX.md) does not pin every enabled module into the tab bar. New shell work follows that document. Do not extend the current "list every enabled module" behavior as if it were the app drawer.
 
-Example: “Add ingredient” while editing a recipe can act on the current recipe. From the Recipes list, it may ask the user to choose a recipe. In Pantry, it should not silently add an ingredient to a recipe; it may offer “Add pantry item” as a distinct alternative.
+### 2.7 Stored enablement
 
-Search matching and execution are separate. A fuzzy match must never execute an ambiguous destructive command automatically.
+`InstanceModule` is the enablement table. UUID primary key, unique `moduleId`, `enabled`, nullable unit overrides, `createdAt`, `updatedAt`. No `deletedAt`. A catalog id that disappears is ignored and logged, not deleted. Column rules: [data-conventions.md](data-conventions.md).
 
-## 9. Widget contract
+## 3. Application contract (target)
 
-Modules may contribute dashboard widgets.
+Every module MUST have a stable id, name, description, icon, `version`, `platformVersion`, categories, search aliases, a domain boundary, `defaultEnabled`, and the capability lists in section 1.
 
-A widget definition should specify:
+`icon` is a Lucide icon name ([UI.md](UI.md)).
 
-- Stable widget ID and owning module.
-- Name, description, and icon.
-- Supported sizes/aspect ratios or layout constraints.
-- Configuration schema and defaults.
-- Required permissions and data scopes.
-- Data provider/query contract.
-- Loading, empty, error, and restricted states.
-- Refresh/update strategy.
-- Version for persisted configuration.
+Conceptual manifest, extending section 2.1. The parser rejects unknown fields until Wave 1 adds these keys. Do not fork a second manifest file format.
 
-Widgets MUST use authorized data providers. They MUST NOT query another module's private tables. They must respect hidden/locked/disabled module semantics and record-level permissions.
+```json
+{
+  "id": "recipes",
+  "name": "Recipes",
+  "description": "Create, edit, and search recipes.",
+  "version": "0.1.0",
+  "platformVersion": "1",
+  "icon": "book-open",
+  "defaultEnabled": true,
+  "categories": ["kitchen"],
+  "aliases": ["cookbook", "cooking"],
+  "permissions": ["recipes:read", "recipes:write"],
+  "routes": [],
+  "commands": [],
+  "widgets": [],
+  "searchProviders": [],
+  "settings": [],
+  "events": { "publishes": [], "subscribes": [] }
+}
+```
 
-A widget may combine data from multiple modules only through approved integration services and with authorization checks for every source.
+Handlers are TypeScript next to the manifest, exported under those ids. Startup fails closed when the two sides disagree.
 
-## 10. Search provider contract
+### Routes
 
-Modules may contribute searchable records and destinations. A provider should define:
+A route declaration includes a stable destination id, path, label, aliases, required permission, whether it may be deep-linked, and how workspace state is restored. Opening a deep link re-checks authorization.
 
-- Record type and stable identifier.
-- Display title and summary.
-- Searchable fields and aliases.
-- Destination/deep-link resolver.
-- Ranking hints.
-- Access-check strategy.
-- Result type and optional icon metadata.
+`@RequireModule` stays the enablement gate. The permission check is `AuthorizationService`, not a second decorator family per module.
 
-Providers MUST filter inaccessible records before results are returned. Do not leak private titles, snippets, counts, or existence through search suggestions.
+## 4. Declarative registration
+
+Core discovers every manifest in the two catalog roots and builds its registries from those declarations.
+
+- Adding a module MUST NOT require an edit to `apps/api/src/registry/core-kitchen.ts` or any successor list of module ids.
+- `defaultEnabled` replaces `CORE_KITCHEN_MODULE_IDS`. Kitchen manifests set `true`. `sample` and optional modules set `false`.
+- Existing `InstanceModule` rows win over `defaultEnabled`.
+- Core does not branch on `if (moduleId === 'recipes')` for platform services. Domain behavior stays in the recipe service, which other modules call with an explicit `moduleId`.
+- Partial registration is a startup error.
+
+Lifecycle:
+
+1. Discover manifests.
+2. Validate fields, ids, and `platformVersion`.
+3. Resolve required dependencies. Optional dependencies may be disabled.
+4. Register routes and the other eight systems, or fail the module.
+5. Apply migrations only through the Core runner ([DATA_MODEL.md](DATA_MODEL.md)).
+6. Honor admin enablement and, from Phase 3, that user's Locked and Hidden state.
+7. On disable, unregister capabilities and keep data.
+
+Recipes stay useful when Pantry is disabled. "Check pantry" is an optional integration.
+
+## 5. Workspace contract
+
+Core stores one `WorkspaceState` per user per module ([DATA_MODEL.md](DATA_MODEL.md)). The module provides:
+
+- `serialize()` → versioned JSON: destination, selected record, tabs, filters, sort, scroll.
+- `restore(json)` → validated state, or a safe landing when the version is unknown, the record is gone, or the caller is not allowed to see it.
+- A way to report unsaved work so the shell does not discard it silently.
+
+The JSON MUST NOT contain credentials, tokens, food-log notes, symptoms, or private shopping content.
+
+**Drafts.** Short-lived non-sensitive form text MAY be stored in `sessionStorage` at `vita.draft.<moduleId>.<draftId>`. Clear the key on successful save. Never use `localStorage` for drafts or workspace. Sensitive fields stay in component state or in an authorized server write. Shared devices must not keep them after the tab session ends.
+
+Restoring state is not authorization. The server checks again.
+
+## 6. Command contract
+
+A command id looks like `recipes.add-ingredient`.
+
+| Field                        | Required                                     |
+| ---------------------------- | -------------------------------------------- |
+| `id`, `title`, `description` | yes                                          |
+| `aliases`                    | yes, may be empty                            |
+| `moduleId`, `category`       | yes                                          |
+| `contexts`                   | `global`, `module`, `route`, `selection`     |
+| `permission`                 | a declared permission id                     |
+| `input`                      | schema validated on the server               |
+| `contextPolicy`              | `resolve`, `prompt`, or `unavailable`        |
+| `confirm`                    | true for destructive or hard-to-undo actions |
+| handler                      | exported under `id`                          |
+
+Policies:
+
+1. **resolve** — run when the required record is unambiguous and the permission check allows it.
+2. **prompt** — ask the user for the missing record or input.
+3. **unavailable** — explain why. Do not fail silently.
+
+"Add ingredient" while a recipe is open uses that recipe. From the recipe list it prompts. From Pantry it does not write a recipe. Pantry offers its own command.
+
+Core searches commands. Core does not execute a fuzzy match automatically. The dispatcher checks `AuthorizationService` before the handler runs. A disabled module's commands are not offered to people the module is disabled for. A hidden or locked module's commands stay out of that user's palette until the user has reached the module through the rules in section 13.
+
+## 7. Widget contract
+
+| Field                                            | Required                        |
+| ------------------------------------------------ | ------------------------------- |
+| `id`                                             | `<moduleId>.<name>`             |
+| `title`, `description`, `icon`                   | yes                             |
+| `sizes`                                          | subset of `sm`, `md`, `lg`      |
+| `configSchema`, `defaultConfig`, `configVersion` | yes                             |
+| `permission`                                     | yes                             |
+| data provider                                    | returns rows already authorized |
+
+States: loading, empty, error, restricted, ready. A missing optional module omits the integration or explains it. It does not break the dashboard.
+
+The provider MUST NOT query another module's tables. Combined widgets call each owner's service and check each source. Disabled, locked, and hidden follow section 13 for the viewer. Record-level rules still apply. A shopping widget does not include items the viewer cannot see.
+
+## 8. Permission contract
+
+Modules declare permissions. They do not implement a role system.
+
+Permission ids stay lowercase: `food_log:read`, `pantry:write`, `camera`. Each id is declared by one module. Core evaluates them.
+
+```ts
+interface AuthorizationRequest {
+  userId: string;
+  householdId: string | null;
+  moduleId: string;
+  permission: string;
+  resource?: { type: string; id: string };
+}
+```
+
+`AuthorizationService.authorize` is the only check. Call it from API handlers, command dispatch, widget providers, search providers, event subscribers, jobs, exports, and file download.
+
+**Phase 1 policy**
+
+- Unauthenticated: deny.
+- Module disabled for this principal: deny.
+- Not an active member of the active household: deny.
+- `resource.type === 'shopping-item'` and the shopping service says the caller cannot see it: deny.
+- Otherwise, if `permission` is declared by that enabled module: allow.
+
+That open allow is the Kitchen default. It is not "skip the service". Phase 2 replaces the allow with admin grant and deny, per-user module access, audit logging, and food-log privacy. Phase 3 adds Locked and Hidden on top. Call sites do not change.
+
+Shopping visibility (`HOUSEHOLD`, `PRIVATE`, `SELECTED_USERS`) is Phase 1 and is enforced on every shopping read, write, and check-off. The shopping service owns the rule. Other modules do not reimplement the join.
+
+Do not add grant screens, per-user module admin, audit log UI, food-log privacy columns, or lock UI in Phase 1. Do build the service and call it (Wave 2). Until that code exists, do not invent a module-local checker.
+
+UI may hide an action the service would deny. The server still checks.
+
+## 9. Event contract
+
+| Field          | Required                                                 |
+| -------------- | -------------------------------------------------------- |
+| `name`         | dotted, stable, for example `shopping.item.purchased`    |
+| `version`      | integer                                                  |
+| `moduleId`     | producer                                                 |
+| payload schema | ids and the fields the contract lists                    |
+| sensitivity    | `identifiers-only` unless a field is explicitly approved |
+| idempotency    | a key subscribers can store                              |
+
+Delivery MAY be in-process at first if retries and idempotency are defined. Durable work uses the BullMQ runner in [jobs.md](jobs.md). Subscribers load current rows through the owner's service and call `AuthorizationService`. An event is not a grant and not a command. If the caller needs a result, it calls a service.
+
+Payloads omit food-log notes, symptoms, and private shopping bodies.
+
+### 9.1 `shopping.item.purchased` version 1
+
+Producer: `shopping`. Subscriber: pantry.
+
+Fields: `eventId`, `householdId`, `actorUserId`, `shoppingItemId`, `foodId`, `name`, `quantity`, `unit`, `locationId`, `sourceModule`, `restockRequested`.
+
+`restockRequested` is true only when household setting `shopping.restockPantry` is on (default on) and the shopper did not skip that item. Pantry adds stock in one location when the flag is true, and leaves other locations unchanged. The handler is idempotent on `eventId`. Shopping does not import Pantry. Households can turn the setting off. Issue #36. Product rules: [DESIGN.md](../DESIGN.md) section 2.4 and [DATA_MODEL.md](DATA_MODEL.md).
+
+Other cross-module flows (meal plan → shopping generation, recipe cooked → stock deduction) are synchronous calls to the owning service, because the user is waiting on the result. They are not an excuse to write the other table.
+
+## 10. Search contract
+
+A provider declares `id`, `moduleId`, `recordType`, `permission`, searchable fields, aliases, and a destination resolver.
+
+`search()` returns only rows the caller may open. Do not leak titles, snippets, or counts for hidden rows. Core applies fuzzy match, singular and plural, and ranking. Modules supply aliases and domain fields.
+
+Disabled modules are absent for people they are disabled for. Hidden and locked modules are absent from that user's default search. Aliases are metadata. Shopping Lists can be found as "groceries" without renaming the module.
 
 ## 11. Settings contract
 
-Modules can declare settings with:
+Four scopes:
 
-- Stable key.
-- Type and validation rules.
-- Default value.
-- Scope (platform, household, user, or module-specific).
-- Visibility and edit permission.
-- Description/help text.
-- Migration behavior when the setting changes.
+| Scope     | Examples                                              | Who writes                                |
+| --------- | ----------------------------------------------------- | ----------------------------------------- |
+| Instance  | Volume, weight, and length defaults                   | Instance admin                            |
+| Household | `shopping.restockPantry`                              | Instance admin in Phase 1 (one household) |
+| Module    | Per-module unit overrides on `InstanceModule`         | Instance admin                            |
+| User      | Theme (`appearance.theme`), pins, later privacy flags | That user                                 |
 
-Core owns storage, scope resolution, defaults, and common settings UI primitives. Modules own the meaning and validation of their domain settings.
+Precedence for non-security values: user, then module, then household, then instance. A user setting MUST NOT grant a permission or weaken shopping visibility.
 
-## 12. Event contract
+A declaration has `key`, `scope`, `type`, `default`, `description`, and `writePermission`. Keys are `<moduleId>.<name>` or `core.<name>`.
 
-Modules may publish and consume versioned events.
+Phase 1 has no per-user unit preference. Do not add one. Theme is a user setting and is specified in [UI.md](UI.md).
 
-An event definition includes:
+## 12. Persistence contract
 
-- Stable event name and version.
-- Producer module.
-- Payload schema.
-- Data classification/sensitivity.
-- Delivery and retry semantics.
-- Idempotency key or deduplication strategy where needed.
-- Subscriber expectations and failure behavior.
+The module owns `apps/api/prisma/schema/<moduleId>.prisma` after the folder split, and only the models [DATA_MODEL.md](DATA_MODEL.md) assigns to it.
 
-Events should generally carry identifiers and minimal metadata, not entire sensitive records. Consumers fetch current data through authorized owner services.
+- Shared `Food`, `FileAsset`, and `WorkspaceState` stay in `core.prisma`.
+- Recipe rows stay in the recipe service's file and are filtered by `moduleId`.
+- Shopping and pantry writes go through those services.
+- Migrations are added to `apps/api/prisma/migrations` and applied by Core.
+- The ownership lint rejects edits to another file's models.
 
-Events are not commands: publishing an event does not imply another module must perform an action. Use an explicit command/service call when a caller needs a result or guaranteed action.
+A module MAY store another module's public id. It MUST NOT add columns to the other module's models.
 
-## 13. Cross-module workflows
+## 13. Disabled, locked, and hidden
 
-Cross-module workflows should be composed through platform contracts, not direct access to internals.
+| State                      | Who                                          | Available?                                      | Shown in nav, drawer, switcher, default lists?                                                                                 |
+| -------------------------- | -------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Disabled for the household | Admin. Phase 1 uses `InstanceModule.enabled` | No. Not for anyone in that household            | No                                                                                                                             |
+| Disabled for one person    | Admin. Phase 2 RBAC                          | No for that person. Unchanged for everyone else | No for that person                                                                                                             |
+| Locked                     | That user. Phase 3. PIN or password          | Only after that user unlocks it this session    | The product may show a locked entry where [UX.md](UX.md) says so. Data stays out of widgets, search, and commands until unlock |
+| Hidden                     | That user. Phase 3                           | Yes, only through the tucked-away private area  | No. Can be combined with Locked                                                                                                |
 
-Example nutrition workflow:
+Disabled keeps data. Hidden is not a household-wide off switch. Locked is not admin disable. A module that is hidden for one person is still a normal module for everyone else.
 
-- A recipe can be added to a meal plan.
-- A planned meal can request a pantry availability check.
-- Missing ingredients can be sent to a selected shopping list.
-- A completed meal can be logged in Food Log.
-- A shopping purchase may update Pantry if the user confirms the relevant workflow.
+Server checks follow section 8. Client hiding is not the check.
 
-Each step must preserve ownership and permission checks. Workflows should handle missing/disabled modules gracefully and should not assume all modules are installed.
+## 14. What a compliant module does
 
-## 14. Permissions
+Before writing code, read [ARCHITECTURE.md](ARCHITECTURE.md), [DATA_MODEL.md](DATA_MODEL.md), [UX.md](UX.md), [UI.md](UI.md), [COMPONENTS.md](COMPONENTS.md), and the skills under `.cursor/skills/`.
 
-A module declares its permissions and asks Core to evaluate them. It must not implement a competing role system.
+1. Name the domain and the tables it owns. Name the Core services it will call.
+2. If a platform service is missing, add it to Core first. Do not stub it inside the module.
+3. Add a manifest with `defaultEnabled` and the capability lists. Do not edit `CORE_KITCHEN_MODULE_IDS`.
+4. Declare permissions and call `AuthorizationService` at every boundary.
+5. Register routes, workspace, commands, widgets, search, settings, and events the module actually needs.
+6. Put schema changes in the owned `.prisma` file and the Core migration history.
+7. Use `@vita/ui`, the stone/sand tokens, and Lucide icons.
+8. Test manifest validation, auth, household isolation, and each integration the manifest lists.
+9. Confirm the module can be disabled without deleting data or breaking recipes, pantry, meal planning, shopping, or the food log.
 
-Permission checks are required at every boundary: UI action, API, command dispatch, widget data provider, search provider, event consumer, job, export, and file access.
-
-The module may hide unavailable actions in the interface, but the server must enforce the same policy.
-
-## 15. Testing requirements
-
-Every module MUST include:
-
-- Manifest validation tests.
-- Domain/business logic tests.
-- API validation and authorization tests.
-- Tenant/owner isolation tests.
-- Migration tests.
-- Route and workspace restoration tests.
-- Command registration/context/permission tests, where applicable.
-- Widget configuration/data-permission tests, where applicable.
-- Search result access tests, where applicable.
-- Event schema and handler tests, where applicable.
-- Cross-module integration tests for declared integrations.
-
-## 16. Module authoring checklist
-
-Before starting a module:
-
-1. Read `ARCHITECTURE.md`, `DATA_MODEL.md`, `UX.md`, `UI.md`, and `COMPONENTS.md`.
-2. Read the Vita module-development and relevant integration skills.
-3. Inspect existing modules for approved patterns; do not copy obsolete patterns.
-4. Identify the module's bounded domain and data ownership.
-5. Identify existing Core services and contracts to use.
-6. List required platform gaps. Do not work around them locally.
-7. Define manifest, permissions, routes, schema, commands, widgets, search, and events as needed.
-8. Implement domain behavior and UI using shared services/components.
-9. Add contract and security tests.
-10. Verify the module can be disabled without deleting its data or breaking unrelated modules.
-
-## 17. Definition of a compliant module
-
-A module is compliant when it registers through the standard mechanism, uses shared identity and authorization, owns only its domain data, participates in applicable platform capabilities, handles unavailable integrations gracefully, and passes the platform contract test suite.
+A module is compliant when a second module can follow the same steps without a Core special case.

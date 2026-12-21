@@ -39,7 +39,7 @@ Imported reference data, including USDA FoodData Central rows, is not user data.
 
 ## Instance configuration
 
-`InstanceModule` stores whether a registered module is enabled on this instance. It uses a UUID primary key, `createdAt`, and `updatedAt`. It does not use `deletedAt` or `createdById`. Disabling a module sets `enabled` to false and keeps the row, so the choice survives a restart. The manifest id lives in `moduleId`. See [modules.md](modules.md).
+`InstanceModule` stores whether a registered module is enabled on this instance. It uses a UUID primary key, `createdAt`, and `updatedAt`. It does not use `deletedAt` or `createdById`. Disabling a module sets `enabled` to false and keeps the row, so the choice survives a restart. The manifest id lives in `moduleId`. See [MODULES.md](MODULES.md).
 
 `InstanceSetting` stores other instance configuration as a case-sensitive `key` and a JSONB `value`. It uses the same id and timestamps, and it does not use `deletedAt` or `createdById`. Keys are trimmed and cannot contain whitespace. This table does not ship with default rows. First-run setup writes `volumeUnitSystem`, `weightUnitSystem`, and `lengthUnitSystem` as the JSON strings `IMPERIAL` or `METRIC`. US, Liberia (`LR`), and Myanmar (`MM`) are `IMPERIAL` for all three. Every other region, and a missing or unparseable locale, is `METRIC`. An explicit `unitSystem` on setup sets all three, and a named dimension replaces that preset. `unitSystem` is also stored: it matches the three when they agree, and it matches `volumeUnitSystem` when they do not. A missing dimension key falls back to `unitSystem`, then to `METRIC`. A stored value that is not one of those two strings is an error.
 
@@ -49,14 +49,14 @@ Imported reference data, including USDA FoodData Central rows, is not user data.
 
 `User` is an instance login. It has no `householdId`. Membership in a household is `HouseholdMember`.
 
-| Column         | Meaning                                                                                                                                                                        |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `email`        | Optional login identity. Unique. Stored trimmed and lowercased.                                                                                                                |
-| `username`     | Optional login identity. Unique. Stored trimmed and lowercased.                                                                                                                |
-| `displayName`  | Name shown to people. Required.                                                                                                                                                |
-| `role`         | Instance role, `ADMIN` or `MEMBER`. It covers instance settings and modules. It is not the role inside a household. Phase 1 stores it and does not enforce module permissions. |
-| `active`       | `true` until the member is deactivated. The row stays so later food log entries can reference it.                                                                              |
-| `passwordHash` | Stored hash. The auth layer writes an argon2id hash. This table does not hash passwords.                                                                                       |
+| Column         | Meaning                                                                                                                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `email`        | Optional login identity. Unique. Stored trimmed and lowercased.                                                                                                                                                                 |
+| `username`     | Optional login identity. Unique. Stored trimmed and lowercased.                                                                                                                                                                 |
+| `displayName`  | Name shown to people. Required.                                                                                                                                                                                                 |
+| `role`         | Instance role, `ADMIN` or `MEMBER`. It covers instance settings and module administration. It is not the role inside a household. Module action checks are `AuthorizationService` in [MODULES.md](MODULES.md), not this column. |
+| `active`       | `true` until the member is deactivated. The row stays so later food log entries can reference it.                                                                                                                               |
+| `passwordHash` | Stored hash. The auth layer writes an argon2id hash. This table does not hash passwords.                                                                                                                                        |
 
 At least one of `email` or `username` is required. The user repository rejects a row with neither. PostgreSQL unique indexes allow many nulls, so several members can omit email, or omit username, as long as the other identity is unique.
 
@@ -152,7 +152,7 @@ Inside Compose the API uses hostname `postgres`, which is the default in `.env.e
 
 A missing or non-PostgreSQL `DATABASE_URL` stops the process at startup. An unreachable database does not. A missing or invalid `REDIS_URL` also stops the process. An unreachable Redis does not. The process stays up so `/health` can report the failure. The Docker healthcheck calls `/health`, so Compose marks the API unhealthy until PostgreSQL and Redis both answer.
 
-Connection errors are logged. Messages returned by `/health` redact `postgresql://` and `redis://` URLs so a password in the connection string is not echoed. The job runner that uses Redis is documented in [jobs.md](jobs.md). Module enablement is documented in [modules.md](modules.md).
+Connection errors are logged. Messages returned by `/health` redact `postgresql://` and `redis://` URLs so a password in the connection string is not echoed. The job runner that uses Redis is documented in [jobs.md](jobs.md). Module enablement is documented in [MODULES.md](MODULES.md).
 
 ## Tests
 

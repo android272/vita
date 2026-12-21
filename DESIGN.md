@@ -1,10 +1,24 @@
 # Vita Design Document
 **Self-Hosted Personal Kitchen & Health Platform**
 
-**Version:** 0.3 (Draft)  
-**Date:** 2026-12-19  
+**Version:** 0.3 (Draft), architecture reconciliation 2026-12-21  
+**Date:** 2026-12-21  
 **Domain:** myvita.dev  
-**Status:** Phase 1 decisions recorded, including the December 19, 2026 shared-platform decisions — ready for implementation
+**Status:** Product vision, kitchen and future-module overview, and roadmap. Platform mechanics live in the specs below.
+
+This document owns what Vita is for and which phase a product behavior belongs to. When it and a platform spec disagree about a mechanism, the spec wins. When they disagree about product scope, this document wins. They were aligned on 2026-12-21.
+
+### Specification index
+
+| Spec | Owns |
+| --- | --- |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, services, declarative registration, build waves |
+| [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | Tenancy, Prisma layout, shared-entity owners, `FileAsset`, `WorkspaceState` |
+| [docs/MODULES.md](docs/MODULES.md) | Nine module contracts and the registry that ships today |
+| [docs/UX.md](docs/UX.md) | Navigation, workspaces, drafts, disabled / locked / hidden behavior |
+| [docs/UI.md](docs/UI.md) | Stone/sand tokens, light / dark / system theme, Lucide icons |
+| [docs/COMPONENTS.md](docs/COMPONENTS.md) | Shared components in `@vita/ui` |
+| [.cursor/skills/](.cursor/skills/) | Grok Build skills for those contracts |
 
 ---
 
@@ -16,7 +30,7 @@ Vita is a self-hosted personal kitchen and health platform. It aims to be the si
 - Provide a high-quality, private alternative to commercial kitchen and health apps.
 - Keep all data on the user’s own infrastructure (NAS, home server, VPS).
 - Allow progressive expansion through modules and, eventually, plugins.
-- Give the user strong, multi-layered control over privacy and visibility. Phase 1 enforces per-item shopping list visibility (`HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`). Module permissions, food-log privacy, locked modules, and hidden modules come in Phase 2 and Phase 3.
+- Give the user strong, multi-layered control over privacy and visibility. Phase 1 wires Vita Core `AuthorizationService` and enforces per-item shopping list visibility (`HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`) on top of an open household-member policy. Phase 2 adds granular admin RBAC and food-log privacy. Phase 3 adds Locked and Hidden modules. Those three availability and privacy states stay distinct (section 6).
 - Deliver one experience for the household. Phase 1 is the web app plus an installable PWA. Native mobile and desktop (Flutter) are deferred and are not part of Phase 1.
 
 **Core philosophy:**
@@ -37,7 +51,7 @@ One central database and API that owns all personal data. Modules and future plu
 - **Authentication:** password login built into Vita, with admin and member roles. Sessions are stored in PostgreSQL and sent as an httpOnly cookie. The instance role and the household role stay distinct. The session records the active household. Built-in password login is the default. Optional OpenID Connect (OIDC) single sign-on and an optional SuperTokens adapter are later work (issue #61) and stay off unless a self-hoster enables them. A default install needs no external identity provider. Two-factor authentication is optional later.
 - **Units:** all units are supported, including length. Volume, weight, and length each have a default system, and a module or an individual recipe can override each one.
 - **Nutrition:** USDA FoodData Central is the first nutrition source. It is imported into PostgreSQL from the bulk download. The running app does not call USDA.
-- **Phase 1 access:** no module-permission enforcement. Every household member can edit and delete shared items they are allowed to see. Shopping list items carry per-item visibility — `HOUSEHOLD` (default), `PRIVATE` (creator only), or `SELECTED_USERS` — and that rule is enforced on every read, write, and check-off (section 3.4). Food log entries stay visible to the whole household. Phase 2 adds permission enforcement and privacy options for the food log.
+- **Phase 1 access:** `AuthorizationService` checks a declared permission on every module, command, widget, API route, search provider, and background job. The Phase 1 Kitchen policy allows every active member of the active household. Shopping list items carry per-item visibility — `HOUSEHOLD` (default), `PRIVATE` (creator only), or `SELECTED_USERS` — and that rule is enforced on every read, write, and check-off (section 3.4). Food log entries stay visible to the whole household. Phase 2 replaces the open policy with granular admin RBAC and adds privacy options for the food log. Call sites stay on the same service.
 
 ### 2.2 Distribution
 - Source code on GitHub
@@ -55,7 +69,7 @@ The household item catalog, household inventory, recipe and formula engine, and 
 ### 2.4 How the Kitchen Modules Share Data
 Kitchen modules feed each other through the shared database and service layer. They do not keep private copies of the same facts.
 
-- Checking off a shopping item as bought adds it to the pantry by default. An instance setting controls this and defaults to on. A shopper can skip adding a specific item.
+- Checking off a shopping item as bought publishes the versioned event `shopping.item.purchased`. Pantry subscribes and adds the item to one pantry location by default. Shopping does not import Pantry or write pantry tables. A household setting (`shopping.restockPantry`, default on) turns restock off. A shopper can skip a specific item. The contract is in [docs/MODULES.md](docs/MODULES.md) and [docs/DATA_MODEL.md](docs/DATA_MODEL.md). Issue #36.
 - Generating a shopping list from a meal plan can subtract what is already in the pantry.
 - Cooking a recipe can consume pantry items and can create a food log entry. Consumption goes through one stock-deduction service that takes the recipe’s `moduleId`. Phase 1 calls it for kitchen recipes (`recipes`). When stock for an ingredient spans several locations, the service deducts in a deterministic order and reports which locations it drew from. Later formula modules reuse the same service.
 - The shopping list is a shared platform service. Meal planning, the pantry, and manual entry use it in Phase 1. Later modules add items the same way and record `sourceModule`. A later module such as Supplements asks before adding a low-stock item. The item is added after the user confirms.
@@ -108,7 +122,7 @@ Shopping lists are a platform service. Any module adds items through the shoppin
 - Optional store and category (function or aisle) on each item. The household learns a default store, first per item (`Food` link or normalized name), then per category (for example meat). An item-level store wins over a category-level one. Meal-plan generation uses the learned store when the user did not pick one, and leaves the item unassigned when there is no learned default.
 - Group the list by store or by category, or filter it to a single store. Items with no store sit in an unassigned group.
 - Auto-generated from meal plans, and generation can subtract pantry stock. Generated items use `visibility = HOUSEHOLD`. Regeneration does not duplicate items for the same range, and it does not reveal or change items the requesting user cannot see.
-- Check off items. Checking off records who and when. Bought kitchen items are added to the pantry by default (section 2.4), into the location the shopper selects, otherwise the item’s preferred or most recently used location, otherwise the default location. Stock already in other locations stays as it is. An instance setting controls the pantry add and defaults to on. A shopper can skip a specific item.
+- Check off items. Checking off records who and when, and publishes `shopping.item.purchased` (section 2.4). Pantry adds the item by default into the location the shopper selects, otherwise the item’s preferred or most recently used location, otherwise the default location. Stock already in other locations stays as it is. A household setting controls the pantry add and defaults to on. A shopper can skip a specific item.
 - Per-item visibility, enforced in Phase 1 on every read, write, and check-off:
   - `HOUSEHOLD` is the default. Any household member can see and edit the item.
   - `PRIVATE` is creator-only (`createdBy`).
@@ -226,7 +240,7 @@ Fermentation and brewing recipes, and a record of what is aging in a cellar.
 - Modules register themselves with the core application.
 - Modules access data only through a shared service / repository layer.
 - Feature flags control which modules are loaded and visible.
-- Modules may declare permissions. Phase 1 stores those declarations and does not enforce them. Enforcement begins in Phase 2. Shopping item visibility is a separate Phase 1 rule (section 3.4), not module-permission enforcement.
+- Modules declare permissions and call Vita Core `AuthorizationService`. Phase 1 ships that service with an open household-member policy. Shopping item visibility is an additional Phase 1 rule inside the same check (section 3.4). Phase 2 replaces the open policy with grant and deny. Modules do not ship a second checker.
 
 ### 5.3 Future Plugin System (Phase 5+)
 - External packages can be loaded at runtime or via configuration.
@@ -236,15 +250,21 @@ Fermentation and brewing recipes, and a record of what is aging in a cellar.
 - Optional: plugin marketplace or Git-based discovery.
 
 ### 5.4 Shared Data Access Rule
-Any module or plugin may read or write shared entities (food logs, measurements, symptoms, recipes, pantry items, shopping items, and so on) through the shared service layer. There is no private data silo per module. Module permission checks apply once Phase 2 enforcement exists. In Phase 1, every household member can read, edit, and delete shared kitchen data they are allowed to see, and food log entries are visible to the household. Shopping list visibility is enforced in Phase 1 (section 3.4). A shared engine still scopes its queries: recipe and formula reads use `householdId` and `moduleId`, and kitchen catalog views default to edible items.
+Any module or plugin may read or write shared entities (food logs, measurements, symptoms, recipes, pantry items, shopping items, and so on) through the shared service layer. There is no private data silo per module. Those calls go through `AuthorizationService`. In Phase 1 the policy allows every household member to read, edit, and delete shared kitchen data they are allowed to see, and food log entries are visible to the household. Shopping list visibility is enforced in Phase 1 (section 3.4). A shared engine still scopes its queries: recipe and formula reads use `householdId` and `moduleId`, and kitchen catalog views default to edible items. Modules do not write another module's tables. The owners are in [docs/DATA_MODEL.md](docs/DATA_MODEL.md).
 
 ---
 
 ## 6. Permissions & Privacy System
 
-This is a multi-layered system inspired by Android permissions and Google Photos Locked Folder. It is the target model. Most of it is later than Phase 1.
+This is a multi-layered system inspired by Android permissions and Google Photos Locked Folder. The service and the three states below are specified now. Grant screens, per-user admin disable, and the privacy locks land on the phase timeline in this section.
 
-Phase 1 does not enforce module permissions. Every household member can edit and delete shared items they are allowed to see, and food log entries are visible to the whole household. Phase 1 does enforce per-item shopping list visibility: `HOUSEHOLD` (the default), `PRIVATE` (creator only), or `SELECTED_USERS` (creator plus members named in a join table). That rule applies on every shopping read, write, and check-off (section 3.4). Phase 2 adds permission enforcement, admin control of which users can access which modules, basic audit logging, and privacy options for the food log. Phase 3 adds locked and hidden modules. Do not implement permission screens, per-user module access, audit logging, locks, hidden modules, or food-log privacy columns in Phase 1. Do enforce shopping list item visibility in Phase 1. Creating and managing admin and member accounts (section 6.2) is in scope for Phase 1.
+Phase 1 builds `AuthorizationService`. Every household member can edit and delete shared items they are allowed to see, and food log entries are visible to the whole household, because the Phase 1 policy is open for the household. Phase 1 also enforces per-item shopping list visibility: `HOUSEHOLD` (the default), `PRIVATE` (creator only), or `SELECTED_USERS` (creator plus members named in a join table). That rule applies on every shopping read, write, and check-off (section 3.4). Phase 2 adds granular admin RBAC (including disabling a module for specific people), basic audit logging, and privacy options for the food log. Phase 3 adds Locked and Hidden modules. Do not implement permission grant screens, per-user module access, audit logging, locks, hidden modules, or food-log privacy columns in Phase 1. Do call `AuthorizationService`, and do enforce shopping list item visibility, in Phase 1. Creating and managing admin and member accounts (section 6.2) is in scope for Phase 1.
+
+Disabled, Locked, and Hidden are different:
+
+- **Disabled** is admin-controlled. The module is not available for the whole household, or (Phase 2) for specific people. No navigation, drawer, switcher, search, command, widget, or data API for those people. Rows stay. Phase 1 ships the household-wide switch (`InstanceModule.enabled`).
+- **Locked** is that user's privacy setting (Phase 3). Opening the module requires their PIN or password, including on a device that is already unlocked.
+- **Hidden** is that user's privacy setting (Phase 3). The module is not shown in main nav, the app drawer, the switcher, or default lists. They reach it only through a tucked-away private area. It can also be Locked. Other members are unaffected.
 
 ### 6.1 Module Permission Declarations
 Every module declares the capabilities it needs. Examples:
@@ -257,7 +277,7 @@ Every module declares the capabilities it needs. Examples:
 - `notifications`
 - `data_export`
 
-When a module is enabled, the user or admin sees a clear permissions screen and can grant or deny each permission.
+The module declares those ids in its manifest. Phase 1's `AuthorizationService` allows them for household members under the open policy. Phase 2 is when an admin sees a screen to grant or deny each permission. The ids do not change between those phases.
 
 ### 6.2 Admin-Level Access Control
 Phase 1 has an instance admin who creates and manages member accounts (admin and member roles) during and after first-run setup. That account management is in scope for Phase 1. Enabling or disabling a module for the whole instance is also Phase 1. The controls below are enforced in Phase 2:
@@ -269,34 +289,35 @@ Phase 1 has an instance admin who creates and manages member accounts (admin and
 
 ### 6.3 User-Level Privacy Locks
 
-**Locked Modules**
-- Module is visible in navigation.
-- Opening it requires a password or PIN set by the user.
-- Session can remain unlocked for a configurable time.
+Phase 3. These are not the admin Disabled switch in section 6.2.
 
-**Hidden Modules**
-- Module does not appear in normal navigation.
-- Becomes visible only after a special unlock action (password, PIN, or gesture).
-- Can re-hide automatically after timeout or on app close.
-- Equivalent to Google Photos Locked Folder.
+**Locked modules**
+- The signed-in user must enter their PIN or password to open the module, even when the device and the Vita session are already unlocked.
+- Until they unlock it, their widgets, search, commands, and summaries omit that module's records.
+- Unlock can last for a configurable time. It does not grant access the authorization service would deny, and it does not change the module for anyone else.
 
-A module can be both hidden and password-protected once revealed.
+**Hidden modules**
+- The module is not shown in main navigation, the app drawer, the app switcher, or default lists.
+- The user reaches it only through a tucked-away private area.
+- It can also be Locked, so the private area still asks for the PIN or password.
+- Other household members who have not hidden it still see it normally.
 
 ### 6.4 Permission Enforcement
-These checks start in Phase 2. Phase 1 still routes data access through the service layer, and it does not deny reads or writes based on module permissions. Shopping item visibility is the Phase 1 exception. The shopping service denies reads, writes, and check-offs the caller is not allowed to see (section 3.4). That check is separate from the module-permission system in this section.
+
+`AuthorizationService` is the check, starting in Phase 1. Shopping item visibility is part of that path (section 3.4). Phase 2 changes the policy from "household members are allowed" to grant and deny, and adds the audit log. The service layer is still the only door.
 
 - All data access goes through the service layer.
-- From Phase 2 on, the service layer checks current user permissions before allowing reads or writes.
+- The service layer calls `AuthorizationService` before reads or writes.
 - Denied permissions return clear errors.
-- Audit log records sensitive actions.
+- From Phase 2, the audit log records sensitive actions.
 
 ---
 
 ## 7. Data Model Principles
 
-- Single PostgreSQL database.
-- Core entities are shared (User, Food, FoodLog, Measurement, Symptom, Recipe, PantryItem, ShoppingItem, and so on).
-- Modules may add their own tables, but they must reference shared entities where appropriate.
+- Single PostgreSQL database. Prisma 7 schema target is `apps/api/prisma/schema/core.prisma` plus one `<module>.prisma` per module, applied by one Core migration runner. A lint rule stops a module from editing another module's models. Today the schema is still the single file `apps/api/prisma/schema.prisma`. Details: [docs/DATA_MODEL.md](docs/DATA_MODEL.md).
+- Core entities are shared (User, Food, FoodLog, Measurement, Symptom, Recipe, PantryItem, ShoppingItem, FileAsset, WorkspaceState, and so on).
+- Modules may add their own tables, but they must reference shared entities where appropriate, and only through the owner's service. Uploads and photos use the Core `FileAsset` service (issue #25), not a per-module upload stack.
 - Soft deletes preferred for user data.
 - Timestamps on nearly all records.
 - The database is multi-household ready. Instance-wide tables have no `householdId`. Household-scoped tables (recipes, pantry, meal plans, shopping lists) carry a required `householdId` and are read and written for the signed-in user's active household. Personal tables, including food log entries, carry `userId` and are visible to that household in Phase 1. Phase 1 UI stays on the default household created at first-run setup. Do not add food-log privacy columns in Phase 1. Shopping items stay household-scoped and also carry per-item visibility (section 3.4).
@@ -325,7 +346,8 @@ These shapes are the December 19, 2026 decisions (issues #21, #26, #30, #31, #34
 - **Household item catalog.** `Food` is the shared catalog for the household. A custom item (`source` `USER`) may omit nutrition data. `category` is free-form text, not a closed enum. Category and domain tags (edibility and domain, such as `food` / `edible`, `apothecary`, `cleaning`, `brewing`, and `supplement`) let Kitchen Cookbook and Food Log default to edible items, while the same staples (honey, garlic, onions, herbs, vinegar, baking soda) stay available to other modules. Domain tagging is part of the pantry work (issue #30). The catalog itself keeps `category` free-form (issue #21).
 - **Storage locations.** `PantryLocation` is a household-defined container: a name, a sort order, and an optional `parentId`. Nesting is cycle-checked, and a location cannot be its own parent. The same catalog item can have stock in more than one location. Household totals roll up across locations. Deleting a location does not silently delete stock (issues #30 and #31).
 - **Recipe and formula engine.** `Recipe` carries `moduleId`, default `recipes`, indexed with `householdId`. Kitchen endpoints and meal planning scope to `moduleId = recipes`. Later recipe books (`apothecary`, `cleaning`, `brewery`) call the same service with their own `moduleId`. Module-specific fields wait for extension tables (issue #26). Stock deduction takes `moduleId` and draws down the shared inventory, including across locations (issue #40).
-- **Shopping list.** A shared service records `sourceModule`. Store and category are optional. The household remembers a default store per item, then per category. Visibility is `HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`, with the selected members in a join table, enforced on every read, write, and check-off (issues #34, #35, and #37). Bought items restock one location and leave stock in other locations unchanged (issue #36).
+- **Shopping list.** A shared service records `sourceModule`. Store and category are optional. The household remembers a default store per item, then per category. Visibility is `HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`, with the selected members in a join table, enforced on every read, write, and check-off (issues #34, #35, and #37). Bought items publish `shopping.item.purchased`. Pantry restocks one location and leaves stock in other locations unchanged. Households can turn that restock off. The default is on (issue #36).
+- **Files and workspace.** Photos and other uploads are Core `FileAsset` rows (issue #25). Open tabs, filters, selected records, and scroll are Core `WorkspaceState` per user. Non-sensitive unsaved drafts may use `sessionStorage` and never `localStorage`. See [docs/DATA_MODEL.md](docs/DATA_MODEL.md) and [docs/UX.md](docs/UX.md).
 
 ---
 
@@ -333,11 +355,11 @@ These shapes are the December 19, 2026 decisions (issues #21, #26, #30, #31, #34
 
 - Kitchen features should feel complete and polished even if every health module is disabled.
 - Health-related modules, once they exist, should be invisible by default for households that do not want them.
-- Phase 1 does not enforce module permissions. Everyone in the household can edit and delete shared items they are allowed to see, including other members’ food log entries. Shopping list items follow per-item visibility (`HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`), and that control is part of the Phase 1 shopping list. When Phase 2 and Phase 3 add permissions, food-log privacy options, and locks, those controls should be understandable to non-technical users.
+- Phase 1 checks permissions through `AuthorizationService` and, under the open policy, everyone in the household can edit and delete shared items they are allowed to see, including other members’ food log entries. Shopping list items follow per-item visibility (`HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`), and that control is part of the Phase 1 shopping list. Phase 2 grant screens, food-log privacy, and Phase 3 locks should be understandable to non-technical users. Disabled, Locked, and Hidden stay three different ideas (section 6).
 - The Phase 1 client is the web app plus an installable PWA, so the household can use Vita on a phone without an app store. Flutter is deferred and is not part of Phase 1. Native mobile and desktop are not a Phase 1 deliverable.
 - Offline-capable where practical. The Phase 1 PWA caches the app shell and shows a clear fallback when offline. An offline shopping list that syncs later is a stretch goal, not required for Phase 1.
 - All units are supported (volume, mass, length, and common cooking counts). Volume, weight, and length each have a default system, imperial or metric, guessed from region at first-run setup and changeable by an admin. A module or an individual recipe can override each dimension. Any member can still enter a quantity in any supported unit. Phase 1 has no separate per-user unit preference.
-- Bought shopping items are added to the pantry by default, because the kitchen modules feed each other data.
+- Bought shopping items are added to the pantry by default, through `shopping.item.purchased`, because the kitchen modules feed each other data. A household can turn that off.
 - Voting and ratings are optional later ideas, not part of the Phase 1 experience.
 
 ---
@@ -380,23 +402,31 @@ These shapes are the December 19, 2026 decisions (issues #21, #26, #30, #31, #34
 - Multi-household data model, with Phase 1 UI on one default household. Every member of that household can edit and delete shared items they are allowed to see. Food log entries carry `userId` and are visible to the household. Shopping items follow per-item visibility.
 - Unit system: all units supported, including length, with a default system for volume, weight, and length (imperial or metric) and module or recipe overrides
 - USDA FoodData Central as the first nutrition source, imported into the local database
-- Bought shopping items added to the pantry by default, into one chosen, preferred, or default location
+- Bought shopping items restock the pantry by default via `shopping.item.purchased`, into one chosen, preferred, or default location. Households can turn restock off
 - Docker Compose deployment
-- Simple module enable/disable (declarations of future permissions are stored, not enforced)
-- Per-item shopping list visibility (`HOUSEHOLD` | `PRIVATE` | `SELECTED_USERS`), enforced on every read, write, and check-off. No module-permission enforcement, no food-log privacy, and no locked or hidden modules
+- Household-wide module enable/disable (the Disabled state). Declarations are checked by `AuthorizationService` under an open household-member policy
+- Per-item shopping list visibility (`HOUSEHOLD` | `PRIVATE` | `SELECTED_USERS`), enforced on every read, write, and check-off. No grant/deny screens, no food-log privacy columns, and no Locked or Hidden modules
 - Shared household catalog and inventory (sections 3.2 and 7.2): custom items without nutrition data, free-form `category`, category and domain tags, custom nested storage locations, multi-location stock, and household-wide rollups
 - Shared recipe engine with `moduleId`. Phase 1 kitchen queries use `recipes` (section 3.1)
 - Shopping list as a platform service: `sourceModule`, quick add, learned default stores, and grouping or filtering by store (section 3.4)
 
-### Phase 2 — Permissions Foundation
-- Enforce module permission declarations
-- Admin control of module access per user
+### Phase 2 — Granular admin RBAC
+- Replace the open household policy with grant and deny of module permissions. Call sites stay on `AuthorizationService`
+- Admin control of module access per user (Disabled for specific people)
 - Basic audit logging
 - Privacy options for the food log (Phase 1 shows every entry to the household; Phase 2 adds choices for who can see entries)
 
 ### Phase 3 — Privacy Locks
-- Password-locked modules
-- Hidden modules
+- Locked modules: that user's PIN or password, including on an already unlocked device
+- Hidden modules: tucked out of main nav, the app drawer, the switcher, and default lists, available from a private area, and combinable with Locked
+
+### Vita Core build waves
+
+Product phases above say what the household gets. Waves in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) say what platform work lands first.
+
+- Waves 0–4 are the Vita Core foundation (contracts, `AuthorizationService`, schema folder, registries, and a reference module).
+- Kitchen UI issues #20, #28–#39, and #74 wait until those waves land.
+- Nutrition and USDA backend issues #21, #22, #23, #24, and #52 may proceed once Wave 1 (the Core contracts package) lands. They follow the catalog ownership in section 7.2.
 
 ### Phase 4 — Health Modules
 - Symptoms, Supplements, Measurements
@@ -428,9 +458,9 @@ Related decisions recorded with them:
 - **Clients.** Phase 1 is web + PWA. Flutter is deferred and is not part of Phase 1.
 - **Auth.** Password login is built into Vita. SuperTokens is optional and is not required. Optional OpenID Connect (OIDC) single sign-on and an optional SuperTokens adapter are later work (issue #61) and stay off unless a self-hoster enables them. A default install needs no external identity provider. Two-factor authentication is optional later.
 - **Units.** All units are supported, including length. Volume, weight, and length each have a default system and overrides (module and recipe or item). The defaults are guessed from region at setup and can be changed by an admin, together or one dimension at a time.
-- **Privacy.** Phase 1 enforces per-item shopping list visibility and leaves the broader privacy model to later phases. Each shopping item is `HOUSEHOLD` (the default), `PRIVATE` (the creator only), or `SELECTED_USERS` (the creator plus household members named in a join table). That rule is enforced on every read, write, and check-off (section 3.4, issues #34 and #37). Food log entries stay visible to the whole household. Phase 1 does not enforce module permissions and does not add food-log privacy columns, locked modules, or hidden modules. Phase 2 adds module-permission enforcement, admin control of module access, audit logging, and privacy options for the food log. Phase 3 adds locked and hidden modules.
+- **Privacy.** Phase 1 calls `AuthorizationService` with an open household-member policy and enforces per-item shopping list visibility. Each shopping item is `HOUSEHOLD` (the default), `PRIVATE` (the creator only), or `SELECTED_USERS` (the creator plus household members named in a join table). That rule is enforced on every read, write, and check-off (section 3.4, issues #34 and #37). Food log entries stay visible to the whole household. Phase 1 does not add grant screens, food-log privacy columns, Locked modules, or Hidden modules. Disabled (admin, household-wide in Phase 1) is separate from Locked and Hidden (section 6). Phase 2 adds granular admin RBAC, including disable for specific people, audit logging, and privacy options for the food log. Phase 3 adds Locked and Hidden modules.
 - **Editing.** Everyone in the household can edit and delete shared items for now, including food log entries. A shopping item is editable only by the members its visibility allows.
-- **Shopping and pantry.** Bought shopping items are added to the pantry by default, because the kitchen modules feed each other data. Restock lands in the location the shopper selects, otherwise the item’s preferred or most recently used location, otherwise the default location. Stock in other locations is left as it is (issue #36).
+- **Shopping and pantry.** Bought shopping items publish `shopping.item.purchased`. Pantry adds them by default, because the kitchen modules feed each other data without importing each other. Restock lands in the location the shopper selects, otherwise the item’s preferred or most recently used location, otherwise the default location. Stock in other locations is left as it is. A household setting turns restock off and defaults to on. A shopper can skip one item (issue #36).
 - **Household catalog and storage.** `Food` is the shared household item catalog. A custom item can omit nutrition data. `category` is free-form text. Category and domain tags (such as edible, apothecary, cleaning, brewing, and supplement) let Kitchen Cookbook and Food Log default to edible items, while staples such as honey, garlic, onions, herbs, vinegar, and baking soda stay available to every module (issues #21 and #30). Storage locations are user-defined. A location may set `parentId` to nest inside another location. Cycles are rejected. The same item can hold stock in more than one location, and household totals roll up across locations (issues #30 and #31).
 - **Recipe and formula engine.** `Recipe` carries `moduleId`, defaulting to `recipes`. Queries scope by `householdId` and `moduleId`. Kitchen recipe search and meal planning see `recipes` only. Later recipe books (`apothecary`, `cleaning`, `brewery`) reuse the same engine, unit conversions, photos, and the `moduleId`-aware stock-deduction service. Optional module-specific metadata attaches in extension tables in a later phase, outside the kitchen recipe tables (issues #26 and #40).
 - **Shopping list service.** The shopping list is a platform capability. Kitchen, meal planning, and the pantry use it in Phase 1. Later modules (Apothecary, Broom Closet / Cleaning, Brewery / Wine Cellar, Supplements, Period Tracker, and others) add items through the same service and record `sourceModule`. Adding an item needs only a name. Store and category are optional. The household learns a default store per item, then per category, and an item-level store wins. Lists can be grouped by store or category, or filtered to one store. A low-stock add from a module such as Supplements is a prompt, and the item is added after the user confirms (issues #34, #35, #37, and #69). Period Tracker suggestions default to `PRIVATE`, with one tap to share with selected members or the whole household (issue #70).
@@ -451,7 +481,7 @@ Related decisions recorded with them:
 
 - A user can run Vita on their own hardware with a single Docker Compose file.
 - Kitchen features are useful and polished without any health modules enabled.
-- A user can completely hide or password-protect sensitive modules (Phase 2 and Phase 3; not a Phase 1 requirement).
+- A user can hide a sensitive module and, separately, require their PIN or password to open it (Phase 3). An admin can disable a module for the household in Phase 1, and for specific people in Phase 2.
 - Adding a new internal module does not require changes to unrelated modules.
 - A later module can reuse the household catalog, inventory, recipe engine, and shopping list through the service layer, with its recipes isolated by `moduleId`.
 - All user data remains in the user’s database.
