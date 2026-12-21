@@ -4,9 +4,11 @@ import type {
   CreatedUserResult,
   FoodRecord,
   HouseholdRole,
+  JsonValue,
   ModuleSummary,
   ModuleUnitSystemDetail,
   PasswordResetResult,
+  ResolvedSetting,
   SetupResult,
   SetupStatus,
   UnitDimensionDefaults,
@@ -28,6 +30,7 @@ import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuthProfile } from './auth-profile.js';
 import { parseFoodRecord } from './food-response.js';
+import { parseResolvedSetting, settingUrl } from './setting-response.js';
 import {
   parseModuleUnitSystem,
   parseUnitSystemSettings,
@@ -173,6 +176,17 @@ export interface ApiClient {
     signal?: AbortSignal,
   ): Promise<FoodRecord>;
   deleteFood(id: string, signal?: AbortSignal): Promise<FoodRecord>;
+  /** `GET /settings/values/:key`. The session picks the household. */
+  getSetting(key: string, signal?: AbortSignal): Promise<ResolvedSetting>;
+  /**
+   * `PUT /settings/values/:key` with `{ value }` and no scope.
+   * The server uses the setting's declared scope. For `core.theme` that is the user.
+   */
+  setSetting(
+    key: string,
+    value: JsonValue,
+    signal?: AbortSignal,
+  ): Promise<ResolvedSetting>;
 }
 
 export interface CreateApiClientOptions {
@@ -647,6 +661,65 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
         loaded.status,
         'DELETE /foods/:id',
       );
+    },
+
+    async getSetting(
+      key: string,
+      signal?: AbortSignal,
+    ): Promise<ResolvedSetting> {
+      const url = settingUrl(baseUrl, key);
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'GET /settings/values/:key',
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseResolvedSetting(
+        loaded.body,
+        url,
+        loaded.status,
+        'GET /settings/values/:key',
+      );
+    },
+
+    async setSetting(
+      key: string,
+      value: JsonValue,
+      signal?: AbortSignal,
+    ): Promise<ResolvedSetting> {
+      const url = settingUrl(baseUrl, key);
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'PUT /settings/values/:key',
+        {
+          method: 'PUT',
+          headers: jsonHeaders(),
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ value }),
+          signal,
+        },
+      );
+      const resolved = parseResolvedSetting(
+        loaded.body,
+        url,
+        loaded.status,
+        'PUT /settings/values/:key',
+      );
+      if (resolved.key !== key) {
+        throw new ApiClientError(
+          `PUT /settings/values/:key returned "${resolved.key}" instead of "${key}".`,
+          { status: loaded.status, url },
+        );
+      }
+      return resolved;
     },
   };
 }

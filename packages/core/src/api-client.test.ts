@@ -404,3 +404,59 @@ describe('createApiClient', () => {
     );
   });
 });
+
+describe('settings values', () => {
+  it('reads and writes core.theme without a scope', async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const fetchImpl: ApiFetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      const method = init?.method ?? 'GET';
+      if (method === 'PUT') {
+        return jsonResponse({
+          key: 'core.theme',
+          value: 'dark',
+          source: 'user',
+          declaredScope: 'user',
+        });
+      }
+      return jsonResponse({
+        key: 'core.theme',
+        value: 'system',
+        source: 'default',
+        declaredScope: 'user',
+      });
+    };
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3001',
+      fetch: fetchImpl,
+    });
+
+    await expect(client.getSetting('core.theme')).resolves.toEqual({
+      key: 'core.theme',
+      value: 'system',
+      source: 'default',
+      declaredScope: 'user',
+    });
+    await expect(
+      client.setSetting('core.theme', 'dark'),
+    ).resolves.toMatchObject({ value: 'dark', source: 'user' });
+    expect(calls[0]?.url).toBe(
+      'http://localhost:3001/settings/values/core.theme',
+    );
+    expect(calls[0]?.init?.method).toBe('GET');
+    expect(calls[1]?.init?.method).toBe('PUT');
+    expect(calls[1]?.init?.body).toBe('{"value":"dark"}');
+    expect(String(calls[1]?.init?.body)).not.toContain('scope');
+  });
+
+  it('rejects a bad setting key and a body that is not a resolved setting', async () => {
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3001',
+      fetch: async () => jsonResponse({ value: 'dark' }),
+    });
+    await expect(client.getSetting('theme')).rejects.toThrow(/Setting key/);
+    await expect(client.getSetting('core.theme')).rejects.toThrow(
+      /must be an object|must be a non-empty string|must include a value/,
+    );
+  });
+});

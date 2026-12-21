@@ -1,12 +1,21 @@
 @import 'tailwindcss';
 @source "../../../../packages/ui/src";
 
+/*
+ * Light stone/sand palette. Explicit `data-theme="light"` keeps these
+ * variables, including when the operating system is dark, because the
+ * dark media query below skips both explicit themes.
+ */
 :root {
   --background: #f6f3ee;
   --foreground: #1f1a17;
   --muted: #4a433e;
   --surface: #fffdf8;
   --line: #7a6e64;
+  --danger: #8e1e18;
+  --warning: #6f4e00;
+  --success: #1a5c38;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -15,16 +24,47 @@
   --color-muted: var(--muted);
   --color-surface: var(--surface);
   --color-line: var(--line);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
   --font-sans: 'Segoe UI', Helvetica, Arial, sans-serif;
 }
 
+/* Explicit dark, including when the operating system is light. */
+:root[data-theme='dark'] {
+  --background: #1a1614;
+  --foreground: #f3efe9;
+  --muted: #d2c8be;
+  --surface: #26211e;
+  --line: #8a7d72;
+  --danger: #e7b1a8;
+  --warning: #e7c48a;
+  --success: #8fcbaa;
+  color-scheme: dark;
+}
+
+/*
+ * First paint, before the signed-in setting is known.
+ * `system` also leaves this in charge until JavaScript copies the device
+ * choice onto `data-theme`. An explicit light or dark choice is excluded.
+ */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
     --background: #1a1614;
     --foreground: #f3efe9;
     --muted: #d2c8be;
     --surface: #26211e;
     --line: #8a7d72;
+    --danger: #e7b1a8;
+    --warning: #e7c48a;
+    --success: #8fcbaa;
+    color-scheme: dark;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
   }
 }
 
