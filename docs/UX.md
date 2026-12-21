@@ -14,7 +14,7 @@ Kitchen screens stay complete when every health module is disabled.
 
 ## 2. What the shell does today
 
-`apps/web` renders the global shell from this document. Desktop navigation collapses and lists Home, Apps, Switcher, Search, and Settings for instance admins. The phone and PWA bottom bar uses those same destinations and never more than five. It does not list every module. Apps opens the drawer. Switcher returns to an open workspace. Search opens the command palette. Members do not see Settings.
+`apps/web` renders the global shell from this document. Desktop navigation collapses and lists Home, Apps, Switcher, Search, and Settings. The phone and PWA bottom bar uses those same destinations and never more than five. It does not list every module. Apps opens the drawer. Switcher returns to an open workspace. Search opens the command palette. Signed-in members and instance admins both see Settings. Members open it to view unit systems. Instance admins also use Settings → Modules.
 
 The drawer lists enabled modules the person may see, grouped by manifest categories, with search by name, alias, and description. Recent modules and pinned modules are separate lists. Pins and open workspaces are the user settings `core.pinnedModules`, `core.recentModules`, and `core.openWorkspaces`.
 
@@ -116,13 +116,13 @@ If a module is disabled, the remaining steps still work. The control that needed
 
 Group settings by who they affect:
 
-- Instance (admins): units, module enablement for the household.
+- Instance: unit systems and module enablement. Instance admins edit both. Signed-in members can view the effective unit systems. Members do not see module enablement.
 - Household: restock pantry, learned defaults that belong to the household.
 - User: theme, pins, and later Locked and Hidden.
-- Module: overrides such as the module unit system.
+- Module: unit system overrides. Instance admins edit them. Members see each module's effective value.
 - Dashboard: widget layout.
 
-Hide settings the person cannot change. Use the shared form components. Phase 1 has no per-user unit preference.
+Hide settings the person cannot change. Use the shared form components. Phase 1 has no per-user unit preference. Settings → Units is the screen for the instance defaults and module overrides, with an example conversion that follows those defaults.
 
 ## 12. Accessibility and states
 

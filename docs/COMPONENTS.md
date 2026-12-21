@@ -93,7 +93,7 @@ Avoid two props that do the same thing.
 
 ### Global navigation
 
-`AppShellFrame` shows Home, Apps, Switcher, Search, and Settings when the caller may open Settings. The phone bar is that list and stops at five items. Pinned modules render in the desktop sidebar only. `linksForEnabledModules` is not the phone tab bar.
+`AppShellFrame` shows Home, Apps, Switcher, Search, and Settings when the caller may open Settings. `settingsHref` chooses that destination (`/settings` or `/settings/units`). The phone bar is that list and stops at five items. Pinned modules render in the desktop sidebar only. `linksForEnabledModules` is not the phone tab bar. The web app shows Settings to every signed-in member. Members open Units. Instance admins open the settings home, which includes Modules and Units.
 
 `AppDrawer` lists modules `moduleShownInShell` allows, grouped by category, with a separate Recent list and a separate Pinned list. Disabled, Hidden, and Locked use different copy in `shellVisibility`. Hidden is not a dimmed disabled row. Phase 1 does not build the PIN prompt or the private area.
 

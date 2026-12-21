@@ -309,7 +309,11 @@ describe('auth pages', () => {
     expect(screen.getByText(/Grace/)).toBeTruthy();
     expect(screen.getByText(/· Home/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Users' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull();
+    const settingsLinks = screen.getAllByRole('link', { name: 'Settings' });
+    expect(settingsLinks.length).toBeGreaterThan(0);
+    for (const link of settingsLinks) {
+      expect(link.getAttribute('href')).toBe('/settings/units');
+    }
     home.unmount();
 
     navigation.pathname = '/users';
@@ -318,6 +322,21 @@ describe('auth pages', () => {
       expect(navigation.replace).toHaveBeenCalledWith('/');
     });
     expect(screen.queryByRole('heading', { name: 'Users' })).toBeNull();
+
+    navigation.replace.mockClear();
+    navigation.pathname = '/settings';
+    const modules = renderGate(client, <p>Modules body</p>);
+    await waitFor(() => {
+      expect(navigation.replace).toHaveBeenCalledWith('/settings/units');
+    });
+    expect(screen.queryByText('Modules body')).toBeNull();
+    modules.unmount();
+
+    navigation.replace.mockClear();
+    navigation.pathname = '/settings/units';
+    renderGate(client, <p>Units body</p>);
+    expect(await screen.findByText('Units body')).toBeTruthy();
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 
   it('logs out and reports a logout failure without dropping the session', async () => {
@@ -517,6 +536,9 @@ describe('auth pages', () => {
     expect(
       await screen.findByRole('heading', { name: 'Settings' }),
     ).toBeTruthy();
+    for (const link of screen.getAllByRole('link', { name: 'Settings' })) {
+      expect(link.getAttribute('href')).toBe('/settings');
+    }
     expect(
       screen
         .getByRole('tab', { name: 'Modules' })

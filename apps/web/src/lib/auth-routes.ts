@@ -4,12 +4,22 @@ export const SETUP_PATH = '/setup';
 export const LOGIN_PATH = '/login';
 export const USERS_PATH = '/users';
 export const SETTINGS_PATH = '/settings';
+export const UNITS_SETTINGS_PATH = '/settings/units';
 
 export type GateKind = 'needs-setup' | 'anonymous' | 'member' | 'admin';
 
-/** Instance admin pages. Household role does not grant these. */
+/**
+ * Instance admin pages. Household role does not grant these.
+ * `/settings/units` is open to every signed-in member.
+ */
 export function isAdminPath(pathname: string): boolean {
   const path = normalizeNavPath(pathname);
+  if (
+    path === UNITS_SETTINGS_PATH ||
+    path.startsWith(`${UNITS_SETTINGS_PATH}/`)
+  ) {
+    return false;
+  }
   return (
     path === USERS_PATH ||
     path === SETTINGS_PATH ||
@@ -34,6 +44,9 @@ export function redirectFor(kind: GateKind, pathname: string): string | null {
     return '/';
   }
   if (kind === 'member' && isAdminPath(path)) {
+    if (path === SETTINGS_PATH) {
+      return UNITS_SETTINGS_PATH;
+    }
     return '/';
   }
   return null;

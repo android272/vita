@@ -52,8 +52,15 @@ export interface AppShellProps {
   apiBaseUrl: string | null;
   configError?: string | null;
   client?: ApiClient;
-  /** Instance admins can open Settings. Members do not see that destination. */
+  /**
+   * Signed-in people can open Settings. Members land on Units.
+   * Module enablement stays on the admin settings home.
+   */
   showSettings?: boolean;
+  /** Route for the Settings destination. Defaults to `/settings`. */
+  settingsHref?: string;
+  /** Appearance and other admin-only palette entries. */
+  adminSettings?: boolean;
   headerAside?: ReactNode;
 }
 
@@ -82,6 +89,8 @@ function AppShellBody({
   configError = null,
   client,
   showSettings = false,
+  settingsHref = '/settings',
+  adminSettings = false,
   headerAside = null,
 }: AppShellProps): ReactElement {
   const pathname = usePathname() ?? '/';
@@ -289,8 +298,8 @@ function AppShellBody({
   }, [apiBaseUrl, client, configError, query, searchOpen]);
 
   const settings = useMemo(
-    () => paletteSettings(shellModules, showSettings),
-    [shellModules, showSettings],
+    () => paletteSettings(shellModules, { showSettings, adminSettings }),
+    [adminSettings, shellModules, showSettings],
   );
   const entries = useMemo(
     () =>
@@ -481,6 +490,7 @@ function AppShellBody({
       <AppShellFrame
         currentPath={pathname}
         showSettings={showSettings}
+        settingsHref={settingsHref}
         pinned={pinned}
         collapsed={collapsed}
         onToggleCollapsed={() => {
@@ -601,15 +611,25 @@ function toShellModule(module: ModuleSummary): ShellModule {
 
 function paletteSettings(
   modules: readonly ShellModule[],
-  showSettings: boolean,
+  options: { showSettings: boolean; adminSettings: boolean },
 ): PaletteSetting[] {
   const settings: PaletteSetting[] = [];
-  if (showSettings) {
+  if (options.showSettings) {
+    settings.push({
+      key: 'units',
+      title: 'Units',
+      description: 'Volume, weight, and length for the household.',
+      moduleId: null,
+      href: '/settings/units',
+    });
+  }
+  if (options.adminSettings) {
     settings.push({
       key: 'core.theme',
       title: 'Appearance',
       description: 'Light, dark, or match the system.',
       moduleId: null,
+      href: '/settings',
     });
   }
   for (const entry of modules) {

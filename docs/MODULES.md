@@ -130,15 +130,17 @@ Volume, weight, and length each have an instance default, `IMPERIAL` or `METRIC`
 
 `GET /settings/unit-system` requires a signed-in member. `PATCH /settings/unit-system` and `PATCH /settings/unit-system/modules/:id` require an instance admin. Module overrides live on `InstanceModule` and are null to inherit. `resolveUnitSystemForDimension` in `@vita/units` applies a recipe or item override, then the module override, then the instance default. Unknown module ids are `404`. Values other than `IMPERIAL` and `METRIC` are `400`.
 
+Settings → Units in the web app reads that endpoint. Instance admins change the three instance defaults, apply an Imperial or Metric preset, and set or clear each module dimension. Clearing a dimension sends `null` (`Inherit instance default`). Signed-in members open the same screen and see the effective values. The example conversion uses `@vita/units` in the browser and follows the instance defaults for volume, weight, and length.
+
 Those keys are the instance tier and the module tier of unit settings (section 11). Do not add a second unit store. Other declared settings use `GET` and `PUT /settings/values/:key`. Unit keys are rejected there.
 
 ### 2.6 Web shell today
 
-The shell reads `GET /modules` through `createApiClient` in `packages/core`. Global navigation is Home, the app drawer, the workspace switcher, search, and Settings for instance admins. The phone bottom bar is those destinations, at most five, and does not list modules. `GET /modules` includes `icon`, `categories`, `aliases`, `routes`, and `settings` so the drawer and palette can group and search without a second catalog. A disabled module is left out of the drawer, switcher, palette, widgets, and search. Opening it by URL says it is turned off. An unregistered id says no module has that id.
+The shell reads `GET /modules` through `createApiClient` in `packages/core`. Global navigation is Home, the app drawer, the workspace switcher, search, and Settings. The phone bottom bar is those destinations, at most five, and does not list modules. `GET /modules` includes `icon`, `categories`, `aliases`, `routes`, and `settings` so the drawer and palette can group and search without a second catalog. A disabled module is left out of the drawer, switcher, palette, widgets, and search. Opening it by URL says it is turned off. An unregistered id says no module has that id.
 
 Home loads `GET /widgets` and `POST /widgets/:id/data`. The palette uses `GET /commands/match` and `GET /search`. Workspace restore uses `GET` and `PUT /workspace/:moduleId` and checks authorization again on the server. Non-sensitive drafts use `sessionStorage` at `vita.draft.<moduleId>.<draftId>`. The shell does not write `localStorage`.
 
-Instance admins use Settings → Modules, which calls `setModuleEnabled`. Members do not see Settings. The browser uses `NEXT_PUBLIC_API_URL`. `WEB_ORIGIN` is the CORS origin and includes the port.
+Instance admins use Settings → Modules, which calls `setModuleEnabled`. Settings → Units is available to every signed-in member. Members see the effective unit systems and cannot change them. A member who opens `/settings` is sent to `/settings/units`. `/users` stays limited to instance admins. The browser uses `NEXT_PUBLIC_API_URL`. `WEB_ORIGIN` is the CORS origin and includes the port.
 
 ### 2.7 Stored enablement
 
