@@ -10,6 +10,10 @@ import {
   type HouseholdMembership,
   type HouseholdSummary,
   type InstanceSettingRecord,
+  type ModuleAvailabilityState,
+  type ModuleDisabledState,
+  type ModuleHiddenState,
+  type ModuleLockedState,
   type ModuleSummary,
   type AuthProfile,
   type CreatedUserResult,
@@ -21,6 +25,41 @@ import {
 describe('VITA_SERVICE_NAME', () => {
   it('names the Vita service', () => {
     expect(VITA_SERVICE_NAME).toBe('vita');
+  });
+});
+
+describe('module availability states', () => {
+  it('keeps Disabled, Locked, and Hidden as different types', () => {
+    const disabled: ModuleDisabledState = {
+      kind: 'disabled',
+      moduleId: 'recipes',
+      enabled: false,
+    };
+    const locked: ModuleLockedState = {
+      kind: 'locked',
+      userId: 'user-1',
+      householdId: 'household-1',
+      moduleId: 'recipes',
+      locked: true,
+    };
+    const hidden: ModuleHiddenState = {
+      kind: 'hidden',
+      userId: 'user-1',
+      householdId: 'household-1',
+      moduleId: 'recipes',
+      hidden: true,
+    };
+    const states: ModuleAvailabilityState[] = [disabled, locked, hidden];
+
+    expect(states.map((state) => state.kind)).toEqual([
+      'disabled',
+      'locked',
+      'hidden',
+    ]);
+    expect('locked' in disabled).toBe(false);
+    expect('hidden' in disabled).toBe(false);
+    expect('enabled' in locked).toBe(false);
+    expect('enabled' in hidden).toBe(false);
   });
 });
 

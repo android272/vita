@@ -61,10 +61,12 @@ model User {
   createdAt    DateTime @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @db.Timestamptz(6)
 
-  memberships    HouseholdMember[]
-  createdRecords UserDataRecord[]
-  sessions       Session[]
-  createdFoods   Food[]
+  memberships       HouseholdMember[]
+  createdRecords    UserDataRecord[]
+  sessions          Session[]
+  createdFoods      Food[]
+  userSettings      UserSetting[]
+  modulePrivacy     UserModulePrivacy[]
 }
 
 /// A household on this instance. Phase 1 setup creates one default household.
@@ -75,9 +77,12 @@ model Household {
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 
-  members  HouseholdMember[]
-  sessions Session[]
-  foods    Food[]
+  members           HouseholdMember[]
+  sessions          Session[]
+  foods             Food[]
+  householdSettings HouseholdSetting[]
+  userSettings      UserSetting[]
+  modulePrivacy     UserModulePrivacy[]
 }
 
 /// Links a user to a household. userId plus householdId is unique.
@@ -154,21 +159,99 @@ model UserDataRecord {
 
 /// Whether a registered module is enabled on this instance.
 /// moduleId is the manifest id. Disabling sets enabled to false.
+/// `enabled` is admin Disabled. It is not Locked and it is not Hidden.
+/// Those per-user privacy flags are UserModulePrivacy.
 /// volumeUnitSystem, weightUnitSystem, and lengthUnitSystem are overrides.
 /// Null inherits the instance default for that dimension.
 /// unitSystem matches those three when they are the same value, and is null
 /// when they differ or are all unset.
 /// This is instance-wide configuration, so there is no householdId or deletedAt.
 model InstanceModule {
-  id                 String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  moduleId           String      @unique
-  enabled            Boolean
-  unitSystem         UnitSystem?
-  volumeUnitSystem   UnitSystem?
-  weightUnitSystem   UnitSystem?
-  lengthUnitSystem   UnitSystem?
-  createdAt          DateTime    @default(now()) @db.Timestamptz(6)
-  updatedAt          DateTime    @updatedAt @db.Timestamptz(6)
+  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  moduleId         String      @unique
+  /// Admin Disabled switch. Not a privacy lock and not a hidden flag.
+  enabled          Boolean
+  unitSystem       UnitSystem?
+  volumeUnitSystem UnitSystem?
+  weightUnitSystem UnitSystem?
+  lengthUnitSystem UnitSystem?
+  createdAt        DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime    @updatedAt @db.Timestamptz(6)
+}
+
+/// Household-scoped setting value. One row per household and key.
+/// Configuration, not user content, so there is no deletedAt.
+/// Removing the household removes these rows. They have no meaning without it.
+/// shopping.restockPantry is stored here. Unit defaults are not.
+model HouseholdSetting {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId String    @db.Uuid
+  key         String
+  value       Json      @db.JsonB
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([householdId, key])
+}
+
+/// Module-scoped setting value. One row per module id and key.
+/// Instance-wide, like InstanceModule: no householdId and no deletedAt.
+/// moduleId is the manifest id, or `core` for a core.<name> key.
+/// It is not a foreign key. Unit overrides stay on InstanceModule.
+model ModuleSetting {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  moduleId  String
+  key       String
+  value     Json     @db.JsonB
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([moduleId, key])
+}
+
+/// User-scoped setting value for one user in one household.
+/// A user value must not grant a permission or change shopping visibility.
+/// Configuration, not user content, so there is no deletedAt.
+/// There is no per-user unit preference. Unit defaults are not stored here.
+model UserSetting {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @db.Uuid
+  householdId String    @db.Uuid
+  key         String
+  value       Json      @db.JsonB
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, householdId, key])
+  @@index([householdId])
+}
+
+/// Per-user privacy for one module in one household.
+/// `locked` is that user's privacy lock (Phase 3 opens it with their PIN or password).
+/// `hidden` is that user's tucked-away privacy (Phase 3 reaches it from a private area).
+/// The two can both be true. Neither column is admin disable.
+/// Admin disable is InstanceModule.enabled and is not stored here.
+/// A row for one user does not change another user's row or InstanceModule.enabled.
+/// Phase 1 stores the flags. Unlock, the private area, and filtering are Phase 3.
+model UserModulePrivacy {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @db.Uuid
+  householdId String    @db.Uuid
+  /// Manifest id. Not a foreign key, so disabling a module does not delete this row.
+  moduleId    String
+  locked      Boolean   @default(false)
+  hidden      Boolean   @default(false)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, householdId, moduleId])
+  @@index([householdId])
+  @@index([userId])
 }
 
 /// Where a catalog row came from.

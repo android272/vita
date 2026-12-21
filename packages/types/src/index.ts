@@ -234,6 +234,92 @@ export interface ModuleUnitSystemDetail {
   effectiveSystems: UnitDimensionDefaults;
 }
 
+/** Where a resolved setting value came from. `default` is the declaration. */
+export const SETTING_SOURCES = [
+  'user',
+  'module',
+  'household',
+  'instance',
+  'default',
+] as const;
+
+export type SettingSource = (typeof SETTING_SOURCES)[number];
+
+/** Scope stored on a settings declaration. User is the most specific. */
+export const SETTING_DECLARATION_SCOPES = [
+  'user',
+  'module',
+  'household',
+  'instance',
+] as const;
+
+export type SettingDeclarationScope =
+  (typeof SETTING_DECLARATION_SCOPES)[number];
+
+/**
+ * `GET` and `PUT /settings/values/:key`.
+ * `source` is the tier that supplied `value`.
+ * `declaredScope` is the setting's own scope, not the winning tier.
+ */
+export interface ResolvedSetting {
+  key: string;
+  value: JsonValue;
+  source: SettingSource;
+  declaredScope: SettingDeclarationScope;
+}
+
+/**
+ * Admin Disabled. This is `InstanceModule.enabled` only.
+ * It has no `locked` or `hidden` field.
+ */
+export interface ModuleDisabledState {
+  readonly kind: 'disabled';
+  readonly moduleId: string;
+  /** False when an administrator has turned the module off. */
+  readonly enabled: boolean;
+}
+
+/**
+ * That user's privacy lock. Stored on `UserModulePrivacy.locked`.
+ * It has no `enabled` field and does not disable the module for anyone else.
+ */
+export interface ModuleLockedState {
+  readonly kind: 'locked';
+  readonly userId: string;
+  readonly householdId: string;
+  readonly moduleId: string;
+  readonly locked: boolean;
+}
+
+/**
+ * That user's tucked-away privacy. Stored on `UserModulePrivacy.hidden`.
+ * It has no `enabled` field. It can be combined with Locked.
+ */
+export interface ModuleHiddenState {
+  readonly kind: 'hidden';
+  readonly userId: string;
+  readonly householdId: string;
+  readonly moduleId: string;
+  readonly hidden: boolean;
+}
+
+/** Disabled, Locked, and Hidden. The `kind` values are not interchangeable. */
+export type ModuleAvailabilityState =
+  ModuleDisabledState | ModuleLockedState | ModuleHiddenState;
+
+/**
+ * Both privacy flags for one user, household, and module.
+ * A missing row is locked false and hidden false.
+ * Admin disable is not part of this value.
+ */
+export interface UserModulePrivacyState {
+  readonly userId: string;
+  readonly householdId: string;
+  readonly moduleId: string;
+  readonly locked: boolean;
+  readonly hidden: boolean;
+}
+
 export {
   FOOD_SOURCES,
   isFoodSource,

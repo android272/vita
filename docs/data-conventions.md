@@ -45,6 +45,10 @@ Imported reference data, including USDA FoodData Central rows, is not user data.
 
 `InstanceModule.volumeUnitSystem`, `weightUnitSystem`, and `lengthUnitSystem` are that module's overrides. `NULL` inherits the instance default for that dimension. `unitSystem` matches those three when they are the same value, and is null when they differ or are all unset. The columns are nullable and have no default other than null, so a newly registered module inherits. Disabling a module does not clear the overrides.
 
+`InstanceModule.enabled` is admin Disabled. It is not Locked and it is not Hidden.
+
+`HouseholdSetting`, `ModuleSetting`, and `UserSetting` store declared settings. They are configuration: UUID id, `createdAt`, `updatedAt`, and no `deletedAt`. Clearing a setting deletes the row so resolution falls through. `HouseholdSetting` and `UserSetting` require `householdId`. `ModuleSetting` does not. Unit default keys are not written to these tables. `UserModulePrivacy` stores that user's `locked` and `hidden` booleans for one module. It is not `enabled`, and it is removed with the user or household. Phase 1 does not unlock a locked module or hide it from navigation.
+
 ## Accounts
 
 `User` is an instance login. It has no `householdId`. Membership in a household is `HouseholdMember`.

@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import type { ModuleManifest } from '@vita/contracts';
+import type { ModuleManifest, SettingsContract } from '@vita/contracts';
 import type { ModuleSummary } from '@vita/types';
 import {
   InvalidUnitSystemError,
@@ -22,6 +22,12 @@ import {
 import { parseModuleManifest } from './module-manifest.js';
 
 export type { ModuleSummary };
+
+/** One setting declared by a module manifest. */
+export interface ManifestSettingDeclaration {
+  moduleId: string;
+  setting: SettingsContract;
+}
 
 export interface ModuleUnitSystemState {
   id: string;
@@ -85,6 +91,28 @@ export class ModuleRegistryService implements OnModuleInit {
     }
     this.manifests.set(parsed.id, parsed);
     return this.toSummary(parsed, enabled);
+  }
+
+  /** Settings copied from the loaded manifests. Duplicate keys are not merged. */
+  manifestSettings(): ManifestSettingDeclaration[] {
+    this.assertReady();
+    const settings: ManifestSettingDeclaration[] = [];
+    for (const manifest of this.sortedManifests()) {
+      for (const setting of manifest.settings) {
+        settings.push({
+          moduleId: manifest.id,
+          setting: {
+            key: setting.key,
+            scope: setting.scope,
+            type: setting.type,
+            default: setting.default,
+            description: setting.description,
+            writePermission: setting.writePermission,
+          },
+        });
+      }
+    }
+    return settings;
   }
 
   async list(): Promise<ModuleSummary[]> {

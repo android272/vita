@@ -92,7 +92,7 @@ A personal privacy setting, Phase 3. The user tucks the module away. It is not s
 
 Other household members who have not hidden it still see it in their drawer. Hidden is not Disabled.
 
-Phase 1 does not build Locked, Hidden, or the private area. Phase 1 does build admin disable for the household. The three states stay distinct in copy, settings, and code so they are not collapsed into `enabled`.
+Phase 1 does not build Locked, Hidden, or the private area. Phase 1 does build admin disable for the household, and it stores Locked and Hidden on `UserModulePrivacy` so they are not collapsed into `enabled`. A flag set for one member does not change what another member sees.
 
 ## 9. Search and commands
 

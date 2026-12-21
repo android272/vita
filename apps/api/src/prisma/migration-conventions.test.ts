@@ -158,7 +158,7 @@ describe('Prisma migrations', () => {
     const schema = schemaFiles
       .map((name) => readFileSync(join(schemaDir, name), 'utf8'))
       .join('\n');
-    for (const name of ['InstanceSetting', 'InstanceModule']) {
+    for (const name of ['InstanceSetting', 'InstanceModule', 'ModuleSetting']) {
       const block = modelBlock(schema, name);
       expect(block).not.toMatch(/^\s*householdId\s/m);
       expect(block).not.toMatch(/^\s*userId\s/m);
@@ -196,6 +196,49 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('"source" = \'USER\'');
     expect(sql).toContain('"householdId" IS NULL');
     expect(sql).toContain('FoodPortion_volume_pair_check');
+  });
+
+  it('stores Disabled, Locked, and Hidden as different models', () => {
+    const schemaDir = fileURLToPath(
+      new URL('../../prisma/schema/', import.meta.url),
+    );
+    const schema = readdirSync(schemaDir)
+      .filter((name) => name.endsWith('.prisma'))
+      .map((name) => readFileSync(join(schemaDir, name), 'utf8'))
+      .join('\n');
+    const disabled = modelBlock(schema, 'InstanceModule');
+    expect(disabled).toMatch(/enabled\s+Boolean/);
+    expect(disabled).not.toMatch(/^\s*locked\s/m);
+    expect(disabled).not.toMatch(/^\s*hidden\s/m);
+
+    const privacy = modelBlock(schema, 'UserModulePrivacy');
+    expect(privacy).toMatch(/locked\s+Boolean/);
+    expect(privacy).toMatch(/hidden\s+Boolean/);
+    expect(privacy).not.toMatch(/^\s*enabled\s/m);
+    expect(privacy).toMatch(/^\s*userId\s/m);
+    expect(privacy).toMatch(/^\s*householdId\s/m);
+    expect(privacy).toMatch(/^\s*moduleId\s/m);
+
+    const household = modelBlock(schema, 'HouseholdSetting');
+    expect(household).toMatch(/^\s*householdId\s/m);
+    expect(household).not.toMatch(/^\s*userId\s/m);
+    expect(household).not.toMatch(/^\s*deletedAt\s/m);
+
+    const sql = readFileSync(
+      join(
+        migrationsDir,
+        '20261221070000_add_settings_and_module_privacy',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain('CREATE TABLE "HouseholdSetting"');
+    expect(sql).toContain('CREATE TABLE "ModuleSetting"');
+    expect(sql).toContain('CREATE TABLE "UserSetting"');
+    expect(sql).toContain('CREATE TABLE "UserModulePrivacy"');
+    expect(sql).toContain('"locked" BOOLEAN NOT NULL DEFAULT false');
+    expect(sql).toContain('"hidden" BOOLEAN NOT NULL DEFAULT false');
+    expect(sql).not.toContain('"enabled" BOOLEAN');
   });
 });
 

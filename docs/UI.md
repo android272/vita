@@ -39,7 +39,7 @@ The font stack today is `'Segoe UI', Helvetica, Arial, sans-serif` on `--font-sa
 
 ## 3. Theme: light, dark, and system
 
-Three choices, stored as the user setting `appearance.theme`:
+Three choices, stored as the user setting `core.theme`:
 
 | Value    | Behavior                                                                  |
 | -------- | ------------------------------------------------------------------------- |

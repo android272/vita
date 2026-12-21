@@ -13,7 +13,16 @@
   "commands": [],
   "widgets": [],
   "searchProviders": [],
-  "settings": [],
+  "settings": [
+    {
+      "key": "shopping.restockPantry",
+      "scope": "household",
+      "type": "boolean",
+      "default": true,
+      "description": "Add bought shopping items to the pantry. On by default.",
+      "writePermission": "shopping:write"
+    }
+  ],
   "events": {
     "publishes": [
       {
