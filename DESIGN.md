@@ -315,7 +315,7 @@ Phase 3. These are not the admin Disabled switch in section 6.2.
 
 ## 7. Data Model Principles
 
-- Single PostgreSQL database. Prisma 7 schema target is `apps/api/prisma/schema/core.prisma` plus one `<module>.prisma` per module, applied by one Core migration runner. A lint rule stops a module from editing another module's models. Today the schema is still the single file `apps/api/prisma/schema.prisma`. Details: [docs/DATA_MODEL.md](docs/DATA_MODEL.md).
+- Single PostgreSQL database. The Prisma 7 schema is `apps/api/prisma/schema/core.prisma` plus one `<module>.prisma` per module, applied by one Core migration runner. The ownership lint stops a module from editing another module's models. Details: [docs/DATA_MODEL.md](docs/DATA_MODEL.md).
 - Core entities are shared (User, Food, FoodLog, Measurement, Symptom, Recipe, PantryItem, ShoppingItem, FileAsset, WorkspaceState, and so on).
 - Modules may add their own tables, but they must reference shared entities where appropriate, and only through the owner's service. Uploads and photos use the Core `FileAsset` service (issue #25), not a per-module upload stack.
 - Soft deletes preferred for user data.

@@ -146,10 +146,18 @@ describe('Prisma migrations', () => {
   });
 
   it('keeps instance tables free of household and user ids', () => {
-    const schema = readFileSync(
-      fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url)),
-      'utf8',
+    const schemaDir = fileURLToPath(
+      new URL('../../prisma/schema/', import.meta.url),
     );
+    const schemaFiles = readdirSync(schemaDir)
+      .filter((name) => name.endsWith('.prisma'))
+      .sort((left, right) => left.localeCompare(right));
+    if (schemaFiles.length === 0) {
+      throw new Error(`No Prisma schema files found in ${schemaDir}.`);
+    }
+    const schema = schemaFiles
+      .map((name) => readFileSync(join(schemaDir, name), 'utf8'))
+      .join('\n');
     for (const name of ['InstanceSetting', 'InstanceModule']) {
       const block = modelBlock(schema, name);
       expect(block).not.toMatch(/^\s*householdId\s/m);

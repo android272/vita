@@ -9,7 +9,7 @@ dotenv.config({ path: resolve(packageRoot, '../../.env') });
 dotenv.config({ path: resolve(packageRoot, '.env') });
 
 export default defineConfig({
-  schema: 'prisma/schema.prisma',
+  schema: 'prisma/schema',
   migrations: {
     path: 'prisma/migrations',
   },

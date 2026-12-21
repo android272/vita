@@ -359,7 +359,7 @@ Phase 1 has no per-user unit preference. Do not add one. Theme is a user setting
 
 ## 12. Persistence contract
 
-The module owns `apps/api/prisma/schema/<moduleId>.prisma` after the folder split, and only the models [DATA_MODEL.md](DATA_MODEL.md) assigns to it. `PersistenceContract` in `@vita/contracts` names that file. It is not a `module.json` field.
+The module owns `apps/api/prisma/schema/<moduleId>.prisma`, and only the models [DATA_MODEL.md](DATA_MODEL.md) assigns to it. `PersistenceContract` in `@vita/contracts` names that file. It is not a `module.json` field.
 
 - Shared `Food`, `FileAsset`, and `WorkspaceState` stay in `core.prisma`.
 - Recipe rows stay in the recipe service's file and are filtered by `moduleId`.
