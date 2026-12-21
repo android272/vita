@@ -2,7 +2,7 @@
 
 Vita stores nutrition in its own tables. Recipes, the pantry, and the food log read those tables. The running app does not call USDA, or any other nutrition service.
 
-Imports use the three layers in [DESIGN.md](../DESIGN.md) section 7.1: staging in the source's own shape, one plain-code translator per source, and these tables. Issue #52 is the pipeline. Issue #22 loads the USDA bulk download into staging. This document is the catalog those translators write, and the custom foods a household adds itself.
+Imports use the three layers in [DESIGN.md](../DESIGN.md) section 7.1: staging in the source's own shape, one plain-code translator per source, and these tables. [nutrition-ingestion.md](nutrition-ingestion.md) is the pipeline. Issue #22 loads the USDA bulk download into staging and calls the USDA translator. This document is the catalog those translators write, and the custom foods a household adds itself.
 
 ## Tables
 

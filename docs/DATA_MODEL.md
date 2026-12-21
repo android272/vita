@@ -36,24 +36,26 @@ Membership in a household does not, by itself, publish another member's private 
 
 Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/prisma.config.ts` sets `schema` to the folder `prisma/schema` and migrations to `prisma/migrations`.
 
-| Model               | Role                                                                                                                                                                           |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `User`              | Login. Argon2id `passwordHash`. No `deletedAt`. Deactivate with `active`.                                                                                                      |
-| `Household`         | Named household.                                                                                                                                                               |
-| `HouseholdMember`   | `userId` + `householdId` unique. Household role.                                                                                                                               |
-| `Session`           | `tokenHash` (SHA-256). Raw token is only in the cookie. `revokedAt` on logout.                                                                                                 |
-| `InstanceSetting`   | Key and JSONB value. Unit defaults live here. Instance-scoped declared settings use this table too.                                                                            |
-| `InstanceModule`    | `moduleId` unique, `enabled` (admin Disabled), nullable unit overrides. No `deletedAt`. Disabling sets `enabled` false and keeps the row. Locked and Hidden are not this flag. |
-| `HouseholdSetting`  | Household-scoped setting value. `shopping.restockPantry` lives here. No `deletedAt`.                                                                                           |
-| `ModuleSetting`     | Module-scoped setting value. Instance-wide, no `householdId`. Not the unit overrides.                                                                                          |
-| `UserSetting`       | User-scoped setting value for one user in one household. A user value does not grant a permission.                                                                             |
-| `UserModulePrivacy` | That user's `locked` and `hidden` flags for one module. Not `InstanceModule.enabled`. One member's row does not change another's.                                              |
-| `UserDataRecord`    | Fixture for the repository helper. Not a product table.                                                                                                                        |
-| `Food`              | Shared catalog item. `householdId` is set for `USER` and null for imported `USDA_FDC` and `VITA`. Soft delete is `USER` only. See [nutrition-data.md](nutrition-data.md).      |
-| `Nutrient`          | Instance-wide nutrient reference (`code`, `name`, `unit`). No `householdId` and no `deletedAt`.                                                                                |
-| `FoodNutrient`      | Amount of one nutrient per 100 g of a food. Optional.                                                                                                                          |
-| `FoodPortion`       | Portion mass in grams, with optional volume so density is explicit.                                                                                                            |
-| `SampleNote`        | Reference-module note. `householdId` required. Optional `fileAssetId` is a public id, not a Prisma relation to `FileAsset`. Soft delete.                                       |
+| Model               | Role                                                                                                                                                                                            |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `User`              | Login. Argon2id `passwordHash`. No `deletedAt`. Deactivate with `active`.                                                                                                                       |
+| `Household`         | Named household.                                                                                                                                                                                |
+| `HouseholdMember`   | `userId` + `householdId` unique. Household role.                                                                                                                                                |
+| `Session`           | `tokenHash` (SHA-256). Raw token is only in the cookie. `revokedAt` on logout.                                                                                                                  |
+| `InstanceSetting`   | Key and JSONB value. Unit defaults live here. Instance-scoped declared settings use this table too.                                                                                             |
+| `InstanceModule`    | `moduleId` unique, `enabled` (admin Disabled), nullable unit overrides. No `deletedAt`. Disabling sets `enabled` false and keeps the row. Locked and Hidden are not this flag.                  |
+| `HouseholdSetting`  | Household-scoped setting value. `shopping.restockPantry` lives here. No `deletedAt`.                                                                                                            |
+| `ModuleSetting`     | Module-scoped setting value. Instance-wide, no `householdId`. Not the unit overrides.                                                                                                           |
+| `UserSetting`       | User-scoped setting value for one user in one household. A user value does not grant a permission.                                                                                              |
+| `UserModulePrivacy` | That user's `locked` and `hidden` flags for one module. Not `InstanceModule.enabled`. One member's row does not change another's.                                                               |
+| `UserDataRecord`    | Fixture for the repository helper. Not a product table.                                                                                                                                         |
+| `Food`              | Shared catalog item. `householdId` is set for `USER` and null for imported `USDA_FDC` and `VITA`. Soft delete is `USER` only. See [nutrition-data.md](nutrition-data.md).                       |
+| `Nutrient`          | Instance-wide nutrient reference (`code`, `name`, `unit`). No `householdId` and no `deletedAt`.                                                                                                 |
+| `FoodNutrient`      | Amount of one nutrient per 100 g of a food. Optional.                                                                                                                                           |
+| `FoodPortion`       | Portion mass in grams, with optional volume so density is explicit.                                                                                                                             |
+| `NutritionImport`   | One nutrition-source load: source, dataset version, when it was loaded, and whether translation succeeded. Instance-wide. No `deletedAt`. See [nutrition-ingestion.md](nutrition-ingestion.md). |
+| `UsdaFood`          | USDA `food.csv` cells for one import, in USDA's columns. The other `Usda*` tables are the rest of the bulk files this translator reads. Instance-wide. No `deletedAt`.                          |
+| `SampleNote`        | Reference-module note. `householdId` required. Optional `fileAssetId` is a public id, not a Prisma relation to `FileAsset`. Soft delete.                                                        |
 
 Identifiers are UUID `gen_random_uuid()`. User content uses `createdAt`, `updatedAt`, and soft delete via `deletedAt`. Instance configuration does not use `deletedAt`. Details: [data-conventions.md](data-conventions.md).
 
@@ -115,7 +117,7 @@ Owner: the catalog service (Core). Issues #21 and #30.
 - Shared by the household. Custom items (`source` `USER`) may omit nutrition. Columns, the `source` field, and the custom-food API are in [nutrition-data.md](nutrition-data.md).
 - `category` is free-form text, not a closed enum. Domain and edibility tags are not columns on `Food` yet; issue #30 adds them.
 - Category and domain tags (`food` / `edible`, `apothecary`, `cleaning`, `brewing`, `supplement`, and later tags) live with the catalog. Phase 1 rows default to edible. Kitchen cookbook, pantry, and food log default to edible items. An explicit filter includes other tags.
-- USDA rows arrive through staging and a USDA translator ([DESIGN.md](../DESIGN.md) section 7.1). The running app does not call USDA. Issue #52 is the pipeline. Issue #22 is the bulk load into staging, then translation into these tables.
+- USDA rows arrive through staging and a USDA translator ([DESIGN.md](../DESIGN.md) section 7.1). The running app does not call USDA. `NutritionImport` and the `Usda*` tables in `core.prisma` are that staging. [nutrition-ingestion.md](nutrition-ingestion.md) describes the three layers. Issue #22 is the bulk load into staging, then a call to the USDA translator.
 - Recipes, pantry, and the food log read this catalog. They do not read staging.
 
 ### 5.2 Storage locations and stock

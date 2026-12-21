@@ -411,3 +411,203 @@ model FoodPortion {
   @@unique([foodId, position])
   @@index([foodId])
 }
+
+/// A nutrition source whose bulk files can be loaded into staging.
+/// USDA FoodData Central is the first source. A later source adds a value
+/// here, its own staging tables, and its own translator.
+enum NutritionImportSource {
+  USDA_FDC
+}
+
+/// Latest translation attempt for one loaded dataset.
+/// LOADED means staging is stored and translation has not run yet.
+/// translatedAt stays at the last success when a later attempt fails.
+enum NutritionImportStatus {
+  LOADED
+  SUCCEEDED
+  FAILED
+}
+
+/// One load of a nutrition source into staging.
+/// Instance-wide reference import: no householdId and no deletedAt.
+/// Recipes, the pantry, and the food log do not read this row. They read Food.
+model NutritionImport {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source            NutritionImportSource
+  /// Label of the dataset that was loaded, such as "FoodData Central December 2025".
+  datasetVersion    String
+  loadedAt          DateTime               @db.Timestamptz(6)
+  translationStatus NutritionImportStatus
+  /// When translation last succeeded. Null until the first success.
+  translatedAt      DateTime?              @db.Timestamptz(6)
+  /// Message from the latest failed attempt. Null after success and before the first attempt.
+  errorMessage      String?
+  /// File, column, and row detail from the latest failed attempt.
+  errorDetails      String?
+  createdAt         DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime               @updatedAt @db.Timestamptz(6)
+  usdaFoods         UsdaFood[]
+  usdaNutrients     UsdaNutrient[]
+  usdaFoodNutrients UsdaFoodNutrient[]
+  usdaFoodPortions  UsdaFoodPortion[]
+  usdaMeasureUnits  UsdaMeasureUnit[]
+  usdaFoodCategories UsdaFoodCategory[]
+  usdaBrandedFoods  UsdaBrandedFood[]
+}
+
+/// USDA food.csv, one row per fdc_id in one import.
+/// Cells are stored as text in USDA's columns. Translation parses them later.
+/// marketCountry, tradeChannel, and microbeData are null when that CSV column
+/// was not in the file. This table has no householdId and no deletedAt.
+model UsdaFood {
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId        String           @db.Uuid
+  /// food.csv fdc_id
+  fdcId           String
+  /// food.csv data_type
+  dataType        String
+  /// food.csv description
+  description     String
+  /// food.csv food_category_id
+  foodCategoryId  String?
+  /// food.csv publication_date
+  publicationDate String?
+  /// food.csv market_country, present on the full download
+  marketCountry   String?
+  /// food.csv trade_channel, present on the full download
+  tradeChannel    String?
+  /// food.csv microbe_data, present on the full download
+  microbeData     String?
+  createdAt       DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(6)
+  import          NutritionImport  @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, fdcId])
+}
+
+/// USDA nutrient.csv. `usdaId` is nutrient.id. `nutrientNbr` is nutrient_nbr.
+model UsdaNutrient {
+  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId     String          @db.Uuid
+  usdaId       String
+  name         String
+  /// nutrient.csv unit_name
+  unitName     String
+  /// nutrient.csv nutrient_nbr. Null when the cell is empty.
+  nutrientNbr  String?
+  /// nutrient.csv rank
+  rank         String?
+  createdAt    DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime        @updatedAt @db.Timestamptz(6)
+  import       NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, usdaId])
+}
+
+/// USDA food_nutrient.csv. Amounts stay text until the USDA translator runs.
+/// `nutrientId` is USDA's nutrient id, not Vita's Nutrient.id.
+model UsdaFoodNutrient {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId        String          @db.Uuid
+  /// food_nutrient.csv id
+  usdaId          String
+  fdcId           String
+  nutrientId      String
+  /// Amount per 100 g, in the nutrient's unit_name. Null when USDA left it blank.
+  amount          String?
+  dataPoints      String?
+  derivationId    String?
+  min             String?
+  max             String?
+  median          String?
+  footnote        String?
+  minYearAcquired String?
+  createdAt       DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(6)
+  import          NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, usdaId])
+}
+
+/// USDA food_portion.csv. Gram weight stays text until translation.
+model UsdaFoodPortion {
+  id                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId            String          @db.Uuid
+  usdaId              String
+  fdcId               String
+  seqNum              String?
+  amount              String?
+  measureUnitId       String?
+  portionDescription  String?
+  modifier            String?
+  gramWeight          String?
+  dataPoints          String?
+  footnote            String?
+  minYearAcquired     String?
+  createdAt           DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime        @updatedAt @db.Timestamptz(6)
+  import              NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, usdaId])
+}
+
+/// USDA measure_unit.csv.
+model UsdaMeasureUnit {
+  id        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId  String          @db.Uuid
+  usdaId    String
+  name      String
+  createdAt DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime        @updatedAt @db.Timestamptz(6)
+  import    NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, usdaId])
+}
+
+/// USDA food_category.csv.
+model UsdaFoodCategory {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId    String          @db.Uuid
+  usdaId      String
+  code        String?
+  description String
+  createdAt   DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(6)
+  import      NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, usdaId])
+}
+
+/// USDA branded_food.csv. Loaded when the file is part of the dataset.
+/// The translator writes these foods only when includeBranded is set.
+/// materialCode is null when that column is absent from the file.
+model UsdaBrandedFood {
+  id                        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId                  String          @db.Uuid
+  fdcId                     String
+  brandOwner                String?
+  brandName                 String?
+  subbrandName              String?
+  gtinUpc                   String?
+  ingredients               String?
+  notASignificantSourceOf   String?
+  servingSize               String?
+  servingSizeUnit           String?
+  householdServingFulltext  String?
+  brandedFoodCategory       String?
+  dataSource                String?
+  packageWeight             String?
+  modifiedDate              String?
+  availableDate             String?
+  marketCountry             String?
+  discontinuedDate          String?
+  preparationStateCode      String?
+  tradeChannel              String?
+  shortDescription          String?
+  materialCode              String?
+  createdAt                 DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt                 DateTime        @updatedAt @db.Timestamptz(6)
+  import                    NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, fdcId])
+}

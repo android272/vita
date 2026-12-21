@@ -158,7 +158,19 @@ describe('Prisma migrations', () => {
     const schema = schemaFiles
       .map((name) => readFileSync(join(schemaDir, name), 'utf8'))
       .join('\n');
-    for (const name of ['InstanceSetting', 'InstanceModule', 'ModuleSetting']) {
+    for (const name of [
+      'InstanceSetting',
+      'InstanceModule',
+      'ModuleSetting',
+      'NutritionImport',
+      'UsdaFood',
+      'UsdaNutrient',
+      'UsdaFoodNutrient',
+      'UsdaFoodPortion',
+      'UsdaMeasureUnit',
+      'UsdaFoodCategory',
+      'UsdaBrandedFood',
+    ]) {
       const block = modelBlock(schema, name);
       expect(block).not.toMatch(/^\s*householdId\s/m);
       expect(block).not.toMatch(/^\s*userId\s/m);
@@ -196,6 +208,40 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('"source" = \'USER\'');
     expect(sql).toContain('"householdId" IS NULL');
     expect(sql).toContain('FoodPortion_volume_pair_check');
+  });
+
+  it('adds nutrition staging without a household id', () => {
+    const sql = readFileSync(
+      join(
+        migrationsDir,
+        '20261221210000_add_nutrition_staging',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain(
+      `CREATE TYPE "NutritionImportSource" AS ENUM ('USDA_FDC')`,
+    );
+    expect(sql).toContain(
+      `CREATE TYPE "NutritionImportStatus" AS ENUM ('LOADED', 'SUCCEEDED', 'FAILED')`,
+    );
+    expect(sql).toContain('CREATE TABLE "NutritionImport"');
+    expect(sql).toContain('"datasetVersion" TEXT NOT NULL');
+    expect(sql).toContain(
+      '"translationStatus" "NutritionImportStatus" NOT NULL',
+    );
+    expect(sql).toContain('"errorDetails" TEXT');
+    expect(sql).toContain('CREATE TABLE "UsdaFood"');
+    expect(sql).toContain('CREATE TABLE "UsdaNutrient"');
+    expect(sql).toContain('CREATE TABLE "UsdaFoodNutrient"');
+    expect(sql).toContain('CREATE TABLE "UsdaFoodPortion"');
+    expect(sql).toContain('CREATE TABLE "UsdaMeasureUnit"');
+    expect(sql).toContain('CREATE TABLE "UsdaFoodCategory"');
+    expect(sql).toContain('CREATE TABLE "UsdaBrandedFood"');
+    expect(sql).toContain('"fdcId" TEXT NOT NULL');
+    expect(sql).not.toContain('"householdId"');
+    expect(sql).not.toContain('"deletedAt"');
+    expect(sql).toContain('ON DELETE CASCADE');
   });
 
   it('stores Disabled, Locked, and Hidden as different models', () => {

@@ -288,3 +288,4 @@ Still open, and still listed in [DESIGN.md](../DESIGN.md): recipe import legalit
 - [COMPONENTS.md](COMPONENTS.md) — shared interface components.
 - [DESIGN.md](../DESIGN.md) — product scope and phases.
 - [nutrition-data.md](nutrition-data.md) — food catalog, sources, and custom foods.
+- [nutrition-ingestion.md](nutrition-ingestion.md) — staging, translation, and Vita's food tables.
