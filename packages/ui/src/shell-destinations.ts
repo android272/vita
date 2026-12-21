@@ -18,6 +18,8 @@ export interface ShellDestination {
 
 export function globalDestinations(options: {
   showSettings: boolean;
+  /** Settings destination. Members open Units; admins open the settings home. */
+  settingsHref?: string;
 }): ShellDestination[] {
   const destinations: ShellDestination[] = [
     { id: 'home', label: 'Home', href: '/', icon: 'home' },
@@ -29,7 +31,7 @@ export function globalDestinations(options: {
     destinations.push({
       id: 'settings',
       label: 'Settings',
-      href: '/settings',
+      href: options.settingsHref ?? '/settings',
       icon: 'settings',
     });
   }

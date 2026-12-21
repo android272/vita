@@ -196,7 +196,9 @@ export function AuthGate({
       <AppShell
         apiBaseUrl={apiBaseUrl}
         client={resolved.client}
-        showSettings={admin}
+        showSettings
+        settingsHref={admin ? '/settings' : '/settings/units'}
+        adminSettings={admin}
         headerAside={
           <AccountHeader
             profile={phase.profile}

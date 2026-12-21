@@ -17,6 +17,7 @@ export interface CardProps {
  * When `error` is set, the card shows `ErrorState` instead of the children.
  * When there are no children and `emptyMessage` is set, it shows `EmptyState`.
  * A retry button is keyboard operable. The heading name is `title` when set.
+ * That title also names the section, so a titled card is a region.
  */
 export function Card({
   title,
@@ -27,7 +28,10 @@ export function Card({
   onRetry,
 }: CardProps): ReactElement {
   return (
-    <section className="rounded-lg border border-line bg-surface p-4">
+    <section
+      aria-label={title}
+      className="rounded-lg border border-line bg-surface p-4"
+    >
       {title === undefined ? null : (
         <h2 className="text-lg font-semibold text-foreground">{title}</h2>
       )}

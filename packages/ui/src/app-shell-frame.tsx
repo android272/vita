@@ -26,6 +26,8 @@ export interface AppShellFrameProps {
   currentPath: string;
   /** When omitted, Home, Apps, Switcher, and Search are shown. Settings is optional. */
   showSettings?: boolean;
+  /** Route for Settings. Defaults to `/settings`. */
+  settingsHref?: string;
   destinations?: readonly ShellDestination[];
   pinned?: readonly NavLink[];
   collapsed?: boolean;
@@ -51,6 +53,7 @@ export interface AppShellFrameProps {
 export function AppShellFrame({
   currentPath,
   showSettings = false,
+  settingsHref = '/settings',
   destinations,
   pinned = [],
   collapsed = false,
@@ -75,7 +78,8 @@ export function AppShellFrame({
     (() => {
       setUncontrolledCollapsed((current) => !current);
     });
-  const items = destinations ?? globalDestinations({ showSettings });
+  const items =
+    destinations ?? globalDestinations({ showSettings, settingsHref });
   const showChildren = status.kind !== 'loading' && status.kind !== 'error';
   const errorMessage =
     status.kind === 'error' || status.kind === 'refresh-error'

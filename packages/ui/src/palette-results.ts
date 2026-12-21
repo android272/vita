@@ -53,6 +53,8 @@ export interface PaletteSetting {
   description: string;
   /** Null for a Vita Core setting such as appearance. */
   moduleId: string | null;
+  /** Where the palette opens this setting. Defaults to `/settings`. */
+  href?: string;
 }
 
 export function buildPaletteEntries(input: {
@@ -184,7 +186,7 @@ export function buildPaletteEntries(input: {
       detail: setting.description,
       confirm: false,
       unavailableReason: null,
-      href: '/settings',
+      href: setting.href ?? '/settings',
       commandId: null,
       moduleId: setting.moduleId,
     });

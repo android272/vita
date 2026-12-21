@@ -19,5 +19,11 @@ describe('globalDestinations', () => {
     ]);
     expect(member.map((item) => item.id)).not.toContain('settings');
     expect(admin.map((item) => item.label).join(' ')).not.toContain('Recipes');
+    expect(
+      globalDestinations({
+        showSettings: true,
+        settingsHref: '/settings/units',
+      }).find((item) => item.id === 'settings')?.href,
+    ).toBe('/settings/units');
   });
 });

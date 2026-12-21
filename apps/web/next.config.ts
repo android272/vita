@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: false,
   },
-  transpilePackages: ['@vita/core', '@vita/ui'],
+  transpilePackages: ['@vita/core', '@vita/ui', '@vita/units'],
   turbopack: {
     rules: {
       '*.css': {

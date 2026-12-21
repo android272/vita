@@ -69,6 +69,7 @@ describe('Card', () => {
     const { rerender } = render(
       <Card title="Pantry" emptyMessage="Add the first item." />,
     );
+    expect(screen.getByRole('region', { name: 'Pantry' })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain(
       'Add the first item.',
     );

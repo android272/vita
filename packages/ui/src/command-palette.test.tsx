@@ -107,6 +107,32 @@ describe('buildPaletteEntries', () => {
       true,
     );
   });
+
+  it('opens a setting at its own href', () => {
+    const entries = buildPaletteEntries({
+      query: 'units',
+      modules: [],
+      commands: [],
+      records: [],
+      widgets: [],
+      settings: [
+        {
+          key: 'units',
+          title: 'Units',
+          description: 'Volume, weight, and length',
+          moduleId: null,
+          href: '/settings/units',
+        },
+      ],
+    });
+    expect(entries).toEqual([
+      expect.objectContaining({
+        title: 'Units',
+        href: '/settings/units',
+        group: 'settings',
+      }),
+    ]);
+  });
 });
 
 describe('CommandPalette', () => {
