@@ -1,265 +1,146 @@
-# Vita User Experience Architecture
+# Vita User Experience
 
-> **Status:** Foundational proposal for product and repository review  
-> **Purpose:** Define how Vita behaves as a unified platform of independent applications.  
-> **Scope:** Interaction and information architecture, not final visual styling.
+> **Status:** Accepted UX specification, reconciled on 2026-12-21.
+> **Visual tokens and components:** [UI.md](UI.md) and [COMPONENTS.md](COMPONENTS.md).
+> **Contracts:** [MODULES.md](MODULES.md). **Product scope:** [DESIGN.md](../DESIGN.md).
 
-## 1. Experience vision
+## 1. Experience
 
-Vita should feel like a coherent health and wellness environment made of focused applications. Users should be able to move naturally between modules without losing their place, while still understanding which application they are using.
+Vita should feel like one household product made of focused modules. People can move between modules without losing their place, and they can tell which module they are in.
 
-The experience should be:
+The shell is a web app and an installable PWA. Flutter is not part of Phase 1.
 
-- Modular without feeling fragmented.
-- Discoverable without overwhelming navigation.
-- Consistent globally while allowing each module to serve its own domain.
-- Responsive across desktop, tablet, and mobile/PWA.
-- Personalized without compromising privacy or security.
-- Accessible and predictable.
+Kitchen screens stay complete when every health module is disabled.
 
-## 2. Three navigation layers
+## 2. What the shell does today
 
-### Global navigation
+`apps/web` renders a household shell. Navigation comes from `GET /modules` and lists every enabled module, in that order, in the sidebar and the phone tab bar. Home stays. A disabled module is omitted. Opening it by URL says it is off. Instance admins toggle modules under Settings. Members do not see Settings.
 
-Global navigation belongs to Vita and remains consistent across modules. It provides access to:
+That list is the Phase 1 enablement view. It is not the target app drawer, and it is not a privacy control. New shell work follows the rest of this document.
 
-- Home/dashboard.
-- App drawer.
-- App switcher or recent workspaces.
-- Universal search/command palette.
-- Notifications, where implemented.
-- User profile and settings.
+## 3. Three navigation layers
 
-The global shell must not list every module as a permanent top-level item. It should provide a compact route to pinned/recent applications and the complete app drawer.
+**Global.** Home, app drawer, app switcher, search and command palette, settings, and notifications when those exist. The shell MUST NOT pin every installed module as a permanent top-level item. It offers pinned and recent modules plus the drawer.
 
-### Module navigation
+**Module.** Destinations, tabs, filters, and records inside the module. The module stays recognizable inside the shell.
 
-Each module owns its internal destinations, navigation hierarchy, tabs, filters, and record views. The module should remain recognizable within the Vita shell.
+**Contextual.** Actions on the current record, such as Edit, Add to meal plan, Check pantry, Add to shopping list, or Log meal, when the permission check and the other module allow it.
 
-### Contextual actions
+The layers share the screen. They do not each repeat the full module list.
 
-Actions related to the current screen, selected record, or active workflow should be available in context. For example, a recipe may expose Edit, Add to Meal Plan, Check Pantry, Add Ingredients to Shopping List, or Log Meal where permissions and integrations allow.
+## 4. Responsive shell
 
-These three layers must complement one another rather than compete for space.
+**Desktop.** A collapsible global sidebar or compact header: Vita home, app drawer, pinned apps, switcher, search, settings. Module navigation sits in the workspace, not in a second global list of every module.
 
-## 3. Responsive application shell
+**Phone and PWA.** The bottom bar holds a few global destinations (no more than five). It does not list every module. The drawer, switcher, and command palette may be full-screen sheets. Targets are touch-sized. The breakpoints and components are in [UI.md](UI.md) and [COMPONENTS.md](COMPONENTS.md).
 
-### Desktop
+Today's phone tab bar lists enabled modules. Replace that when the drawer and pins land (Wave 4). Do not add more modules to that bar as the long-term design.
 
-The desktop shell may use a persistent global sidebar or compact header with:
+## 5. Home and widgets
 
-- Vita/Home.
-- App drawer.
-- Pinned applications.
-- Recent/app switcher access.
-- Global search/command palette.
-- Notifications and profile/settings.
+Home is a dashboard, not the app drawer. The first release can be one dashboard per user if the stored layout can later hold more than one. Templates are starting points: apply, customize, reset, or start blank.
 
-The shell should be collapsible where appropriate. Module-specific navigation belongs within the module workspace.
+Widgets come from modules through the widget contract. A widget that needs Pantry and Meal Planning calls both services. If one module is disabled, the widget explains the gap or hides that part. It does not blank the whole dashboard.
 
-### Mobile and PWA
+Every widget uses the same access rules as the records. For the signed-in user, a disabled, locked, or hidden module contributes no rows, counts, or titles. States are loading, empty, error, restricted, and ready.
 
-Mobile navigation must prioritize the current task and preserve screen space. A bottom navigation bar should contain only a small number of high-value global destinations (typically no more than four or five). It should not attempt to display every installed module.
+## 6. App drawer and app switcher
 
-The app drawer, app switcher, and command palette may use full-screen views, sheets, or overlays appropriate to the device. Controls must be touch-friendly and keyboard/screen-reader accessible.
+**Drawer** is discovery: enabled modules the user is allowed to see, grouped by categories modules declare. Categories may overlap. Support search by name, alias, and description. Recent use and pins are different: recent is history, pin is an explicit favorite.
 
-The exact breakpoint and navigation component behavior belongs in `UI.md` and `COMPONENTS.md`.
+**Switcher** returns to a workspace already open. It is not a second drawer. Leaving Recipes while editing, then coming back, restores that editing workspace instead of the recipe list.
 
-## 4. Home and dashboards
+The drawer, the switcher, main nav, and default lists omit:
 
-The dashboard is the user's home surface, not the app drawer.
+- modules an admin has disabled for this household or this person
+- modules this user has hidden
+- the contents of a module this user has locked and not unlocked this session
 
-Each user should have a personal dashboard, subject to the approved household/privacy model. Dashboard templates are starting arrangements, not permanent restrictions.
+Hidden modules are opened only from the tucked-away private area in section 8. They are not a row in the drawer with a dimmed style.
 
-Users should be able to:
+## 7. Workspaces and drafts
 
-- Start with a recommended template.
-- Customize the template.
-- Reset to the original template.
-- Start with a blank dashboard.
-- Select another template.
-- Add, remove, rearrange, resize, and configure widgets.
-- Create additional dashboards if supported by the implementation plan.
+Switching modules, refreshing, and coming back through the switcher restore server-side `WorkspaceState` for that user and module: destination, selected record, tabs, filters, sort, and scroll or view state. Restoration re-checks authorization and refetches records that may have changed.
 
-Possible future dashboards include Daily, Nutrition, Fitness, and custom arrangements. Do not require multiple dashboards in the first release if the foundation can preserve that future capability.
+The module tells the shell when there is unsaved work. The shell asks before discarding it. Closing a workspace, resetting it, navigating inside the module, and switching apps are different actions. Label them differently.
 
-### Widgets
+One workspace per user per module is enough at first. Do not design the store so a second workspace is impossible.
 
-Widgets may be contributed by individual modules or combine information from multiple modules. For example, a meal-planning widget could compare a planned recipe with Pantry inventory and identify missing ingredients.
+**Drafts.** Non-sensitive text the person has not saved MAY live in `sessionStorage` (`vita.draft.<moduleId>.<draftId>`). Clear it when the save succeeds. Do not put drafts in `localStorage`. Do not put credentials, tokens, food-log notes, symptoms, or private shopping items in either browser store. Those fields stay in memory until an authorized save. On a shared device, `sessionStorage` goes away with the browser session. `localStorage` would not.
 
-Every widget must respect the same access rules as its underlying data. A hidden or locked module must not leak its data through a dashboard, search result, cached response, notification, or command suggestion.
+## 8. Disabled, locked, and hidden
 
-Widget states must include loading, empty, error, restricted/unavailable, and normal data states. A missing optional module should produce a graceful explanation or omit the integration, not break the entire dashboard.
+Use these words only in these meanings. [ARCHITECTURE.md](ARCHITECTURE.md) and [MODULES.md](MODULES.md) match this section.
 
-## 5. App drawer
+### Disabled
 
-The app drawer is the discovery and organization surface for installed, enabled, and accessible applications.
+An administrator turns the module off for the whole household, or (Phase 2) for specific people.
 
-It should support:
+A disabled module is not available. It has no route that returns data, no nav entry, no drawer row, no switcher entry, no command, no widget, and no search hit for the people it is disabled for. The stored rows remain.
 
-- All applications.
-- Categories.
-- Recent applications.
-- Pinned/favorite applications.
-- Search by name, alias, or description.
-- Application cards with icon, name, and concise description.
-- Optional user-controlled organization.
+Phase 1 ships the household-wide form: Settings → Modules, backed by `InstanceModule.enabled`, for instance admins. While the product has one household, that switch is the household switch. Per-person admin disable waits for Phase 2. Do not imitate it by hiding a nav link in the client.
 
-Categories should be declared by modules and may overlap. For example, Exercise could appear under Fitness and Health. Categories are discovery aids, not rigid module dependencies.
+### Locked
 
-Recent applications and pinned applications are different concepts: recent is usage history; pinned is an explicit user preference.
+A personal privacy setting, Phase 3. The user sets a PIN or password. Opening the module requires that secret again, even when the device and the Vita session are already unlocked. The point is a sensitive app left open on a shared screen.
 
-The drawer must only display modules the current user is allowed to discover/open.
+Unlock lasts for the session or for a time the user sets. Unlock does not grant rights `AuthorizationService` would deny, and it does not change other members' view of the module. Until unlock, that user's widgets, search, commands, and summaries omit the module's records.
 
-## 6. App switcher and persistent workspaces
+### Hidden
 
-The app switcher is for returning to active or recently used application workspaces. It is not the same as the app drawer.
+A personal privacy setting, Phase 3. The user tucks the module away. It is not shown in main nav, the app drawer, the switcher, or default lists. The user reaches it through a tucked-away private area, not by guessing a URL that renders it in the normal shell. Hidden can be combined with Locked: the private area still asks for the PIN or password.
 
-Switching away from Recipes while editing a recipe and returning to Recipes should restore the editing workspace rather than send the user to the Recipes landing page.
+Other household members who have not hidden it still see it in their drawer. Hidden is not Disabled.
 
-Where safe and supported, restoration should preserve:
+Phase 1 does not build Locked, Hidden, or the private area. Phase 1 does build admin disable for the household. The three states stay distinct in copy, settings, and code so they are not collapsed into `enabled`.
 
-- Current module destination.
-- Selected record.
-- Active tab or subview.
-- Search query, filters, and sorting.
-- Scroll position.
-- Form values and draft state.
-- Unsaved changes and validation state.
+## 9. Search and commands
 
-The module must indicate unsaved changes and follow a clear conflict/recovery policy. Restoration must re-check authorization and data freshness.
+One palette can search apps, destinations, records, commands, settings, and widgets. Core matches aliases, plurals, and misspellings. Modules supply the aliases. Examples: Shopping Lists ↔ groceries; Meal planning ↔ meal prep; Food log ↔ food diary.
 
-Initial implementation may support one active workspace per module per user. The architecture should not prevent multiple workspaces or named sessions later.
+From a recipe, "Add ingredient" uses that recipe. From the recipe list, the palette asks which recipe. From Pantry, it does not change a recipe. It can offer "Add pantry item" instead.
 
-Provide clear distinctions between:
-- Switching to another application.
-- Navigating within the current application.
-- Returning to a module's landing/list page.
-- Closing or discarding a workspace.
-- Resetting a workspace.
+Matching and running are separate. Destructive commands ask for confirmation. A result the user cannot open is not returned. Desktop may use a shortcut such as Ctrl+K or Cmd+K when it does not fight the browser. Phone has a visible search control.
 
-Never silently discard unsaved work.
+## 10. Cross-module flows
 
-## 7. Universal search and command palette
+Connected steps stay explicit. The person is not pushed through a flow because two modules are both on.
 
-Vita should provide a universal discovery and action surface. It may be presented as a command palette, search overlay, or combined interface.
+Recipe → meal plan → pantry check → shopping list → food log is the kitchen example in [DESIGN.md](../DESIGN.md). Each step calls the owning service. A bought shopping item restocks the pantry only through `shopping.item.purchased`, and only when the household has restock on and the shopper did not skip the item. The household can turn restock off. The default is on.
 
-It should be able to discover:
+If a module is disabled, the remaining steps still work. The control that needed the missing module explains that it is unavailable.
 
-- Applications.
-- Module destinations and pages.
-- Commands/actions.
-- Domain records (recipes, ingredients, meals, etc.).
-- Settings.
-- Widgets, where useful.
+## 11. Settings
 
-Search should tolerate aliases, synonyms, partial words, common misspellings, singular/plural forms, abbreviations, and varied word order. Modules contribute aliases and searchable content; Core provides matching, ranking, and access filtering.
+Group settings by who they affect:
 
-Examples of aliases:
-- Shopping Lists: Shopping, Groceries, Grocery List, Buy List.
-- Meal Planning: Meal Prep, Weekly Meals, Menu Planner.
-- Food Log: Food Diary, Meal Journal, Nutrition Log.
+- Instance (admins): units, module enablement for the household.
+- Household: restock pantry, learned defaults that belong to the household.
+- User: theme, pins, and later Locked and Hidden.
+- Module: overrides such as the module unit system.
+- Dashboard: widget layout.
 
-These are illustrative. Maintain aliases as metadata and allow them to evolve.
+Hide settings the person cannot change. Use the shared form components. Phase 1 has no per-user unit preference.
 
-### Context-aware command suggestions
+## 12. Accessibility and states
 
-When opened from a module or record, the palette should prioritize relevant commands. It may also allow broader discovery across Vita.
+Primary flows work from the keyboard, show focus, and have names for screen readers. Do not use color as the only status. Touch targets meet the sizes in [UI.md](UI.md). Respect reduced motion. Dialogs trap focus, restore it on close, and warn before discarding unsaved work.
 
-For example, “Add ingredient” while editing a recipe can use the active recipe as context. From the Recipes list, it can ask the user to choose a recipe. From Pantry, it should not silently act on an unrelated recipe; it can explain the context requirement or offer a separate Pantry action.
-
-Command matching and command execution are separate. Ambiguous or consequential actions require explicit confirmation or additional context.
-
-A desktop shortcut such as Ctrl+K may be used if it does not conflict with the existing application. Mobile should provide an accessible search/action entry point.
-
-## 8. Cross-module workflows
-
-Modules are independent but can participate in connected workflows.
-
-Example: recipe-to-meal workflow:
-
-1. User opens a recipe.
-2. User adds it to a meal plan.
-3. Meal Planning references the recipe through its public contract.
-4. User checks ingredient availability in Pantry.
-5. Missing ingredients can be added to a selected Shopping List.
-6. After the meal, the user can log consumption in Food Log.
-
-Each step should be explicit and understandable. Optional modules may be unavailable. The user must not be forced through a workflow simply because integrations exist.
-
-## 9. Visibility, enablement, and locking
-
-The product must define separate states:
-
-- **Disabled:** An administrator has not made the module available to the environment/household.
-- **Hidden:** A user chooses not to display the module in their own navigation or discovery surfaces.
-- **Locked:** A user or administrator applies an additional access/visibility restriction according to the product's permission model.
-- **Pinned:** A user marks the module as a favorite.
-- **Recent:** The module appears due to recent use.
-
-The exact semantics of “locked” require owner approval. It must not be treated as a decorative UI state. If locking means restricting access to data, backend authorization must enforce it. If it means only hiding the interface behind a local unlock gesture, document the security limitations and do not imply that it protects server data.
-
-Hidden or locked module data must not appear in widgets, search, commands, notifications, global counts, or cross-module summaries unless the user is explicitly authorized to access it.
-
-## 10. Settings and personalization
-
-Settings should be organized into clear scopes:
-
-- Vita/platform settings.
-- Household/administrator settings.
-- Personal user preferences.
-- Module-specific settings.
-- Dashboard and widget settings.
-
-Users should not be shown settings they cannot change. Module settings should use common Vita components and validation conventions.
-
-## 11. Accessibility and interaction behavior
-
-All primary workflows must support keyboard navigation, visible focus, screen readers, adequate touch targets, and understandable labels. Do not communicate status through color alone.
-
-Dialogs and sheets must manage focus correctly, provide an obvious dismissal path, and warn before destructive or unsaved-work loss.
-
-Motion should communicate state changes rather than decorate every interaction. Respect reduced-motion preferences.
-
-## 12. Empty, loading, error, and unavailable states
-
-Every major screen and widget should define:
-
-- First-use empty state with a useful next action.
-- No-results state.
-- Loading state that avoids unnecessary layout shifts.
-- Recoverable error state with retry or next step.
-- Permission-restricted state that does not reveal protected data.
-- Unavailable integration state when an optional module is disabled or absent.
-
-Do not present a blank screen when a module has no records.
+Every major screen and widget defines a first-use empty state with a next step, a no-results state, a loading state that does not jump the layout, a recoverable error, a restricted state that does not describe the hidden record, and an unavailable state when an optional module is off. An empty module is not a blank page.
 
 ## 13. Notifications
 
-Notifications should be actionable and permission-aware. They must not disclose private data on lock screens or to users who lack access. Define user preferences, delivery channels, read/unread state, retention, and deep-link behavior before implementation.
+Not part of the first shell. When they exist they carry a permission check, avoid private detail on a locked screen, and deep-link through the same authorization as a normal open. Delivery channels are still an open product choice.
 
-## 14. Open UX decisions
+## 14. Acceptance scenarios
 
-Review the existing product and ask the owner to decide:
-
-- Exact household and privacy model.
-- Meaning and behavior of “locked”.
-- Whether users can create multiple dashboards in the first release.
-- Whether multiple workspaces per module are first-release or future scope.
-- Exact mobile global navigation items.
-- Notification scope and delivery.
-- Whether module visibility is user-only or may be administrator-controlled.
-- Workspace persistence duration and draft recovery behavior.
-
-## 15. UX acceptance scenarios
-
-The following scenarios should guide implementation and testing:
-
-1. A user opens a recipe, edits it, switches to Pantry, then returns to the exact recipe editing workspace.
-2. A user searches “groceries” and discovers Shopping Lists even if the module's formal name is unfamiliar.
-3. A user invokes a context-dependent command without the required record and is prompted to select one rather than receiving a silent failure.
-4. A user hides a module and its data no longer appears in their global discovery surfaces, subject to the approved hiding semantics.
-5. A dashboard combines authorized data from Recipes, Meal Planning, and Pantry without exposing inaccessible records.
-6. An optional module is disabled and the remaining modules continue to work.
-7. A workspace is restored after a refresh, but access is revalidated before displaying its contents.
-8. A module can be opened directly from a search result or deep link without bypassing authorization.
+1. Edit a recipe, switch to Pantry, switch back, and land in that same edit, after a fresh permission check.
+2. Search "groceries" and open Shopping Lists.
+3. Run "Add ingredient" with no recipe selected and get a prompt, not a silent no-op.
+4. An admin disables a module and it disappears for the household. Its data is still in the database.
+5. A user hides a module (Phase 3) and it leaves their nav, drawer, switcher, and default lists, while another member still sees it.
+6. A user locks a module (Phase 3) and must enter a PIN or password to open it on an already unlocked device.
+7. A dashboard shows meal plan and pantry data the user may see, and omits shopping items they may not see.
+8. Turning Pantry off does not break Recipes.
+9. Refresh restores the workspace or drops it when access is gone. It does not show the record first and check later.
+10. A draft of a public recipe title survives a reload in the same tab via `sessionStorage` and is gone in a new browser session. It was never written to `localStorage`.

@@ -1,256 +1,245 @@
 # Vita Data Model and Persistence
 
-> **Status:** Foundational proposal for repository review  
-> **Purpose:** Establish data ownership, persistence boundaries, tenancy, relationships, migrations, and access rules before modules create incompatible schemas.  
-> **Important:** This is a design contract, not a claim about the current database. Audit the existing schema and deployment before changing anything.
+> **Status:** Accepted data specification, reconciled with the repository on 2026-12-21.
+> **Product shapes** for foods, recipes, pantry, shopping, and the food log are in [DESIGN.md](../DESIGN.md) sections 3, 7.1, and 7.2. This document owns ownership, schema layout, and access rules.
+> **Column conventions** already used by the API are in [data-conventions.md](data-conventions.md). Follow them for every new table.
 
 ## 1. Goals
 
-The data architecture MUST support:
+- One PostgreSQL database. No module-private database.
+- Every table has an owner. Other modules reach it through that owner's service.
+- Household isolation is explicit. A client-supplied household id is not trusted.
+- Disabling a module keeps its rows.
+- Widgets, search, commands, jobs, and events use the same access rules as the APIs.
+- One migration history, applied by Vita Core.
 
-- Multiple independent modules sharing a coherent platform.
-- Clear ownership of every record and schema.
-- Secure user and household/tenant data isolation.
-- Cross-module references without uncontrolled table coupling.
-- Reliable migrations and upgrades.
-- Consistent audit, archival, and deletion behavior.
-- Widgets, search, commands, events, and background jobs that respect record permissions.
+Do not drop or rewrite existing tables without an approved migration. The tables below are what `apps/api/prisma/schema.prisma` contains today.
 
-Do not redesign or delete existing data until the current schema, deployment, and backup state have been inspected and the project owner has approved a migration plan.
+## 2. Tenancy
 
-## 2. First decision: tenancy and ownership
+Decided. Do not invent a second model.
 
-Before building domain modules, determine the product's authoritative tenancy model. Candidate scopes may include:
+| Scope     | What lives there                                                                                  | `householdId`                                 |
+| --------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Instance  | USDA staging and Vita food reference imports, `InstanceSetting`, `InstanceModule`, `User`         | No                                            |
+| Household | Recipes, pantry, meal plans, shopping lists, the household `Food` catalog, storage locations      | Required                                      |
+| User      | `WorkspaceState`. Food log rows also store `userId` and, in Phase 1, are visible to the household | As specified on the table                     |
+| Session   | `Session.householdId` is the active household                                                     | Nullable only when the user has no membership |
 
-- **Platform/system:** global reference data maintained by Vita.
-- **Household/tenant:** data shared by members of a household.
-- **User:** private data owned by one user.
-- **Shared resource:** data explicitly shared with another user or household under a defined policy.
+`User.role` is `ADMIN` or `MEMBER` for the instance (settings and module administration). `HouseholdMember.role` is the role inside one household. They are different columns.
 
-Do not assume all health data is household-shared. A household membership must not automatically grant access to every member's private health records.
+Phase 1 UI uses the one household created at setup. The schema still allows more households. Do not add a household switcher, invites, or cross-household sharing UI in Phase 1.
 
-Every persisted domain record SHOULD have an explicit ownership/scope model. Avoid inferring ownership from whichever user happened to create the record.
+Membership in a household does not, by itself, publish another member's private shopping items. Those follow section 8.
 
-A proposed common context may include a stable tenant/household ID and an owner/user ID, but exact columns and constraints must follow the approved tenancy model.
+## 3. Tables that exist today
 
-## 3. Identity and shared platform entities
+Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/prisma.config.ts` sets `schema` to `prisma/schema.prisma` and migrations to `prisma/migrations`.
 
-The platform may require shared concepts such as:
+| Model             | Role                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `User`            | Login. Argon2id `passwordHash`. No `deletedAt`. Deactivate with `active`.                                                |
+| `Household`       | Named household.                                                                                                         |
+| `HouseholdMember` | `userId` + `householdId` unique. Household role.                                                                         |
+| `Session`         | `tokenHash` (SHA-256). Raw token is only in the cookie. `revokedAt` on logout.                                           |
+| `InstanceSetting` | Key and JSONB value. Unit defaults live here.                                                                            |
+| `InstanceModule`  | `moduleId` unique, `enabled`, nullable unit overrides. No `deletedAt`. Disabling sets `enabled` false and keeps the row. |
+| `UserDataRecord`  | Fixture for the repository helper. Not a product table.                                                                  |
 
-- User/account.
-- Household or tenant.
-- Membership.
-- Role or permission assignment.
-- Module installation/enablement state.
-- User module preferences (favorites, hidden modules, recent use).
-- User settings and household settings.
-- Dashboard definitions and widget placements.
-- Application workspace state.
-- Command and widget configuration, where persisted.
-- Audit events and background-job metadata.
+Identifiers are UUID `gen_random_uuid()`. User content uses `createdAt`, `updatedAt`, and soft delete via `deletedAt`. Instance configuration does not use `deletedAt`. Details: [data-conventions.md](data-conventions.md).
 
-First inspect the existing schema and authentication model. Reuse existing authoritative entities where appropriate; do not create parallel user or household tables.
+## 4. Schema folder and the migration runner
 
-Platform records and domain records should have distinct ownership and lifecycle rules.
+**Today.** One file, `apps/api/prisma/schema.prisma`. `prisma migrate deploy` runs before the API listens. That single runner stays.
 
-## 4. Module-owned persistence
+**Target (Prisma 7 multi-file schema).** `apps/api/prisma/schema/`:
 
-Each module owns its domain data and migrations. Examples:
+```text
+apps/api/prisma/schema/
+  core.prisma
+  recipes.prisma
+  pantry.prisma
+  meal-planning.prisma
+  shopping.prisma
+  food-log.prisma
+  <moduleId>.prisma
+```
 
-- Recipes owns recipe definitions, instructions, ingredient lines, and recipe-specific metadata.
-- Pantry owns pantry inventory and storage/location information.
-- Meal Planning owns meal-plan schedules and planned-meal references.
-- Shopping Lists owns lists and list entries.
-- Food Log owns logged consumption records.
-- Exercise owns workout plans, exercise sessions, and related records.
+`prisma.config.ts` then sets `schema` to the `prisma/schema` directory. Migrations stay in `apps/api/prisma/migrations`. Modules MUST NOT call `prisma migrate` on their own startup path. There is no per-module migration history.
 
-These are examples, not a final schema. The repository audit must identify existing structures and decide where concepts such as ingredients, foods, units, and nutrition data belong.
+### 4.1 What goes in which file
 
-A module MUST NOT directly write to another module's private tables. It may store stable foreign references to another module's public identifiers where the contract permits it. Reads and writes across module boundaries should go through the owning module's exported service/API or a specifically approved shared-domain interface.
+| File                | Owner       | Holds                                                                                                                              |
+| ------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `core.prisma`       | Vita Core   | Generator, datasource, identity, sessions, settings, `InstanceModule`, `WorkspaceState`, `FileAsset`, the household `Food` catalog |
+| `<moduleId>.prisma` | That module | Only models that module owns                                                                                                       |
 
-## 5. Shared domain entities
+`Food` is Core catalog data, not a private recipes table. Recipe rows live in `recipes.prisma` and carry `moduleId`. Pantry locations and stock live in `pantry.prisma`. Shopping items live in `shopping.prisma`. A later module such as `apothecary` does not get a second recipe, stock, or shopping table.
 
-Potentially shared concepts need explicit ownership decisions. Examples include:
+A Core-owned extra file (for example splitting the catalog out of `core.prisma`) is allowed only when Core owns the file. A feature module MUST NOT add a schema file for a service it does not own.
 
-- Ingredient or food item.
-- Unit of measure and conversion.
-- Nutrition facts.
-- Recipe reference.
-- Meal or serving.
-- Exercise definition.
-- File or image asset.
+### 4.2 Ownership lint
 
-For each shared concept, document:
+CI MUST reject a change that:
 
-1. Canonical owner.
-2. Stable identifier format.
-3. Public fields and service/API.
-4. Mutability and lifecycle.
-5. Tenant/owner scope.
-6. Authorization policy.
-7. Deletion and archival behavior.
-8. Versioning and migration responsibility.
+- Edits models, fields, enums, or indexes in a `.prisma` file the change does not own.
+- Lets one module's schema file declare a model that another file already owns.
+- Adds a foreign key whose only purpose is to write another module's table from the consumer.
+- Introduces a second Prisma schema path or a second migration directory.
 
-Avoid copying the same mutable entity into several modules. Where a snapshot is necessary (for example, preserving the ingredient names and quantities used in a historical food log), document that it is an intentional historical snapshot, not a second authoritative record.
+Ownership is the file name: `core.prisma` is Core, `<moduleId>.prisma` is that module. Review and the lint script both apply. The lint does not exist yet. Wave 2 adds it. Until then, reviewers enforce the same rule by hand, and new product models still go through the one Core migration runner.
+
+Wave 1 nutrition work (#21, #22, #23, #24, #52) may land before the folder split. Those models use this ownership map. When the folder arrives, move them into the owning file in the same migration history. Do not reset the database to do that.
+
+### 4.3 Enablement versus data
+
+`InstanceModule.enabled = false` keeps domain rows. Uninstalling code and deleting data are separate, explicit actions. A `moduleId` that disappears from the catalog is ignored and logged. The enablement row is not deleted.
+
+## 5. Shared entities
+
+Authoritative owners. Other modules use the exported service or a versioned event. They MUST NOT `INSERT`, `UPDATE`, or `DELETE` these tables from their own code, and they MUST NOT import another module's repository to do it.
+
+### 5.1 Household catalog (`Food`)
+
+Owner: the catalog service (Core). Issues #21 and #30.
+
+- Shared by the household. Custom items (`source` `USER`) may omit nutrition.
+- `category` is free-form text, not a closed enum.
+- Category and domain tags (`food` / `edible`, `apothecary`, `cleaning`, `brewing`, `supplement`, and later tags) live with the catalog. Phase 1 rows default to edible. Kitchen cookbook, pantry, and food log default to edible items. An explicit filter includes other tags.
+- USDA rows arrive through staging and a USDA translator ([DESIGN.md](../DESIGN.md) section 7.1). The running app does not call USDA. Issue #52 is the pipeline. Issue #22 is the bulk load into staging, then translation into these tables.
+- Recipes, pantry, and the food log read this catalog. They do not read staging.
+
+### 5.2 Storage locations and stock
+
+Owner: the pantry service. Issues #30 and #31.
+
+- `PantryLocation`: household name, sort order, optional `parentId`.
+- A location MUST NOT be its own parent. A cycle is rejected with a clear error.
+- Seeded names (pantry, fridge, freezer) can be renamed.
+- The same catalog item MAY have stock in more than one location. The household total is the sum. Deleting a location that still has stock or children does not silently delete that stock.
+- Stock deduction is one service. It takes the recipe `moduleId`. When stock spans locations it deducts in a deterministic order and reports the locations. Phase 1 calls it for `recipes`. Later formula modules call the same service.
+
+### 5.3 Recipe and formula engine
+
+Owner: the recipe service. Issues #26 and #40.
+
+- `Recipe.moduleId` is required, default `recipes`, indexed with `householdId`.
+- Kitchen list, search, get, create, update, and delete use `householdId` and `moduleId = recipes`.
+- Meal planning reads `moduleId = recipes` only.
+- `apothecary`, `cleaning`, and `brewery` call the same service with their own `moduleId`. They do not add recipe tables.
+- Module-specific fields wait for extension tables. Kitchen recipe tables do not gain those columns.
+- Photos go through `FileAsset` (section 7), not a recipes-only upload stack.
+
+### 5.4 Shopping list
+
+Owner: the shopping service. Issues #34, #35, #36, and #37.
+
+- Any module adds items through this service. Phase 1 callers are meal planning, pantry low stock, and manual entry.
+- `source` is `MANUAL` or `MEAL_PLAN`. `sourceModule` is the registry module id. Manual adds use `shopping`. Meal-plan generation uses `meal-planning`.
+- Visibility is `HOUSEHOLD` (default), `PRIVATE` (creator only), or `SELECTED_USERS` (creator plus household members in a join table such as `ShoppingItemVisibleUser`). Enforced on every read, write, and check-off. An item the caller cannot see is not found.
+- Store and category are optional. The household remembers a default store per item, then per category.
+- Generated lines use `visibility = HOUSEHOLD`. Regeneration does not duplicate the same range and does not reveal items the caller cannot see.
+
+**Restock.** Checking an item off as bought publishes `shopping.item.purchased` version 1. Payload fields: `eventId`, `householdId`, `actorUserId`, `shoppingItemId`, `foodId` (nullable), `name`, `quantity`, `unit`, `locationId` (nullable), `sourceModule`, `restockRequested`.
+
+`restockRequested` is true only when the household restock setting is on and the shopper did not skip that item. The setting is household scope, key `shopping.restockPantry`, default true. Phase 1 may store it in `InstanceSetting` until the household settings table exists. The contract scope is still household, so a later second household does not share one switch.
+
+Pantry subscribes, checks the payload, and adds stock in one location: the shopper's choice, else the item's preferred or most recently used location, else the default location. Stock in other locations stays. The handler is idempotent on `eventId`. Shopping MUST NOT import the pantry module or write pantry tables. Issue #36.
+
+### 5.5 Food log
+
+Owner: the food log module. Rows carry `userId` and `householdId`. Phase 1 shows every entry to the household, and any member may edit or delete any entry they can see. Do not add food-log privacy columns in Phase 1. Those choices are Phase 2. Photos use `FileAsset`.
+
+### 5.6 Historical snapshots
+
+A food log line MAY copy the name and quantity from the moment it was logged. That copy is a snapshot, not a second `Food` row. Say so on the model. The catalog remains the authority for the item.
 
 ## 6. Identifiers and relationships
 
-Use stable identifiers that are not derived from display names or user-editable text. Choose the identifier strategy based on the existing stack and database conventions.
+- Primary keys are UUIDs from PostgreSQL. Do not use display names as ids.
+- State `onDelete`: restrict, cascade, or set null. Deleting a household member does not cascade-delete content that should keep a `createdById`.
+- A foreign key across module boundaries stores a stable id. Reading the target still goes through the owner's service and a permission check. Holding a recipe id on a meal plan does not grant recipe access.
 
-Relationships MUST specify:
+## 7. FileAsset
 
-- Owning side and lifecycle.
-- Whether deletion cascades, is restricted, or leaves a tombstone/reference.
-- Whether the relationship may cross tenant boundaries.
-- Whether it is optional or required.
-- How authorization is checked on traversal.
+Owner: Vita Core. Issue #25.
 
-Cross-module references must not grant access. A Meal Plan containing a Recipe ID does not automatically make that recipe readable to every viewer of the meal plan.
+Modules MUST NOT build their own upload stack, object storage client, or photo table of bytes.
 
-## 7. Authorization and row-level isolation
+The service provides create-upload, complete, authorize-download, and delete. A row holds:
 
-Authorization is enforced by the backend. The data access layer SHOULD make tenant and ownership constraints difficult to omit.
+- UUID id.
+- Owner scope: `householdId` and, when the file is personal, `userId`.
+- Storage key on the self-hosted volume. No required cloud bucket.
+- MIME type, byte size, checksum.
+- `createdById`, timestamps, `deletedAt` for user content.
 
-For every query or mutation:
+Domain rows store the asset id. A URL or id is not authorization. Download checks `AuthorizationService` and the asset scope. Bytes do not go in domain tables.
 
-- Resolve the authenticated user and active tenant/household from trusted server context.
-- Verify membership and action permission.
-- Constrain queries to permitted ownership/scope.
-- Validate access to referenced records.
-- Avoid trusting client-supplied owner or tenant IDs.
-- Apply the same rules to exports, search indexing, widgets, jobs, and event consumers.
+Backup of the volume is part of the still-open backup procedure in [DESIGN.md](../DESIGN.md). The service interface does not wait on that procedure.
 
-If the database supports row-level security and the project chooses to use it, document how application context is safely set and reset per transaction/connection. Database-level policies complement, rather than replace, application authorization.
+## 8. Authorization and shopping visibility
 
-Tests MUST include cross-user and cross-household access attempts.
+`AuthorizationService` runs in the API, including inside repositories' callers. The database does not replace it. Row-level security is not used unless a later decision adds it.
 
-## 8. Migrations and schema ownership
+Every query:
 
-Each module owns its schema changes, but Vita Core owns migration orchestration and platform-wide migration conventions.
+- Takes the user and active household from the server session.
+- Rejects a mismatched household id from the client.
+- Checks the declared permission.
+- For `shopping-item`, delegates visibility to the shopping service.
 
-Migrations MUST:
+Phase 1 policy: an active member of the active household is allowed permissions declared by enabled kitchen modules, except shopping items their visibility excludes. Phase 2 swaps in grant and deny without new call sites. Tests MUST cover another user and another household.
 
-- Be version-controlled and deterministic.
-- Have stable ordering and clear ownership.
-- Be safe to run in the deployment process.
-- Avoid destructive operations without an explicit approved migration plan.
-- Include forward-recovery guidance for production failures.
-- Be tested against representative existing data.
-- Preserve referential integrity and tenant isolation.
+Disabled modules are not queried for principals they are disabled for. Hidden and Locked are per-user privacy (Phase 3) and filter that user's widgets, search, and commands. They are not columns that delete or hide rows from other members. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
-Prefer expand-and-contract migrations for changes that span application versions: add compatible structures, deploy code that can use them, migrate data, then remove obsolete structures in a later release.
+## 9. Settings and WorkspaceState
 
-Do not let every module independently run migrations at arbitrary application startup without a coordinated locking and failure strategy.
+Settings scopes, highest precedence first for non-security values:
 
-Document how a module is enabled when its migration has not yet run, and how disabling a module affects its data. Disabling a module MUST NOT silently delete its records.
+1. User
+2. Module
+3. Household
+4. Instance
 
-## 9. Deletion, archival, and retention
+A user value MUST NOT override an authorization rule. Phase 1 has no per-user unit preference. Unit defaults are instance keys (`volumeUnitSystem`, `weightUnitSystem`, `lengthUnitSystem`) with nullable overrides on `InstanceModule`. That is the instance tier plus the module tier, already shipped.
 
-Define platform-wide policies for:
+`WorkspaceState` is Core, one row per (`userId`, `moduleId`):
 
-- User deletion and account closure.
-- Household deletion and member departure.
-- Module disablement or uninstall.
-- Record soft deletion and restoration.
-- Historical records and immutable snapshots.
-- Export and portability.
-- Retention and permanent purge.
-- References to deleted records.
+- `schemaVersion`
+- JSON for open tabs, filters, selected record ids, and scroll or view state
+- `updatedAt`
 
-A disabled module should normally retain its data. Uninstalling code and deleting user data are separate operations and must require explicit, informed authorization.
+It is not a health record. Do not put credentials, tokens, food-log notes, symptoms, or private shopping bodies in it. Invalid or unauthorized JSON is discarded on read. The client re-checks access before rendering.
 
-Health-related records may have special retention and privacy expectations. Avoid inventing one universal retention period; establish product policy and make it configurable where appropriate.
+Unsaved form drafts are not this table. Non-sensitive drafts MAY use browser `sessionStorage` under `vita.draft.<moduleId>.<draftId>`. They MUST NOT use `localStorage`. Sensitive fields stay in memory or in an authorized server write. `sessionStorage` ends with the browser session, which is what shared devices need.
 
-## 10. Settings and user experience state
+## 10. Events and jobs
 
-Persisted settings should have explicit scope:
+Events carry ids and the fields listed on the contract. They do not carry a full private record. A subscriber loads current data through the owner's service.
 
-- Platform default.
-- Household/tenant setting.
-- Individual user preference.
-- Module-specific setting.
-- Per-widget or per-dashboard configuration.
+Jobs record the principal or an explicit system identity, the household, the operation, and an idempotency key. Permission at enqueue time is checked again at run time unless the job's contract says it runs as a named system policy. BullMQ and Redis are the runner ([jobs.md](jobs.md)). Redis is not the source of truth.
 
-Define precedence and validation. User preferences should not be allowed to override security policy.
+Search indexes and widget caches drop rows when access is revoked. A stale cache MUST NOT keep showing them.
 
-Workspace state and dashboard layout are user experience data, not domain health records. Keep them logically separate from clinical/wellness records and apply suitable retention and privacy behavior.
+## 11. Deletion and retention
 
-Persisted configuration formats MUST be versioned so modules can evolve without corrupting saved widgets or workspace state.
+- User content: soft delete (`deletedAt`).
+- Accounts: `active = false`. The row stays.
+- Module disable: keep rows.
+- Location delete: do not cascade-delete stock silently.
+- Reference imports (USDA): no `deletedAt`. Replace them by re-running that source's translator.
 
-## 11. Events, jobs, and derived data
+Do not invent a single retention period for health data. Export formats are still open.
 
-Events should carry stable identifiers and minimal necessary payloads. Subscribers retrieve current data through authorized services rather than trusting stale or overbroad event payloads.
+## 12. Indexing
 
-Background jobs MUST record sufficient context to execute safely:
+Index the columns queries actually filter: `householdId`, `moduleId`, foreign keys, `deletedAt`, and visibility. Add indexes with the migration that adds the query, not ahead of it.
 
-- Initiating principal or approved system identity.
-- Tenant/household scope.
-- Operation and target references.
-- Idempotency/retry information.
-- Authorization strategy at execution time.
+## 13. Ready when
 
-Do not assume that permission at enqueue time is still valid at execution time. Define whether the job rechecks permissions, runs as a system process under a narrowly scoped policy, or is cancelled when access changes.
-
-Search indexes, widget caches, summaries, and other derived data must have deletion and permission invalidation behavior. A stale cache must not continue exposing data after access is revoked.
-
-## 12. Files and binary assets
-
-Do not store arbitrary file bytes in domain tables unless the existing architecture has a specific reason. Prefer a platform file/asset abstraction with:
-
-- Stable asset IDs.
-- Storage-provider abstraction.
-- Owner/tenant scope.
-- MIME type, size, checksum, and metadata.
-- Access-controlled upload and download.
-- Retention and deletion behavior.
-- Backup and restore expectations.
-
-A URL or opaque asset ID must not itself be treated as authorization.
-
-## 13. Indexing and performance
-
-Add indexes based on actual query patterns and tenant filters. Common candidates include ownership/scope identifiers, foreign references, timestamps, status fields, and search fields.
-
-Avoid premature denormalization. If derived summaries or caches are introduced, document their source of truth, update mechanism, staleness tolerance, and permission invalidation behavior.
-
-## 14. Backup, restore, and data portability
-
-Document:
-
-- Database backup schedule and retention.
-- File/asset backup consistency.
-- Encryption and access to backups.
-- Restore procedure and verification.
-- Migration compatibility during restore.
-- Export format and user data portability.
-- Recovery objectives appropriate to the project's self-hosted deployment model.
-
-A backup is not validated until a restore has been tested.
-
-## 15. Open decisions for repository audit
-
-Grok Build must inspect and report:
-
-- Current database engine, ORM, schema, and migration system.
-- Existing user/account and household/tenant structures.
-- Current ownership columns and authorization behavior.
-- Existing shared entities and duplicated concepts.
-- Existing module table boundaries.
-- Existing file storage and background-job infrastructure.
-- Existing backup/restore procedures.
-- Destructive or risky migration history.
-
-Do not silently select a tenancy model, introduce new shared entities, or rewrite the database. Present options and trade-offs for owner approval.
-
-## 16. Definition of data-model readiness
-
-The data foundation is ready when:
-
-- Every record type has documented ownership and scope.
-- Module schema ownership is explicit.
-- Cross-module references use stable identifiers and authorized interfaces.
-- Migrations are coordinated, tested, and recoverable.
-- Disabled modules retain data.
-- Search, widgets, jobs, events, and caches respect authorization and deletion.
-- Cross-tenant isolation is covered by automated tests.
-- Backup and restore are documented and tested.
+- New tables name an owner and a scope.
+- Schema files match section 4, or the pre-split exception for Wave 1 nutrition work is explicit in the PR.
+- Cross-module access is a service or event, covered by a test that a foreign module does not write the table.
+- Shopping visibility and household isolation have tests.
+- Disabling a module does not delete rows.

@@ -102,7 +102,7 @@ From the repository root:
 | `pnpm test:jobs` | Run the BullMQ job runner tests against Redis  |
 | `pnpm dev`       | Start the API and the web app together         |
 
-The API listens on port 3001. `GET /` is liveness. `GET /health` checks PostgreSQL and Redis. Password login is `POST /auth/login`, with the session stored in PostgreSQL and returned as an httpOnly cookie. See [docs/auth.md](docs/auth.md). The web app listens on port 3000. A new instance opens the setup wizard, then the login page. After sign-in it renders the household shell, and navigation lists enabled modules from `GET /modules`. Instance admins manage people on Users and turn modules on or off under Settings. The typed API client is hand-written in `packages/core` (`createApiClient`); the API does not publish an OpenAPI document. See [docs/modules.md](docs/modules.md).
+The API listens on port 3001. `GET /` is liveness. `GET /health` checks PostgreSQL and Redis. Password login is `POST /auth/login`, with the session stored in PostgreSQL and returned as an httpOnly cookie. See [docs/auth.md](docs/auth.md). The web app listens on port 3000. A new instance opens the setup wizard, then the login page. After sign-in it renders the household shell, and navigation lists enabled modules from `GET /modules`. Instance admins manage people on Users and turn modules on or off under Settings. The typed API client is hand-written in `packages/core` (`createApiClient`); the API does not publish an OpenAPI document. See [docs/MODULES.md](docs/MODULES.md).
 
 Run one app at a time with `pnpm --filter @vita/api dev` or `pnpm --filter @vita/web dev`.
 
@@ -138,7 +138,7 @@ The job runner is documented in [docs/jobs.md](docs/jobs.md).
 
 ## Modules
 
-Feature modules register with the API and can be enabled or disabled for the whole instance. Core kitchen modules start enabled. `GET /modules` lists every registered module, including ones that are off. `PATCH /modules/:id` with `{ "enabled": true }` or `{ "enabled": false }` changes one. How to add a module, and the rule that modules do not call each other, is in [docs/modules.md](docs/modules.md).
+Feature modules register with the API and can be enabled or disabled for the whole instance. Core kitchen modules start enabled. `GET /modules` lists every registered module, including ones that are off. `PATCH /modules/:id` with `{ "enabled": true }` or `{ "enabled": false }` changes one. How to add a module, and the rule that modules do not call each other, is in [docs/MODULES.md](docs/MODULES.md). The platform specs are indexed in [AGENTS.md](AGENTS.md).
 
 ## Layout
 

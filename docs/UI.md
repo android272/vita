@@ -1,190 +1,141 @@
-# Vita Visual Design System
+# Vita Visual Design
 
-> **Status:** Foundational proposal; visual tokens and final styling require owner approval  
-> **Purpose:** Define the visual language and design-token system shared by Vita and all modules.  
-> **Scope:** Visual consistency and responsive design. Interaction architecture is defined in `UX.md`.
+> **Status:** Accepted visual specification, reconciled on 2026-12-21 with the tokens already in `apps/web`.
+> **Behavior:** [UX.md](UX.md). **Components:** [COMPONENTS.md](COMPONENTS.md).
 
-## 1. Design goals
+## 1. Direction
 
-Vita should feel calm, trustworthy, clear, modern, and welcoming. It is a health and wellness platform, but it should avoid looking like either a clinical hospital portal or a generic fitness tracker.
+Vita should feel calm, warm, and clear. It is a kitchen and household product. It should not look like a hospital portal or a generic fitness tracker.
 
-The design system should communicate:
+Shared chrome, type, spacing, and controls come from this system. A module may use a Lucide icon and ordinary content. It does not invent a second palette, a second type ramp, or a second icon set.
 
-- Clarity over decoration.
-- Calm confidence rather than alarm.
-- Useful information hierarchy.
-- Consistency across independently developed modules.
-- Flexible layouts for data-dense and task-oriented screens.
-- Accessibility in both light and dark themes.
+## 2. Tokens that exist today
 
-Do not finalize a color palette, typeface, or brand treatment until the project owner reviews visual directions and the current application is audited.
+`apps/web/src/app/globals.css` is the source of the color roles. Tailwind CSS 4.3.5 loads them through `@theme inline`. `@vita/ui` is included with `@source`.
 
-## 2. Design principles
+| Role       | CSS variable   | Light                | Dark (today, via `prefers-color-scheme`) |
+| ---------- | -------------- | -------------------- | ---------------------------------------- |
+| Background | `--background` | `#f6f3ee` warm stone | `#1a1614`                                |
+| Text       | `--foreground` | `#1f1a17`            | `#f3efe9`                                |
+| Muted text | `--muted`      | `#4a433e`            | `#d2c8be`                                |
+| Surface    | `--surface`    | `#fffdf8` sand       | `#26211e`                                |
+| Line       | `--line`       | `#7a6e64`            | `#8a7d72`                                |
 
-### Consistency with room for domain identity
+Tailwind color utilities map those variables:
 
-Global shell, typography, spacing, controls, cards, dialogs, and feedback patterns should be shared. Modules may use domain-specific imagery or restrained accent treatments, but must not create unrelated visual systems.
+```css
+--color-background: var(--background);
+--color-foreground: var(--foreground);
+--color-muted: var(--muted);
+--color-surface: var(--surface);
+--color-line: var(--line);
+```
 
-### Information hierarchy
+Use `bg-background`, `text-foreground`, `text-muted`, `bg-surface`, and `border-line`. Do not hardcode the hex values in a component.
 
-Prioritize the user's current task and the most important information. Avoid excessive cards, borders, gradients, badges, or competing accent colors.
+The font stack today is `'Segoe UI', Helvetica, Arial, sans-serif` on `--font-sans`. Keep it until a reviewed typeface replaces it in this file. Do not load a third-party font.
 
-### Calm feedback
+`:focus-visible` is a 2px foreground outline with a 2px offset. Keep visible focus. The skip link is part of the shell.
 
-Use color and motion to communicate meaning. Reserve strong warning/error treatments for meaningful conditions. Never use color as the only indicator.
+## 3. Theme: light, dark, and system
 
-### Responsive by design
+Three choices, stored as the user setting `appearance.theme`:
 
-Components must adapt to narrow touch screens and wide desktop layouts. Do not treat mobile as a squeezed desktop page.
+| Value    | Behavior                                                                  |
+| -------- | ------------------------------------------------------------------------- |
+| `system` | Default. Follow `prefers-color-scheme`, which is what the CSS does today. |
+| `light`  | Stone/sand light tokens, even when the OS is dark.                        |
+| `dark`   | Dark tokens from the table above, even when the OS is light.              |
 
-### Accessible defaults
+Implementation shape:
 
-Maintain adequate contrast, readable text, visible focus, scalable typography, and touch-friendly controls.
+- Put each palette on `:root` (light) and on `[data-theme='dark']` (dark).
+- `system` sets `data-theme` from `prefers-color-scheme` and subscribes to changes.
+- `light` and `dark` set `data-theme` explicitly.
+- `@theme inline` keeps pointing at the same variables so utilities do not change.
 
-## 3. Design tokens
+The setting is not a secret. It is still a user setting, resolved by the settings contract, not a form draft. Do not store drafts or workspace JSON in `localStorage`. Do not invent a second theme store per module.
 
-Define tokens centrally rather than hardcoding values in modules.
+`prefers-color-scheme` remains the fallback before the user setting loads, so the first paint matches the device.
 
-Token families should include:
+## 4. More roles, when a screen needs them
 
-- Color roles: background, surface, elevated surface, text, muted text, border, focus, primary action, secondary action, success, warning, danger, informational.
-- Typography: font family, size scale, weight, line height, letter spacing.
-- Spacing: a consistent base scale.
-- Shape: corner radii and border widths.
-- Elevation: restrained shadow levels.
-- Motion: duration, easing, and reduced-motion behavior.
-- Layout: breakpoints, content widths, navigation dimensions, and responsive gutters.
-- Iconography: icon source, stroke/filled conventions, and sizing.
+Add a semantic token to `globals.css` before using a new color. Name the role, not the module.
 
-Use semantic tokens (for example, `surface`, `text-muted`, `action-primary`) rather than module-specific color literals. Exact token names should match the existing frontend conventions after audit.
+Expected next roles, still on the stone/sand base:
 
-## 4. Color and themes
+- `danger`, `warning`, and `success` for real status, each with an icon or text so color is not the only signal
+- `focus`, if it ever differs from `foreground`
 
-Support light and dark themes. Theme selection should be consistent across the global shell and all modules.
+Do not add per-module accent colors. Charts use the same roles and a legend.
 
-The final palette should be evaluated for:
+Contrast for text and controls should meet WCAG AA against the paired surface. Check both themes when a token changes.
 
-- Text and UI contrast.
-- Data visualization legibility.
-- Status differentiation.
-- Color-vision accessibility.
-- Image and illustration compatibility.
-- Long-session comfort.
+## 5. Type, space, and shape
 
-Do not assign meaning to a color without documenting it. Do not rely on red/green alone to distinguish states.
+Hierarchy is size and weight on the same family:
 
-Module accent colors, if used, must be subordinate to the shared semantic palette and must not reduce contrast.
+- Page title
+- Section heading
+- Body
+- Support text (`text-muted`)
+- Compact data and labels
 
-## 5. Typography
+Avoid a new size for every screen. Support browser zoom.
 
-Use a readable, widely available type system suitable for dense information and long-form content. Define a consistent hierarchy for:
+Spacing uses Tailwind's scale. Page gutters stay consistent between modules. Dense tables may tighten padding. They still use the same tokens.
 
-- Page title.
-- Section heading.
-- Subsection heading.
-- Body.
-- Supporting text.
-- Labels.
-- Numeric/data values.
-- Code or technical metadata, if shown.
+Corners and borders stay quiet. The shell already uses a small radius on the skip link (`0.5rem`). Match that unless a component spec says otherwise. Shadows are rare. A surface change is usually enough.
 
-Avoid excessive font-size variation. Support browser zoom and user text scaling.
+## 6. Layout
 
-## 6. Layout and responsive behavior
+Follow the shell in [UX.md](UX.md):
 
-Establish shared layout primitives and breakpoints based on the actual application and tested devices.
+- Desktop: collapsible global navigation, module content in the remaining width.
+- Phone: bottom bar with at most five global destinations, sheets for drawer and search.
+- Forms: a readable measure, not the full ultra-wide window.
+- Tables: on a narrow screen, stack rows or allow a labeled horizontal scroll. Do not shrink text to fit a desktop grid.
 
-The system should define:
+Breakpoints come from the layout, not from one phone model. Tailwind's defaults are the starting point.
 
-- Global shell dimensions.
-- Content max-widths.
-- Sidebar and mobile navigation behavior.
-- Standard page gutters.
-- Grid and widget sizing.
-- Form widths and spacing.
-- Modal/sheet sizing.
-- Dense data layouts and safe horizontal overflow behavior.
+## 7. Icons
 
-Use content-driven breakpoints where possible. Avoid hardcoding assumptions that only fit one phone or desktop resolution.
+**Lucide React** (`lucide-react`) is the only icon set.
 
-## 7. Components and states
+- Import named icons from `lucide-react`.
+- Decorative icons are `aria-hidden`.
+- Icons that are the only content of a control have an accessible name.
+- One stroke width and a small set of sizes (16, 20, 24). Do not mix filled icon packs.
+- Manifest `icon` values are Lucide names (`book-open`, `shopping-cart`), not SVG files checked into each module.
 
-Every shared component should define its visual states, including where relevant:
+The dependency is not in `apps/web` yet. Add it when the first icon is implemented. Do not introduce Heroicons, Font Awesome, or inline one-off SVGs for the same job.
 
-- Default.
-- Hover.
-- Focus-visible.
-- Active/pressed.
-- Disabled.
-- Loading.
-- Selected.
-- Invalid/error.
-- Read-only.
-- Restricted.
+## 8. Motion
 
-Component structure and behavioral contracts are described in `COMPONENTS.md`. This document owns the shared visual tokens and styling rules.
+Short transitions for open, close, and move. No animation that blocks a task. Honor `prefers-reduced-motion`.
 
-## 8. Data visualization and health information
+## 9. Module rules
 
-Charts, measurements, trends, and progress indicators must prioritize legibility and context.
+- Components in `@vita/ui` consume tokens. Modules compose those components ([COMPONENTS.md](COMPONENTS.md)).
+- A module MUST NOT copy `globals.css` into its own palette.
+- A new token needs a row in the table in section 2 and a reason.
+- Theme changes are global. A module does not offer its own light/dark switch.
+- Status colors always have a text or icon companion.
 
-- Label units clearly.
-- Provide text alternatives or summaries for charts.
-- Avoid implying clinical meaning beyond the data.
-- Distinguish missing data from zero.
-- Avoid alarming visual treatments for ordinary variation.
-- Use consistent scales and legends.
-- Do not rely on color alone.
+## 10. Accessibility
 
-## 9. Icons and imagery
-
-Use a consistent icon family and sizing system. Icons that perform actions need accessible labels or text alternatives. Decorative icons should not create redundant screen-reader output.
-
-Illustrations and imagery should support comprehension and empty states. Avoid mixing unrelated illustration styles across modules.
-
-## 10. Motion
-
-Use motion sparingly for navigation transitions, opening/closing surfaces, state changes, and feedback. Define durations and easing centrally. Respect reduced-motion preferences and avoid animation that delays task completion.
-
-## 11. Accessibility requirements
-
-The design system MUST support:
-
-- WCAG-aligned contrast targets appropriate to text and controls.
-- Keyboard operation and visible focus.
-- Screen-reader labels and semantic hierarchy.
-- Touch targets appropriate for mobile use.
-- Zoom and text scaling.
+- Contrast as in section 4.
+- Visible `:focus-visible`.
+- Labels on inputs and icon buttons.
+- Touch targets at least 44 by 44 CSS pixels for primary controls.
+- Text can grow with the browser.
 - Reduced motion.
-- Non-color status cues.
-- Clear validation and error messaging.
+- Empty, error, and restricted states have sentences, not only color.
 
-Accessibility behavior must be tested in components, not left to individual module authors.
+Component behavior is tested in `@vita/ui`, not re-decided in each module.
 
-## 12. Implementation rules
+## 11. Related documents
 
-- Tokens are the source of truth for visual values.
-- Shared components should use tokens.
-- Modules MUST NOT fork core button, form, dialog, card, or navigation styles without an approved reason.
-- New tokens require documentation and a clear use case.
-- Theme changes must propagate through every module.
-- Visual regression checks SHOULD cover key global components and representative module screens.
-
-## 13. Open design decisions
-
-The project owner should review and approve:
-
-- Brand direction and logo treatment.
-- Final light and dark palettes.
-- Typeface and type scale.
-- Icon library and conventions.
-- Corner-radius and elevation style.
-- Module accent-color policy.
-- Illustration and imagery direction.
-- Density options for data-heavy screens.
-
-## 14. Related documents
-
-- `UX.md` defines user-facing behavior and responsive navigation.
-- `COMPONENTS.md` defines shared components and their interaction contracts.
-- `ARCHITECTURE.md` defines platform services that provide data and state to the interface.
+- [UX.md](UX.md) — when surfaces appear, including disabled, locked, and hidden.
+- [COMPONENTS.md](COMPONENTS.md) — which components exist and who owns them.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — shell and workspace services behind the UI.

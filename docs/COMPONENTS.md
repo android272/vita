@@ -1,246 +1,140 @@
 # Vita Shared UI Components
 
-> **Status:** Foundational proposal for repository review  
-> **Purpose:** Define the reusable component system used by Vita Core and every module.  
-> **Scope:** Component responsibilities, contracts, states, accessibility, and ownership—not a final component-library implementation.
+> **Status:** Accepted component specification, reconciled on 2026-12-21 with `@vita/ui`.
+> **Look:** [UI.md](UI.md). **Behavior:** [UX.md](UX.md). **Registration:** [MODULES.md](MODULES.md).
 
-## 1. Goals
+## 1. Package
 
-The shared component system ensures independently developed modules look and behave like parts of one product.
+Shared interface components live in `packages/ui` (`@vita/ui`). The web app already depends on it. Modules import from `@vita/ui` instead of copying markup.
 
-It should:
+Exported today:
 
-- Reduce duplicated UI logic.
-- Provide accessible, tested interaction patterns.
-- Enforce consistent visual tokens and responsive behavior.
-- Separate platform components from domain-specific module components.
-- Make it straightforward for Grok Build to create new screens without inventing new primitives.
+| Export                                                 | Role                            |
+| ------------------------------------------------------ | ------------------------------- |
+| `AppShellFrame`                                        | Page frame and status region    |
+| `ModuleNav`, `shellNavLinks`, `linksForEnabledModules` | Navigation from enabled modules |
+| `EmptyState`                                           | First-use and no-results        |
+| `ErrorState`                                           | Recoverable error               |
+| `LoadingState`                                         | Loading                         |
+| `Placeholder`                                          | Unbuilt module destination      |
 
-The actual framework and component-library conventions must be discovered from the repository before implementation.
+`classes` in `packages/ui/src/classes.ts` joins class names. Prefer it to string concatenation.
 
-## 2. Component layers
+New shared components go in this package with a test next to them (`*.test.tsx`, Vitest, Testing Library). Domain components (a recipe ingredient editor, a pantry row) stay in the module and compose these primitives.
 
-### Platform shell components
+Icons inside shared components use Lucide React, as [UI.md](UI.md) specifies. Colors use the stone/sand tokens. No module forks the button, dialog, or nav styles.
 
-Owned by Vita Core:
+## 2. Layers
 
-- Application shell.
-- Global header/sidebar/mobile navigation.
-- App drawer.
-- App switcher.
-- Universal search/command palette.
-- Notifications surface.
-- User/profile menu.
-- Global settings navigation.
+**Shell (Core).** `AppShellFrame`, global navigation, app drawer, app switcher, command palette, settings entry, profile. The shell does not own recipe or pantry state.
 
-### Shared interaction components
+**Shared controls (design system).** Buttons, icon buttons, links, inputs, selects, checkboxes, switches, field errors, tabs, menus, dialogs, sheets, toasts, loading, empty, error, restricted, pagination, filters.
 
-Owned by the shared design system:
+**Layout.** Page header, section header, cards, lists, tables, responsive grids.
 
-- Buttons and icon buttons.
-- Links and navigation items.
-- Inputs, textareas, selects, checkboxes, radio controls, switches.
-- Form field wrappers and validation messages.
-- Tabs and segmented controls.
-- Menus, popovers, tooltips.
-- Dialogs, drawers, sheets.
-- Toasts and inline alerts.
-- Loading indicators and skeletons.
-- Empty, error, and restricted states.
-- Pagination and filter controls.
+**Dashboard.** Canvas, widget frame, widget empty/error/restricted states.
 
-### Content and layout components
+**Domain.** Module-owned, built from the layers above.
 
-- Page header and section header.
-- Cards and panels.
-- Lists and list rows.
-- Data tables.
-- Detail layouts.
-- Responsive grids.
-- Split panes.
-- Breadcrumbs where useful.
-- Badges and status indicators.
-- Avatar/person indicators where appropriate.
+Controls that are not in `@vita/ui` yet are still specified here so a module does not invent a one-off. Add the primitive to the package when the first screen needs it.
 
-### Dashboard components
+## 3. Contract for a shared component
 
-- Dashboard canvas/grid.
-- Widget container.
-- Widget header/actions.
-- Widget configuration surface.
-- Widget resize/reorder affordances.
-- Widget loading, empty, error, and restricted states.
+Document, in the component file or its test name:
 
-### Module-level domain components
+- Purpose and when not to use it.
+- Props, including controlled value and change handler where it edits state.
+- Keyboard behavior and focus.
+- Loading, empty, error, and disabled rendering.
+- Accessible name.
 
-Modules may create domain-specific components (for example, recipe ingredient editor, pantry inventory row, exercise anatomy selector). These should compose shared primitives rather than duplicate platform components.
+Avoid two props that do the same thing.
 
-## 3. Component contract
+## 4. Navigation components
 
-Every shared component should document:
+### App shell
 
-- Purpose and appropriate use.
-- API/props and controlled/uncontrolled behavior.
-- Events/callbacks.
-- Keyboard behavior.
-- Focus management.
-- Responsive behavior.
-- Visual states.
-- Accessibility semantics.
-- Loading/error/empty behavior where applicable.
-- Testing requirements.
+`AppShellFrame` is the persistent frame. Module pages render in it. It does not fetch domain records.
 
-Avoid adding props that expose implementation details or create multiple ways to perform the same operation.
+### Module nav today
 
-## 4. Navigation and application components
+`ModuleNav` lists Home plus every enabled module from `GET /modules`. That matches the current shell ([UX.md](UX.md) section 2).
 
-### Application shell
+Target behavior, when the drawer lands:
 
-Provides the persistent Vita frame and global navigation. It must not own module-specific domain state.
+- Main nav shows Home, pinned modules, and an entry that opens the drawer.
+- `linksForEnabledModules` is not the long-term phone tab bar.
+- The drawer lists modules the user may discover. It omits disabled modules, modules that user has hidden, and it does not treat locked as disabled.
+- The switcher lists workspaces, not the full catalog, and restores `WorkspaceState`.
 
-### App drawer
+Do not add a second nav implementation in `apps/web` that re-filters modules with different rules. Extend `@vita/ui`.
 
-Displays accessible applications, categories, favorites, and recent applications. It must respect installation, enablement, visibility, and authorization state.
+### Breadcrumbs
 
-### App switcher
+Use them when they help. Browser back, in-module back, return to list, and app switch are different controls.
 
-Displays recent or active application workspaces and returns the user to the saved workspace. It must not be confused with the app drawer. Switching applications must not silently reset or discard module state.
+## 5. Command palette
 
-### Module header/navigation
+The palette component:
 
-Provides the module identity and its internal navigation. Modules may customize the content and navigation structure but should use common patterns and shared tokens.
+- Focuses its input when opened.
+- Groups apps, destinations, records, commands, and settings.
+- Moves with the keyboard.
+- Shows why a command needs more context.
+- Confirms destructive commands.
+- Renders empty, loading, and no-results states.
 
-### Breadcrumbs and back navigation
+Core matches, authorizes, and dispatches. The component MUST NOT call a module handler directly.
 
-Use only where they improve orientation. Browser back, in-module back, return-to-list, and app switching are distinct actions and must not be conflated.
+## 6. Forms
 
-## 5. Universal search and command palette
+Shared fields include label, optional help, required marker, error text, and pending/saved status. Modules compute domain validation. The field renders it.
 
-The palette should support:
+Client checks are not the security check. The API still validates.
 
-- Search input with keyboard focus management.
-- Grouped results (apps, destinations, records, commands, settings).
-- Alias/fuzzy matching supplied by Core.
-- Context-aware command suggestions.
-- Keyboard navigation and selection.
-- Clear descriptions and context requirements.
-- Permission-aware unavailable states.
-- Confirmation for consequential actions.
-- Empty, loading, and no-results states.
+Dirty forms participate in the unsaved-work prompt from [UX.md](UX.md). Draft persistence is `sessionStorage` for non-sensitive values only. Shared form components MUST NOT write `localStorage`.
 
-The component presents results and user interaction. Core owns matching, authorization, context resolution, and command dispatch. A UI component must never directly execute an arbitrary module handler without going through the platform dispatcher.
+## 7. Dialogs and sheets
 
-## 6. Forms and data entry
+Dialogs are for short decisions. Sheets are for secondary context. Full pages are for long editing.
 
-Shared form components should support:
+Overlays move focus in, restore it on close, close on Escape when that cannot discard work silently, and block the page behind them when they are modal. On a phone they fit the viewport. Destructive buttons say what will be deleted.
 
-- Labels and help text.
-- Required/optional indication.
-- Validation and error summaries.
-- Accessible field descriptions.
-- Pending/saving/saved/error states.
-- Dirty/unsaved-change detection.
-- Keyboard and touch operation.
-- Consistent field spacing and responsive layout.
+## 8. Widgets
 
-Modules own domain validation rules; shared form components render the resulting state consistently.
+The dashboard canvas owns position and size. The widget frame owns title, actions, and the loading, empty, error, and restricted states. The module fills the ready state.
 
-Never rely exclusively on client-side validation for security or data integrity.
+Data arrives from the widget provider. The frame does not query the API on its own and does not assume a configured widget is allowed. Restricted means the viewer cannot see the rows. It does not name those rows.
 
-## 7. Dialogs, drawers, and sheets
+## 9. Feedback
 
-Use dialogs for focused decisions or short tasks, drawers/sheets for contextual secondary surfaces, and full pages for substantial workflows.
+Use `EmptyState`, `ErrorState`, and `LoadingState` before adding another pattern. Add a restricted state beside them when a screen can be forbidden without being empty.
 
-All overlay components must:
+Messages say what happened and what to do next. They do not include stack traces, connection strings, or the body of a record the caller cannot see.
 
-- Manage focus on open and restore it on close.
-- Support Escape/dismissal where safe.
-- Prevent background interaction when modal.
-- Have accessible names and descriptions.
-- Avoid accidental dismissal of unsaved work.
-- Fit mobile screens and account for device safe areas.
+## 10. Tables and lists
 
-Destructive actions require clear language and an appropriate confirmation pattern.
-
-## 8. Dashboard and widget components
-
-The dashboard canvas owns layout and placement behavior. A widget owns its content and configuration interface.
-
-Widget containers should provide a consistent frame, title, optional description, actions, loading/error/empty/restricted states, and resize/reorder affordances where supported.
-
-Widget data must arrive through the authorized widget data contract. The component must not query module databases or assume that a user can access data merely because a widget is configured.
-
-## 9. Feedback and status components
-
-Define shared patterns for:
-
-- Success confirmation.
-- Warning.
-- Error.
-- Informational notice.
-- Inline validation.
-- Loading and progress.
-- Empty states.
-- Permission-restricted states.
-- Offline or unavailable service states.
-
-Messages should explain what happened and what the user can do next. Avoid exposing internal stack traces or private record details.
-
-## 10. Tables, lists, and dense information
-
-Data-heavy modules need consistent patterns for sorting, filtering, selection, pagination, and responsive overflow.
-
-On mobile, prefer an appropriate stacked/list representation over forcing an unreadable desktop table into a narrow viewport. Preserve labels and context when changing layout.
+Sorting, filtering, and paging use shared controls. On a narrow viewport, prefer a stacked list with visible labels over a squeezed table. Selection state is text plus a selected style, not color alone.
 
 ## 11. Accessibility baseline
 
-Shared components MUST provide:
+Shared components use semantic elements, keyboard operation, visible focus from the global `:focus-visible` rule, accessible names, and focus return for overlays. Asynchronous errors use a method screen readers can observe (`ErrorState` text is in the page, not only a color). Primary targets stay at least 44 by 44 CSS pixels. Reduced motion is respected.
 
-- Semantic HTML or equivalent accessible roles.
-- Keyboard operation.
-- Visible focus.
-- Correct accessible names and descriptions.
-- Focus management for overlays.
-- Screen-reader announcements for asynchronous feedback when appropriate.
-- Adequate contrast and touch targets.
-- Reduced-motion support.
+A component is unfinished until its test covers the keyboard path and the empty or error state it claims to support.
 
-A component is not complete until accessibility behavior is tested.
+## 12. Theme and icons
 
-## 12. Testing and quality
+Components read `bg-background`, `text-foreground`, `text-muted`, `bg-surface`, and `border-line`. They look correct in light, dark, and system because those utilities follow the variables in [UI.md](UI.md). They do not read `prefers-color-scheme` themselves.
 
-Shared components should have:
+Icons are Lucide components with `aria-hidden` when the control already has text, or an accessible name when the icon is the control.
 
-- Unit tests for state and interaction.
-- Accessibility checks.
-- Keyboard interaction tests.
-- Responsive visual tests.
-- Loading/error/disabled state tests.
-- Regression coverage for global navigation and overlays.
+## 13. Changes
 
-Modules should prefer shared components and add domain-specific tests for their composition.
+`@vita/ui` is Core. A breaking prop change updates this document and the `vita-ui-development` skill, and migrates callers in the same PR. Modules do not copy a component locally to avoid a shared fix.
 
-## 13. Ownership and change management
+## 14. Related documents
 
-The shared component library is owned by Vita Core/design-system maintainers. Modules may propose additions but should not fork a component locally to avoid a platform-level fix.
-
-A breaking component API change requires a migration plan and updates to module-development skills and examples.
-
-## 14. Open decisions
-
-Audit the existing frontend and decide:
-
-- Existing component framework/library and styling system.
-- Whether a shared component package already exists.
-- Token implementation and theme mechanism.
-- Icon library.
-- Accessibility test tooling.
-- Visual regression tooling.
-- Component documentation/storybook approach, if justified.
-
-## 15. Related documents
-
-- `UX.md` defines when and why components are used.
-- `UI.md` defines visual tokens and styling.
-- `ARCHITECTURE.md` defines the services behind navigation, commands, widgets, and search.
-- `MODULES.md` defines how modules contribute routes and UI capabilities.
+- [UX.md](UX.md) — drawer, switcher, workspace, disabled, locked, hidden.
+- [UI.md](UI.md) — tokens, theme setting, Lucide.
+- [MODULES.md](MODULES.md) — how a module registers routes and widgets.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — the services behind the shell.

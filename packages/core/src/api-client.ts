@@ -34,7 +34,7 @@ export { ApiClientError, isAbortError };
 /**
  * Hand-written Vita API client.
  * The API does not publish an OpenAPI document, so this client is maintained
- * against the JSON returned by the API (see docs/modules.md and docs/auth.md).
+ * against the JSON returned by the API (see docs/MODULES.md and docs/auth.md).
  */
 
 /** Same rule as the module registry: lowercase kebab-case. */
