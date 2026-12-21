@@ -19,16 +19,26 @@ export {
 } from './command.js';
 export { MODULE_MANIFEST_DEFAULTS } from './defaults.js';
 export {
+  EVENT_PAYLOAD_TYPES,
   EVENT_SENSITIVITIES,
+  isEventPayloadType,
   type EventContract,
+  type EventPayloadType,
   type EventSensitivity,
   type ModuleEventDeclarations,
 } from './event.js';
+export {
+  SHOPPING_ITEM_PURCHASED_EVENT,
+  SHOPPING_ITEM_PURCHASED_FIELDS,
+  type ShoppingItemPurchasedPayload,
+} from './shopping-item-purchased.js';
 export {
   LUCIDE_ICON_PATTERN,
   MAX_MODULE_ID_LENGTH,
   MODULE_ID_PATTERN,
   PERMISSION_ID_PATTERN,
+  isEventNameForModule,
+  isIdempotencyKey,
   isLucideIconName,
   isModuleId,
   isPermissionId,

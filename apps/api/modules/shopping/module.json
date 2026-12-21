@@ -14,5 +14,29 @@
   "widgets": [],
   "searchProviders": [],
   "settings": [],
-  "events": { "publishes": [], "subscribes": [] }
+  "events": {
+    "publishes": [
+      {
+        "name": "shopping.item.purchased",
+        "version": 1,
+        "moduleId": "shopping",
+        "payloadSchema": {
+          "eventId": "string",
+          "householdId": "string",
+          "actorUserId": "string",
+          "shoppingItemId": "string",
+          "foodId": { "type": "string", "nullable": true },
+          "name": "string",
+          "quantity": "number",
+          "unit": "string",
+          "locationId": { "type": "string", "nullable": true },
+          "sourceModule": "string",
+          "restockRequested": "boolean"
+        },
+        "sensitivity": "identifiers-only",
+        "idempotency": "eventId"
+      }
+    ],
+    "subscribes": []
+  }
 }

@@ -62,11 +62,21 @@ This job exists so the runner can be tested. It is not a product feature. Later 
 
 Redis must use `maxmemory-policy noeviction`, or it can delete queue data. That is already the Redis default. The Compose Redis service sets it explicitly.
 
+## Event delivery
+
+Versioned events use this same Redis connection. The queue name is `events`, the prefix is `vita`, and the job name is `deliver`. PostgreSQL stays the source of truth. Redis only holds the queue.
+
+A subscriber that sets `delivery` to `async` is enqueued here. The job data records the principal or a named system identity, the household, the operation, and the idempotency key. The worker calls `AuthorizationService` again unless that handler names a `systemPolicy`. A denial finishes the job without running the handler and without a retry. A payload that fails the event contract fails the job once and is not retried. Any other handler error fails the attempt. BullMQ tries that job 3 times with exponential backoff.
+
+The idempotency key is stored in the API process after the handler succeeds, so a retry or a second delivery runs the effect once until the process restarts. The receipt is not kept in Redis.
+
+Inline handlers do not use this queue. They retry 3 times in the process. See [MODULES.md](MODULES.md) section 9.
+
 ## Tests
 
 `pnpm test` does not need a running Redis. It covers URL parsing, the example processor, health reports, and the startup log when a connection to Redis is refused.
 
-`pnpm test:jobs` needs Redis. It enqueues an echo job and waits for the worker to process it, and it checks that an empty message fails.
+`pnpm test:jobs` needs Redis. It enqueues an echo job and waits for the worker to process it, and it checks that an empty message fails. It also delivers an event job, checks that a retry still applies the effect once, and checks that a disabled module does not run the handler.
 
 ```bash
 docker compose up -d redis
