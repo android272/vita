@@ -52,5 +52,6 @@ describe('webCorsOptions', () => {
     expect(allow(undefined)).toBe(false);
     expect(webCorsOptions(undefined).credentials).toBe(true);
     expect(webCorsOptions(undefined).methods).toContain('GET');
+    expect(webCorsOptions(undefined).methods).toContain('PUT');
   });
 });

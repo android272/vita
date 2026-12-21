@@ -3,7 +3,15 @@ import type { INestApplication } from '@nestjs/common';
 /** Browser origin used when WEB_ORIGIN is unset. Matches the dev web port. */
 export const DEFAULT_WEB_ORIGIN = 'http://localhost:3000';
 
-const METHODS = ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] as const;
+const METHODS = [
+  'GET',
+  'HEAD',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'OPTIONS',
+] as const;
 
 /**
  * CORS options for the household web app.
