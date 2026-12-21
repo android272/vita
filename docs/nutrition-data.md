@@ -72,3 +72,15 @@ There is no list or search route. Search is issue #23.
 `POST /foods` with `{ "name": "White vinegar", "category": "cleaning supplies" }` is a valid custom food. `category` can be any short text, including values that are not USDA food groups. `source` other than `USER`, `sourceId`, and domain fields (`tags`, `domain`, `edible`) are rejected rather than stored.
 
 Shared HTTP types are `FoodRecord`, `CreateFoodInput`, and `UpdateFoodInput` in `@vita/types`.
+
+## Calculation
+
+`calculateRecipeNutrition` in `@vita/core` turns foods, ingredient quantities, and a serving count into per-recipe and per-serving nutrient totals. It is pure: it does not read the database, the filesystem, or the network, and it does not call USDA. A `FoodRecord` can be passed as a food. Callers add `densityGramsPerMilliliter` only when the food has no volume portion and they know the density in grams per milliliter.
+
+Nutrient amounts are stored per 100 g. The function converts each ingredient to grams, then scales those amounts.
+
+- Mass units (`mg`, `g`, `kg`, `oz`, `lb`, including aliases such as `pound`) convert with `@vita/units` `convert`.
+- Volume units convert with a matching `FoodPortion`. The portion's gram weight and volume are the density passed to `convert`. A portion in another volume unit still matches, because both sides are volume. When several portions disagree, an exact unit match wins if those matches agree. Disagreeing matches are reported and not guessed. A portion description such as `1 cup`, with no volume fields, counts as that portion's gram weight. If no portion matches, `densityGramsPerMilliliter` is used. Vita does not assume a density, including the density of water.
+- Count units (`each`, `pinch`, `dash`, `clove`, `slice`) and other portion names use the matching portion's `gramWeight`. A description such as `2 slices` is the weight of two of that portion. Portion ids match before descriptions.
+
+The result status is `complete` or `partial`. `complete` means every ingredient was included and the serving count was usable. A partial result lists every problem in `issues` and on the ingredient: missing food, duplicate food, non-positive or non-finite quantity, unknown unit, length unit, volume with no portion and no density, unknown or ambiguous portion, invalid portion or density, missing or invalid nutrient, or an invalid serving count. Ingredients that cannot be converted are left out of the totals. A nutrient line is `partial` when any ingredient did not contribute to it, including an ingredient that failed earlier, so a total is never presented as complete when something was skipped. Invalid servings still return per-recipe totals and set per-serving totals to null. Amounts are binary64 numbers, the same kind `@vita/units` returns, and are not rounded for display.

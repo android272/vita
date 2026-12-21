@@ -21,9 +21,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@vita/types": "workspace:*"
+    "@vita/types": "workspace:*",
+    "@vita/units": "workspace:*"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "eslint": "^10.16.0",
     "typescript": "^6.0.3",
     "vite": "^8.4.2",

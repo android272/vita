@@ -220,7 +220,13 @@ importers:
       '@vita/types':
         specifier: workspace:*
         version: link:../types
+      '@vita/units':
+        specifier: workspace:*
+        version: link:../units
     devDependencies:
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
       eslint:
         specifier: ^10.16.0
         version: 10.16.0(jiti@2.7.0)
