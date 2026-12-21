@@ -402,6 +402,35 @@ describe('createApiClient', () => {
     await expect(client.getFood('not-a-uuid')).rejects.toThrow(
       /must be a UUID/,
     );
+
+    const page = {
+      query: 'vinegar',
+      source: 'USER',
+      limit: 20,
+      offset: 0,
+      total: 1,
+      foods: [{ ...food, name: 'White vinegar' }],
+    };
+    calls.length = 0;
+    const searchFetch: ApiFetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      return jsonResponse(page);
+    };
+    const searchClient = createApiClient({
+      baseUrl: 'http://localhost:3001',
+      fetch: searchFetch,
+    });
+    await expect(
+      searchClient.searchFoods({
+        q: 'vinegar',
+        source: 'USER',
+        limit: 20,
+      }),
+    ).resolves.toEqual(page);
+    expect(calls[0]?.url).toBe(
+      'http://localhost:3001/foods?q=vinegar&source=USER&limit=20',
+    );
+    expect(calls[0]?.init?.method).toBe('GET');
   });
 });
 

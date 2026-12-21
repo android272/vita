@@ -87,6 +87,33 @@ export interface CreateFoodInput {
 }
 
 /**
+ * `GET /foods?q=`. `source`, `limit`, and `offset` are optional.
+ * `householdId`, when present, must match the session. It does not
+ * choose which household's foods are searched.
+ */
+export interface FoodSearchQuery {
+  q: string;
+  source?: FoodSource;
+  limit?: number;
+  offset?: number;
+  householdId?: string;
+}
+
+/**
+ * One page of `GET /foods`. `source` is null when the request did not
+ * filter by source. `foods` is empty when the page is past the end.
+ * Soft-deleted foods and another household's custom foods are omitted.
+ */
+export interface FoodSearchPage {
+  query: string;
+  source: FoodSource | null;
+  limit: number;
+  offset: number;
+  total: number;
+  foods: FoodRecord[];
+}
+
+/**
  * `PATCH /foods/:id`. Omitted fields stay as they are.
  * `nutrients` or `portions`, when present, replace the whole set.
  * An empty array clears that set.

@@ -10,8 +10,10 @@ import {
   Post,
   Query,
   Req,
+  UseGuards,
 } from '@nestjs/common';
-import type { FoodRecord } from '@vita/types';
+import type { FoodRecord, FoodSearchPage } from '@vita/types';
+import { AuthGuard } from '../auth/auth.guard.js';
 import { readClientHouseholdId } from '../authorization/client-household.js';
 import {
   claimFromHouseholdQuery,
@@ -26,16 +28,40 @@ import { rethrowFood } from './food-http.js';
 import { FoodService } from './food.service.js';
 
 /**
- * Custom foods and reads of the shared catalog.
+ * Custom foods, reads, and search of the shared catalog.
  * Imported USDA_FDC and VITA foods can be read and cannot be changed here.
- * There is no list or search route; that is issue #23.
+ * `AuthGuard` requires a session. `AuthorizationService` allows a read
+ * when recipes, pantry, or the food log is enabled for the household.
  */
 @Controller('foods')
+@UseGuards(AuthGuard)
 export class FoodsController {
   constructor(
     private readonly foods: FoodService,
     private readonly access: CatalogAuthorizer,
   ) {}
+
+  @Get()
+  async search(
+    @Req() request: { user?: unknown },
+    @Query() query: { [key: string]: unknown },
+  ): Promise<FoodSearchPage> {
+    try {
+      const actor = await this.access.authorize(
+        request,
+        'read',
+        claimFromHouseholdQuery(query.householdId),
+      );
+      return await this.foods.search(actor, {
+        q: query.q,
+        source: query.source,
+        limit: query.limit,
+        offset: query.offset,
+      });
+    } catch (error: unknown) {
+      rethrowFood(error);
+    }
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)

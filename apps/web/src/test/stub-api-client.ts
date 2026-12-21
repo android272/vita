@@ -27,6 +27,7 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     setInstanceUnitDefaults: unimplemented('setInstanceUnitDefaults'),
     setModuleUnitDefaults: unimplemented('setModuleUnitDefaults'),
     createFood: unimplemented('createFood'),
+    searchFoods: unimplemented('searchFoods'),
     getFood: unimplemented('getFood'),
     updateFood: unimplemented('updateFood'),
     deleteFood: unimplemented('deleteFood'),

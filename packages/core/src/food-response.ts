@@ -1,4 +1,9 @@
-import { isFoodSource, type FoodRecord } from '@vita/types';
+import {
+  isFoodSource,
+  type FoodRecord,
+  type FoodSearchPage,
+  type FoodSource,
+} from '@vita/types';
 import { ApiClientError } from './api-error.js';
 
 export function parseFoodRecord(
@@ -59,6 +64,68 @@ export function parseFoodRecord(
     createdAt: readString(value.createdAt, 'createdAt', label, url, status),
     updatedAt: readString(value.updatedAt, 'updatedAt', label, url, status),
   };
+}
+
+export function parseFoodSearchPage(
+  value: unknown,
+  url: string,
+  status: number,
+): FoodSearchPage {
+  const label = 'GET /foods';
+  if (!isRecord(value)) {
+    throw new ApiClientError(`${label} returned a body that is not a page.`, {
+      status,
+      url,
+    });
+  }
+  if (!Array.isArray(value.foods)) {
+    throw new ApiClientError(`${label} returned foods that are not a list.`, {
+      status,
+      url,
+    });
+  }
+  return {
+    query: readString(value.query, 'query', label, url, status),
+    source: readSearchSource(value.source, label, url, status),
+    limit: readCount(value.limit, 'limit', label, url, status),
+    offset: readCount(value.offset, 'offset', label, url, status),
+    total: readCount(value.total, 'total', label, url, status),
+    foods: value.foods.map((food) => parseFoodRecord(food, url, status, label)),
+  };
+}
+
+function readSearchSource(
+  value: unknown,
+  label: string,
+  url: string,
+  status: number,
+): FoodSource | null {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'string' || !isFoodSource(value)) {
+    throw new ApiClientError(`${label} returned an unknown food source.`, {
+      status,
+      url,
+    });
+  }
+  return value;
+}
+
+function readCount(
+  value: unknown,
+  field: string,
+  label: string,
+  url: string,
+  status: number,
+): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new ApiClientError(`${label} returned an invalid ${field}.`, {
+      status,
+      url,
+    });
+  }
+  return value;
 }
 
 function readNutrients(

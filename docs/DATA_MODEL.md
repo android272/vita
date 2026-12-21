@@ -119,6 +119,7 @@ Owner: the catalog service (Core). Issues #21 and #30.
 - Category and domain tags (`food` / `edible`, `apothecary`, `cleaning`, `brewing`, `supplement`, and later tags) live with the catalog. Phase 1 rows default to edible. Kitchen cookbook, pantry, and food log default to edible items. An explicit filter includes other tags.
 - USDA rows arrive through staging and a USDA translator ([DESIGN.md](../DESIGN.md) section 7.1). The running app does not call USDA. `NutritionImport` and the `Usda*` tables in `core.prisma` are that staging. [nutrition-ingestion.md](nutrition-ingestion.md) describes the three layers and the bulk importer that reads a local FoodData Central CSV directory, then calls the translator. Branded Foods stay off unless the import sets `includeBranded`.
 - Recipes, pantry, and the food log read this catalog. They do not read staging.
+- Search is `GET /foods?q=`. It reads this catalog, not staging. The full-text column and trigram index are added with that query. [nutrition-data.md](nutrition-data.md) describes the endpoint.
 
 ### 5.2 Storage locations and stock
 

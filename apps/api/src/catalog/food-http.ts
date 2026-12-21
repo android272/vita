@@ -5,8 +5,9 @@ import {
   HttpException,
   NotFoundException,
 } from '@nestjs/common';
-import { FoodReadOnlyError } from './food-source.js';
 import { InvalidFoodBodyError } from './food-body.js';
+import { InvalidFoodSearchError } from './food-search-query.js';
+import { FoodReadOnlyError } from './food-source.js';
 import {
   FoodNotFoundError,
   FoodSourceIdConflictError,
@@ -26,6 +27,7 @@ export function rethrowFood(error: unknown): never {
   }
   if (
     error instanceof InvalidFoodBodyError ||
+    error instanceof InvalidFoodSearchError ||
     error instanceof UnknownNutrientError
   ) {
     throw new BadRequestException(error.message);

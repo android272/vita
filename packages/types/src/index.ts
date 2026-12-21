@@ -375,6 +375,8 @@ export {
   type FoodPortionInput,
   type FoodPortionRecord,
   type FoodRecord,
+  type FoodSearchPage,
+  type FoodSearchQuery,
   type FoodSource,
   type UpdateFoodInput,
 } from './food.js';

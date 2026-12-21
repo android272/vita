@@ -10,11 +10,11 @@ The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls the pipelin
 source files  ->  staging (source shape)  ->  translator (plain code)  ->  Vita food tables
 ```
 
-| Layer            | What it holds                                                              | Who reads it                                    |
-| ---------------- | -------------------------------------------------------------------------- | ----------------------------------------------- |
-| Staging          | One source's files in that source's own columns, plus a record of the load | That source's translator                        |
-| Translation      | No tables. One TypeScript module per source                                | The import job, when it exists                  |
-| Vita food tables | `Food`, `Nutrient`, `FoodNutrient`, `FoodPortion`                          | Recipes, pantry, food log, and `GET /foods/:id` |
+| Layer            | What it holds                                                              | Who reads it                                                     |
+| ---------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Staging          | One source's files in that source's own columns, plus a record of the load | That source's translator                                         |
+| Translation      | No tables. One TypeScript module per source                                | The import job, when it exists                                   |
+| Vita food tables | `Food`, `Nutrient`, `FoodNutrient`, `FoodPortion`                          | Recipes, pantry, food log, `GET /foods/:id`, and `GET /foods?q=` |
 
 [nutrition-data.md](nutrition-data.md) is the catalog. This document is how rows get there.
 
