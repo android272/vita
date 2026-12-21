@@ -1,4 +1,4 @@
-import type { ApiClient } from '@vita/core';
+import type { ApiClient, JsonValue } from '@vita/core';
 
 function unimplemented(name: string): () => Promise<never> {
   return () => Promise.reject(new Error(`The test did not implement ${name}.`));
@@ -30,6 +30,26 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     getFood: unimplemented('getFood'),
     updateFood: unimplemented('updateFood'),
     deleteFood: unimplemented('deleteFood'),
+    getSetting: (key) => {
+      if (key !== 'core.theme') {
+        return Promise.reject(
+          new Error(`The test did not implement getSetting for ${key}.`),
+        );
+      }
+      return Promise.resolve({
+        key,
+        value: 'system',
+        source: 'default',
+        declaredScope: 'user',
+      });
+    },
+    setSetting: (key, value: JsonValue) =>
+      Promise.resolve({
+        key,
+        value,
+        source: 'user',
+        declaredScope: 'user',
+      }),
     ...overrides,
   };
 }
