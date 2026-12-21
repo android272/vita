@@ -4,16 +4,20 @@ import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AuthorizationModule } from './authorization/authorization.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
+import { CommandsModule } from './commands/commands.module.js';
 import { EventsModule } from './events/events.module.js';
 import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RegistryModule } from './registry/registry.module.js';
+import { SearchModule } from './search/search.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { SetupModule } from './setup/setup.module.js';
 import { UnitSystemModule } from './units/unit-system.module.js';
 import { UsersModule } from './users/users.module.js';
+import { WidgetsModule } from './widgets/widgets.module.js';
+import { WorkspaceModule } from './workspace/workspace.module.js';
 
 @Module({
   imports: [
@@ -23,11 +27,15 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     AuthorizationModule,
     CatalogModule,
+    CommandsModule,
     EventsModule,
     SetupModule,
     UsersModule,
     UnitSystemModule,
+    SearchModule,
     SettingsModule,
+    WidgetsModule,
+    WorkspaceModule,
   ],
   controllers: [AppController, HealthController],
   providers: [AppService, HealthService],

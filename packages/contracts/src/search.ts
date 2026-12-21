@@ -1,7 +1,7 @@
 /**
  * Search contract (docs/MODULES.md section 10).
  * The provider drops inaccessible rows before Core ranks them.
- * The destination resolver is code bound under `id` by a later registry.
+ * The provider function is code bound under `id`.
  */
 export interface SearchContract {
   /** `<moduleId>.<name>`. */

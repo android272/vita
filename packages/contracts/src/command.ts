@@ -34,8 +34,8 @@ export interface CommandContract {
   /** A permission id declared on the same manifest. */
   permission: string;
   /**
-   * Schema document stored for the server that will validate input.
-   * The dispatcher that reads it is a later wave.
+   * Flat field schema validated by the command dispatcher before the handler.
+   * See docs/MODULES.md section 2.8.
    */
   input: JsonObject;
   contextPolicy: CommandContextPolicy;

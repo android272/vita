@@ -39,11 +39,19 @@ export {
   PERMISSION_ID_PATTERN,
   isEventNameForModule,
   isIdempotencyKey,
+  isKebabId,
   isLucideIconName,
   isModuleId,
+  isModuleScopedName,
   isPermissionId,
 } from './ids.js';
-export { type JsonObject, type JsonValue } from './json.js';
+export {
+  copyJsonObject,
+  copyJsonValue,
+  isJsonValue,
+  type JsonObject,
+  type JsonValue,
+} from './json.js';
 export { ModuleManifestParseError } from './manifest-error.js';
 export { parseModuleManifest } from './parse-manifest.js';
 export {

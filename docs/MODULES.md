@@ -55,7 +55,7 @@ A v1 manifest that only has `id`, `name`, `description`, `version`, and `permiss
 
 `defaultEnabled` is not the instance's current enabled flag. That flag is `InstanceModule.enabled`. Core inserts a row from `defaultEnabled` only when no row exists. A later startup leaves the stored row alone.
 
-**Today** `GET /modules` returns those permission strings and does not authorize the caller. **Target** (section 8) is that the same strings are what `AuthorizationService` checks. Do not add a second permission vocabulary. The nine contract types are exported from `@vita/contracts`. The event bus is in the API (section 9). The registries behind commands, widgets, search, and settings are later waves.
+**Today** `GET /modules` returns those permission strings and does not authorize the caller. **Target** (section 8) is that the same strings are what `AuthorizationService` checks. Do not add a second permission vocabulary. The nine contract types are exported from `@vita/contracts`. The event bus (section 9), settings (`/settings/values`), and the command, widget, search, and workspace registries (section 2.8) are in the API.
 
 ### 2.2 Catalog
 
@@ -106,6 +106,8 @@ The "starts enabled" bit is `defaultEnabled` on that module's manifest. Kitchen 
 
 6. When the manifest declares events, export the handlers and add them to `apps/api/src/events/event-catalog.ts`. Startup fails if a declaration and a handler do not match. That file is the composition root. The bus does not special-case module ids.
 
+7. Commands, widgets, and search providers follow the same rule. Export the handler and list it in `apps/api/src/commands/command-catalog.ts`, `apps/api/src/widgets/widget-catalog.ts`, or `apps/api/src/search/search-catalog.ts`. A declaration without a handler, or a handler without a declaration, stops startup. Registering the same contract again is one entry. A failed bind does not leave a partial catalog.
+
 Set `defaultEnabled`. Omitted v2 fields use the defaults in section 2.1. Do not edit Core to name the new id.
 
 ### 2.4 Enable and disable HTTP
@@ -141,6 +143,25 @@ The target shell in [UX.md](UX.md) does not pin every enabled module into the ta
 ### 2.7 Stored enablement
 
 `InstanceModule` is the enablement table. UUID primary key, unique `moduleId`, `enabled`, nullable unit overrides, `createdAt`, `updatedAt`. No `deletedAt`. A catalog id that disappears is ignored and logged, not deleted. Column rules: [data-conventions.md](data-conventions.md).
+
+### 2.8 Command, widget, search, and workspace HTTP
+
+These routes are for the shell. They require a session (`401` when it is missing). The user and active household come from that session. A client `userId` is not accepted. A client `householdId` that does not match the session is `403`. Disabled modules are absent. Phase 1 does not apply Locked or Hidden here.
+
+| Method | Path                     | Behavior                                                                                                                                                   |
+| ------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/commands`              | Commands the member may run.                                                                                                                               |
+| GET    | `/commands/match?q=`     | Ranked matches. Does not run a command, including an exact or fuzzy match and including `confirm: true`.                                                   |
+| POST   | `/commands/:id/dispatch` | Runs one command after authorization, input validation, context policy, and confirm.                                                                       |
+| GET    | `/widgets`               | Widget definitions the member may load.                                                                                                                    |
+| POST   | `/widgets/:id/data`      | Provider data. States are `loading`, `empty`, `error`, `restricted`, and `ready`. Rows, titles, snippets, and counts the caller cannot access are omitted. |
+| GET    | `/search?q=`             | Ranked hits across providers. Aliases, singular and plural, and fuzzy matching. Forbidden rows are absent.                                                 |
+| GET    | `/workspace/:moduleId`   | Restored state, or `{ "status": "landing", "reason" }` when the saved JSON is invalid, an unknown version, or not allowed.                                 |
+| PUT    | `/workspace/:moduleId`   | Saves the signed-in user's `default` workspace for that module.                                                                                            |
+
+`input` and widget `configSchema` are flat field schemas. A field is `"string"`, `"number"`, or `"boolean"`, or `{ "type", "required", "nullable" }`. `required` defaults to true. `nullable` defaults to false. An empty object means there are no fields. Extra fields are rejected. A missing required command field returns `prompt` and does not run the handler. A widget config that fails validation or names another `configVersion` is discarded and the default is used.
+
+Dispatch of a disabled module's command, and data for a disabled module's widget, are `404`. Search does not query that module.
 
 ## 3. Application contract (target)
 
@@ -216,7 +237,7 @@ Recipes stay useful when Pantry is disabled. "Check pantry" is an optional integ
 
 ## 5. Workspace contract
 
-Core stores one `WorkspaceState` per user per module ([DATA_MODEL.md](DATA_MODEL.md)). The TypeScript shape is `WorkspaceContract` in `@vita/contracts`. The store is a later wave. The module provides:
+Core stores one `WorkspaceState` per user per module under `workspaceKey` `default` ([DATA_MODEL.md](DATA_MODEL.md)). `GET` and `PUT /workspace/:moduleId` read and write it for the signed-in user. The TypeScript shape is `WorkspaceContract` in `@vita/contracts`. The module provides:
 
 - `serialize()` → versioned JSON: destination, selected record, tabs, filters, sort, scroll.
 - `restore(json)` → validated state, or a safe landing when the version is unknown, the record is gone, or the caller is not allowed to see it.
@@ -244,7 +265,7 @@ A command id looks like `recipes.add-ingredient`.
 | `confirm`                    | true for destructive or hard-to-undo actions    |
 | handler                      | exported under `id`. Not a `module.json` field. |
 
-Those columns are `CommandContract` in `@vita/contracts`. `input` is a JSON object stored for the later dispatcher.
+Those columns are `CommandContract` in `@vita/contracts`. `input` is the flat field schema in section 2.8. The dispatcher validates it before the handler runs.
 
 Policies:
 
@@ -397,7 +418,7 @@ Other cross-module flows (meal plan → shopping generation, recipe cooked → s
 
 ## 10. Search contract
 
-A provider is `SearchContract`: `id` (`<moduleId>.<name>`), `moduleId`, `recordType`, `permission`, `fields`, and `aliases`. The destination resolver is code bound under `id` later, not a `module.json` field.
+A provider is `SearchContract`: `id` (`<moduleId>.<name>`), `moduleId`, `recordType`, `permission`, `fields`, and `aliases`. The provider function is code bound under `id`, not a `module.json` field. `GET /search` ranks the rows it returns.
 
 `search()` returns only rows the caller may open. Do not leak titles, snippets, or counts for hidden rows. Core applies fuzzy match, singular and plural, and ranking. Modules supply aliases and domain fields.
 

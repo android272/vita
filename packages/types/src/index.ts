@@ -321,6 +321,20 @@ export interface UserModulePrivacyState {
 }
 
 export {
+  WIDGET_DATA_STATES,
+  type CommandDispatchResponse,
+  type CommandMatchHit,
+  type CommandSummary,
+  type SearchHit,
+  type SearchResponse,
+  type WidgetDataResponse,
+  type WidgetDataRow,
+  type WidgetDataState,
+  type WidgetSummary,
+  type WorkspaceResponse,
+  type WorkspaceStateBody,
+} from './platform.js';
+export {
   FOOD_SOURCES,
   isFoodSource,
   type CreateFoodInput,
