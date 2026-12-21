@@ -2,9 +2,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthorizationRequest, PermissionResource } from '@vita/contracts';
 import { isAuthenticatedUser } from '../auth/auth-user.js';
 import { rethrowAsHttp } from '../registry/http-errors.js';
+import { CORE_SETTING_OWNER } from '../settings/setting-key.js';
 import {
   AuthorizationDeniedError,
   authorizationHttpException,
+  denyAuthorization,
   type AuthorizationAllowance,
   type AuthorizationDecision,
   type AuthorizationDenial,
@@ -91,6 +93,44 @@ export class AuthorizationService {
       moduleRegistered: moduleAccess.registered,
       moduleEnabled: moduleAccess.enabled,
       declaredPermissions: moduleAccess.permissions,
+      isActiveMember,
+    });
+  }
+
+  /**
+   * Check a Vita Core setting permission (`core.<name>`).
+   * `core` is not a product module and `authorize` still denies that id.
+   * `declaredPermissions` is the core settings catalog, not a client list.
+   * A core setting does not grant a product-module permission.
+   */
+  async authorizeCoreSetting(
+    request: AuthorizationRequest,
+    session: SessionAuthorization,
+    declaredPermissions: readonly string[],
+  ): Promise<AuthorizationDecision> {
+    if (request.userId.trim() === '') {
+      return this.policy.decide({
+        ...factsFor(request, session),
+        moduleRegistered: false,
+        moduleEnabled: false,
+        declaredPermissions: [],
+        isActiveMember: false,
+      });
+    }
+    if (request.moduleId !== CORE_SETTING_OWNER) {
+      return denyAuthorization({
+        reason: 'module-not-registered',
+        message: `Module ${request.moduleId} is not registered.`,
+        moduleId: request.moduleId,
+        permission: request.permission,
+      });
+    }
+    const isActiveMember = await this.membershipOf(request, session);
+    return this.policy.decide({
+      ...factsFor(request, session),
+      moduleRegistered: true,
+      moduleEnabled: true,
+      declaredPermissions,
       isActiveMember,
     });
   }

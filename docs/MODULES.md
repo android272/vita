@@ -128,7 +128,7 @@ Volume, weight, and length each have an instance default, `IMPERIAL` or `METRIC`
 
 `GET /settings/unit-system` requires a signed-in member. `PATCH /settings/unit-system` and `PATCH /settings/unit-system/modules/:id` require an instance admin. Module overrides live on `InstanceModule` and are null to inherit. `resolveUnitSystemForDimension` in `@vita/units` applies a recipe or item override, then the module override, then the instance default. Unknown module ids are `404`. Values other than `IMPERIAL` and `METRIC` are `400`.
 
-Those keys are the instance tier and the module tier of settings (section 11). Do not add a second unit store.
+Those keys are the instance tier and the module tier of unit settings (section 11). Do not add a second unit store. Other declared settings use `GET` and `PUT /settings/values/:key`. Unit keys are rejected there.
 
 ### 2.6 Web shell today
 
@@ -407,18 +407,20 @@ Disabled modules are absent for people they are disabled for. Hidden and locked 
 
 Four scopes:
 
-| Scope     | Examples                                              | Who writes                                |
-| --------- | ----------------------------------------------------- | ----------------------------------------- |
-| Instance  | Volume, weight, and length defaults                   | Instance admin                            |
-| Household | `shopping.restockPantry`                              | Instance admin in Phase 1 (one household) |
-| Module    | Per-module unit overrides on `InstanceModule`         | Instance admin                            |
-| User      | Theme (`appearance.theme`), pins, later privacy flags | That user                                 |
+| Scope     | Examples                                        | Who writes                                |
+| --------- | ----------------------------------------------- | ----------------------------------------- |
+| Instance  | Volume, weight, and length defaults             | Instance admin                            |
+| Household | `shopping.restockPantry`                        | Instance admin in Phase 1 (one household) |
+| Module    | Per-module unit overrides on `InstanceModule`   | Instance admin                            |
+| User      | Theme (`core.theme`), pins, later privacy flags | That user                                 |
 
-Precedence for non-security values: user, then module, then household, then instance. A user setting MUST NOT grant a permission or weaken shopping visibility.
+Precedence for non-security values starts at the declaration's scope and then walks toward instance, then the declared default: user, then module, then household, then instance. A user setting MUST NOT grant a permission or weaken shopping visibility, and it does not override a setting declared at a less specific scope.
 
-A declaration is `SettingsContract`: `key`, `scope`, `type`, `default`, `description`, and `writePermission`. Keys are `<moduleId>.<name>` or `core.<name>`, for example `shopping.restockPantry`. `type` is `boolean`, `string`, `number`, or `integer`, and `default` must match it. `writePermission` is a permission the same manifest declares.
+A declaration is `SettingsContract`: `key`, `scope`, `type`, `default`, `description`, and `writePermission`. Keys are `<moduleId>.<name>` or `core.<name>`, for example `shopping.restockPantry`. `type` is `boolean`, `string`, `number`, or `integer`, and `default` must match it. `writePermission` is a permission the same manifest declares. Core declarations use `core:write` and are not a product module.
 
-Phase 1 has no per-user unit preference. Do not add one. Theme is a user setting and is specified in [UI.md](UI.md).
+`shopping.restockPantry` is household scope, default true. An instance admin writes it. `core.theme` is the user appearance setting in [UI.md](UI.md). Writes take the user and active household from the session and call `AuthorizationService`. Instance, household, and module tiers also require an instance admin.
+
+Phase 1 has no per-user unit preference. Do not add one. Unit defaults stay on the unit-system endpoints.
 
 ## 12. Persistence contract
 

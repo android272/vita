@@ -291,6 +291,69 @@ describe('AuthorizationService', () => {
       /Module registry could not read enabled state/,
     );
   });
+
+  it('does not treat core as a registered product module', async () => {
+    const { service } = harness();
+    const decision = await service.authorize(
+      {
+        userId: USER,
+        householdId: HOUSEHOLD,
+        moduleId: 'core',
+        permission: 'core:write',
+      },
+      { activeHouseholdId: HOUSEHOLD },
+    );
+    expect(decision).toMatchObject({
+      allowed: false,
+      reason: 'module-not-registered',
+    });
+  });
+
+  it('allows a core setting permission without granting a product permission', async () => {
+    const { service, shopping } = harness();
+    const allowed = await service.authorizeCoreSetting(
+      {
+        userId: USER,
+        householdId: HOUSEHOLD,
+        moduleId: 'core',
+        permission: 'core:write',
+      },
+      { activeHouseholdId: HOUSEHOLD },
+      ['core:write'],
+    );
+    expect(allowed).toMatchObject({ allowed: true });
+    expect(shopping.calls).toEqual([]);
+
+    const product = await service.authorizeCoreSetting(
+      {
+        userId: USER,
+        householdId: HOUSEHOLD,
+        moduleId: 'shopping',
+        permission: 'shopping:write',
+      },
+      { activeHouseholdId: HOUSEHOLD },
+      ['core:write', 'shopping:write'],
+    );
+    expect(product).toMatchObject({
+      allowed: false,
+      reason: 'module-not-registered',
+    });
+
+    const undeclared = await service.authorizeCoreSetting(
+      {
+        userId: USER,
+        householdId: HOUSEHOLD,
+        moduleId: 'core',
+        permission: 'shopping:write',
+      },
+      { activeHouseholdId: HOUSEHOLD, clientHouseholdId: OTHER },
+      ['core:write'],
+    );
+    expect(undeclared).toMatchObject({
+      allowed: false,
+      reason: 'household-mismatch',
+    });
+  });
 });
 
 describe('readClientHouseholdId', () => {

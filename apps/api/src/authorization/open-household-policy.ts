@@ -4,6 +4,7 @@ import {
   denyAuthorization,
   type AuthorizationDecision,
 } from './authorization-decision.js';
+import { sameHouseholdId } from './client-household.js';
 import {
   SHOPPING_ITEM_RESOURCE,
   SHOPPING_VISIBILITY,
@@ -167,29 +168,15 @@ export class OpenHouseholdPolicy implements AuthorizationPolicy {
    * Comparison ignores UUID case and surrounding space.
    */
   private householdMismatch(facts: OpenHouseholdFacts): boolean {
-    if (!sameHousehold(facts.request.householdId, facts.activeHouseholdId)) {
+    if (!sameHouseholdId(facts.request.householdId, facts.activeHouseholdId)) {
       return true;
     }
     if (
       facts.clientHouseholdId !== undefined &&
-      !sameHousehold(facts.clientHouseholdId, facts.activeHouseholdId)
+      !sameHouseholdId(facts.clientHouseholdId, facts.activeHouseholdId)
     ) {
       return true;
     }
     return false;
   }
-}
-
-function sameHousehold(
-  left: string | null | undefined,
-  right: string | null | undefined,
-): boolean {
-  return householdKey(left) === householdKey(right);
-}
-
-function householdKey(value: string | null | undefined): string | null {
-  if (value === undefined || value === null) {
-    return null;
-  }
-  return value.trim().toLowerCase();
 }

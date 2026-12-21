@@ -19,12 +19,12 @@ Do not drop or rewrite existing tables without an approved migration. The tables
 
 Decided. Do not invent a second model.
 
-| Scope     | What lives there                                                                                  | `householdId`                                 |
-| --------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Instance  | USDA staging and Vita food reference imports, `InstanceSetting`, `InstanceModule`, `User`         | No                                            |
-| Household | Recipes, pantry, meal plans, shopping lists, the household `Food` catalog, storage locations      | Required                                      |
-| User      | `WorkspaceState`. Food log rows also store `userId` and, in Phase 1, are visible to the household | As specified on the table                     |
-| Session   | `Session.householdId` is the active household                                                     | Nullable only when the user has no membership |
+| Scope     | What lives there                                                                                                                      | `householdId`                                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Instance  | USDA staging and Vita food reference imports, `InstanceSetting`, `InstanceModule`, `ModuleSetting`, `User`                            | No                                            |
+| Household | Recipes, pantry, meal plans, shopping lists, the household `Food` catalog, `HouseholdSetting`, storage locations                      | Required                                      |
+| User      | `UserSetting`, `UserModulePrivacy`, `WorkspaceState`. Food log rows also store `userId` and, in Phase 1, are visible to the household | As specified on the table                     |
+| Session   | `Session.householdId` is the active household                                                                                         | Nullable only when the user has no membership |
 
 `User.role` is `ADMIN` or `MEMBER` for the instance (settings and module administration). `HouseholdMember.role` is the role inside one household. They are different columns.
 
@@ -36,19 +36,23 @@ Membership in a household does not, by itself, publish another member's private 
 
 Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/prisma.config.ts` sets `schema` to the folder `prisma/schema` and migrations to `prisma/migrations`.
 
-| Model             | Role                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `User`            | Login. Argon2id `passwordHash`. No `deletedAt`. Deactivate with `active`.                                                                                                 |
-| `Household`       | Named household.                                                                                                                                                          |
-| `HouseholdMember` | `userId` + `householdId` unique. Household role.                                                                                                                          |
-| `Session`         | `tokenHash` (SHA-256). Raw token is only in the cookie. `revokedAt` on logout.                                                                                            |
-| `InstanceSetting` | Key and JSONB value. Unit defaults live here.                                                                                                                             |
-| `InstanceModule`  | `moduleId` unique, `enabled`, nullable unit overrides. No `deletedAt`. Disabling sets `enabled` false and keeps the row.                                                  |
-| `UserDataRecord`  | Fixture for the repository helper. Not a product table.                                                                                                                   |
-| `Food`            | Shared catalog item. `householdId` is set for `USER` and null for imported `USDA_FDC` and `VITA`. Soft delete is `USER` only. See [nutrition-data.md](nutrition-data.md). |
-| `Nutrient`        | Instance-wide nutrient reference (`code`, `name`, `unit`). No `householdId` and no `deletedAt`.                                                                           |
-| `FoodNutrient`    | Amount of one nutrient per 100 g of a food. Optional.                                                                                                                     |
-| `FoodPortion`     | Portion mass in grams, with optional volume so density is explicit.                                                                                                       |
+| Model               | Role                                                                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `User`              | Login. Argon2id `passwordHash`. No `deletedAt`. Deactivate with `active`.                                                                                                      |
+| `Household`         | Named household.                                                                                                                                                               |
+| `HouseholdMember`   | `userId` + `householdId` unique. Household role.                                                                                                                               |
+| `Session`           | `tokenHash` (SHA-256). Raw token is only in the cookie. `revokedAt` on logout.                                                                                                 |
+| `InstanceSetting`   | Key and JSONB value. Unit defaults live here. Instance-scoped declared settings use this table too.                                                                            |
+| `InstanceModule`    | `moduleId` unique, `enabled` (admin Disabled), nullable unit overrides. No `deletedAt`. Disabling sets `enabled` false and keeps the row. Locked and Hidden are not this flag. |
+| `HouseholdSetting`  | Household-scoped setting value. `shopping.restockPantry` lives here. No `deletedAt`.                                                                                           |
+| `ModuleSetting`     | Module-scoped setting value. Instance-wide, no `householdId`. Not the unit overrides.                                                                                          |
+| `UserSetting`       | User-scoped setting value for one user in one household. A user value does not grant a permission.                                                                             |
+| `UserModulePrivacy` | That user's `locked` and `hidden` flags for one module. Not `InstanceModule.enabled`. One member's row does not change another's.                                              |
+| `UserDataRecord`    | Fixture for the repository helper. Not a product table.                                                                                                                        |
+| `Food`              | Shared catalog item. `householdId` is set for `USER` and null for imported `USDA_FDC` and `VITA`. Soft delete is `USER` only. See [nutrition-data.md](nutrition-data.md).      |
+| `Nutrient`          | Instance-wide nutrient reference (`code`, `name`, `unit`). No `householdId` and no `deletedAt`.                                                                                |
+| `FoodNutrient`      | Amount of one nutrient per 100 g of a food. Optional.                                                                                                                          |
+| `FoodPortion`       | Portion mass in grams, with optional volume so density is explicit.                                                                                                            |
 
 Identifiers are UUID `gen_random_uuid()`. User content uses `createdAt`, `updatedAt`, and soft delete via `deletedAt`. Instance configuration does not use `deletedAt`. Details: [data-conventions.md](data-conventions.md).
 
@@ -150,7 +154,7 @@ Owner: the shopping service. Issues #34, #35, #36, and #37.
 
 **Restock.** Checking an item off as bought publishes `shopping.item.purchased` version 1. Payload fields: `eventId`, `householdId`, `actorUserId`, `shoppingItemId`, `foodId` (nullable), `name`, `quantity`, `unit`, `locationId` (nullable), `sourceModule`, `restockRequested`.
 
-`restockRequested` is true only when the household restock setting is on and the shopper did not skip that item. The setting is household scope, key `shopping.restockPantry`, default true. Phase 1 may store it in `InstanceSetting` until the household settings table exists. The contract scope is still household, so a later second household does not share one switch.
+`restockRequested` is true only when the household restock setting is on and the shopper did not skip that item. The setting is household scope, key `shopping.restockPantry`, default true, stored in `HouseholdSetting`. A later second household does not share one switch. An instance admin turns it off. A user value cannot override it.
 
 Pantry subscribes, checks the payload, and adds stock in one location: the shopper's choice, else the item's preferred or most recently used location, else the default location. Stock in other locations stays. The handler is idempotent on `eventId`. Shopping MUST NOT import the pantry module or write pantry tables. Issue #36.
 
@@ -210,7 +214,13 @@ Settings scopes, highest precedence first for non-security values:
 3. Household
 4. Instance
 
-A user value MUST NOT override an authorization rule. Phase 1 has no per-user unit preference. Unit defaults are instance keys (`volumeUnitSystem`, `weightUnitSystem`, `lengthUnitSystem`) with nullable overrides on `InstanceModule`. That is the instance tier plus the module tier, already shipped.
+A user value MUST NOT override an authorization rule, grant a permission, or weaken shopping visibility. Resolution starts at the declaration's scope and walks toward instance, then the declared default. A user value does not override a household, module, or instance setting.
+
+Declared values are stored by scope: `UserSetting` (user and household), `ModuleSetting` (module, no `householdId`), `HouseholdSetting` (household), and `InstanceSetting` (instance). Phase 1 has no per-user unit preference. Unit defaults stay the instance keys `volumeUnitSystem`, `weightUnitSystem`, and `lengthUnitSystem`, with nullable overrides on `InstanceModule`. That shipped path is not a second copy in these tables.
+
+`core.theme` is the user appearance setting (`system`, `light`, or `dark`). `shopping.restockPantry` is the household boolean, default true, writable by an instance admin.
+
+**Disabled, Locked, and Hidden** stay separate. Disabled is `InstanceModule.enabled`. Locked and Hidden are `UserModulePrivacy.locked` and `UserModulePrivacy.hidden` for that user, household, and module. Phase 1 stores the flags. Phase 3 is when unlock and the private area read them. A row for one member does not change another member's row or `enabled`.
 
 `WorkspaceState` is Core, one row per (`userId`, `moduleId`):
 

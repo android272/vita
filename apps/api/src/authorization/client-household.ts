@@ -31,3 +31,21 @@ export function readClientHouseholdId(value: unknown): ClientHouseholdClaim {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+/**
+ * Household ids match when both are absent, or when the trimmed values
+ * are equal ignoring case. A client claim uses this against the session.
+ */
+export function sameHouseholdId(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  return householdKey(left) === householdKey(right);
+}
+
+function householdKey(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  return value.trim().toLowerCase();
+}

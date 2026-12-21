@@ -20,6 +20,7 @@ export default defineConfig({
       'test/setup.e2e-spec.ts',
       'test/unit-system.e2e-spec.ts',
       'test/foods.e2e-spec.ts',
+      'test/settings.e2e-spec.ts',
     ],
   },
 });

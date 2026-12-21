@@ -133,7 +133,7 @@ These are three different states. Do not treat them as one flag.
 
 **Locked** and **Hidden** are that user's privacy. They do not change what other household members see. They do not grant access `AuthorizationService` would deny. Until the user unlocks a locked module, and while a module is hidden, that user's widgets, search, commands, and summaries omit its records. Another member who has not hidden or locked it is unaffected.
 
-Phase 3 is when Locked and Hidden are built. The distinction is normative now so Phase 1 enablement is not implemented as a privacy lock.
+Phase 3 is when Locked and Hidden behavior is built. Phase 1 already stores them apart from Disabled: `InstanceModule.enabled` is Disabled, and `UserModulePrivacy.locked` and `UserModulePrivacy.hidden` belong to that user. The distinction is normative so Phase 1 enablement is not implemented as a privacy lock.
 
 Behavior for the shell is in [UX.md](UX.md).
 
