@@ -2,8 +2,12 @@ import { Injectable } from '@nestjs/common';
 import type { JsonValue, SettingsContract } from '@vita/contracts';
 import { ModuleRegistryService } from '../registry/module-registry.service.js';
 import {
+  assertModuleIdList,
   assertThemeValue,
   CORE_SETTINGS,
+  OPEN_WORKSPACES_KEY,
+  PINNED_MODULES_KEY,
+  RECENT_MODULES_KEY,
   THEME_SETTING_KEY,
 } from './core-settings.js';
 import { SettingNotDeclaredError } from './setting-errors.js';
@@ -47,9 +51,7 @@ export class SettingCatalog {
       this.add(declarations, {
         ...setting,
         ownerModuleId: CORE_SETTING_OWNER,
-        ...(setting.key === THEME_SETTING_KEY
-          ? { validate: assertThemeValue }
-          : {}),
+        ...validatorFor(setting.key),
       });
     }
     for (const entry of this.registry.manifestSettings()) {
@@ -70,4 +72,24 @@ export class SettingCatalog {
     }
     declarations.set(declaration.key, declaration);
   }
+}
+
+function validatorFor(
+  key: string,
+): { validate: (value: JsonValue) => void } | Record<string, never> {
+  if (key === THEME_SETTING_KEY) {
+    return { validate: assertThemeValue };
+  }
+  if (
+    key === PINNED_MODULES_KEY ||
+    key === RECENT_MODULES_KEY ||
+    key === OPEN_WORKSPACES_KEY
+  ) {
+    return {
+      validate: (value: JsonValue) => {
+        assertModuleIdList(key, value);
+      },
+    };
+  }
+  return {};
 }

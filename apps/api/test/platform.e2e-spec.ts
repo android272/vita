@@ -113,10 +113,17 @@ describe('platform registries', () => {
       }
       const householdIds = [homeId, otherId].filter((id) => id !== '');
       if (householdIds.length > 0) {
+        await prisma.sampleNote.deleteMany({
+          where: { householdId: { in: householdIds } },
+        });
         await prisma.household.deleteMany({
           where: { id: { in: householdIds } },
         });
       }
+      await prisma.instanceModule.updateMany({
+        where: { moduleId: 'sample' },
+        data: { enabled: false },
+      });
       await prisma.instanceModule.updateMany({
         where: { moduleId: 'recipes' },
         data: { enabled: true },
@@ -314,6 +321,75 @@ describe('platform registries', () => {
       .set('Cookie', adminCookie)
       .send({ enabled: true });
     expect(on.status).toBe(200);
+  });
+
+  it('keeps a sample note in its household and drops the module when it is disabled', async () => {
+    const server = app.getHttpServer();
+    const enabled = await request(server)
+      .patch('/modules/sample')
+      .set('Cookie', adminCookie)
+      .send({ enabled: true });
+    expect(enabled.status).toBe(200);
+
+    const created = await request(server)
+      .post('/sample/notes')
+      .set('Cookie', aliceCookie)
+      .send({ title: 'Reference loaf' });
+    expect(created.status).toBe(201);
+    const noteId = (created.body as { id: string }).id;
+
+    const mine = await request(server)
+      .get('/sample/notes')
+      .set('Cookie', aliceCookie);
+    expect(mine.status).toBe(200);
+    expect(mine.body).toEqual({
+      notes: [{ id: noteId, title: 'Reference loaf', fileAssetId: null }],
+    });
+
+    const theirs = await request(server)
+      .get('/sample/notes')
+      .set('Cookie', bobCookie);
+    expect(theirs.status).toBe(200);
+    expect(JSON.stringify(theirs.body)).not.toContain('Reference loaf');
+
+    const commands = await request(server)
+      .get('/commands')
+      .set('Cookie', aliceCookie);
+    expect(
+      (commands.body as Array<{ id: string }>).some(
+        (command) => command.id === 'sample.remove-note',
+      ),
+    ).toBe(true);
+
+    const found = await request(server)
+      .get('/search')
+      .query({ q: 'loaf' })
+      .set('Cookie', aliceCookie);
+    expect(found.status).toBe(200);
+    expect(JSON.stringify(found.body)).toContain('Reference loaf');
+    const hidden = await request(server)
+      .get('/search')
+      .query({ q: 'loaf' })
+      .set('Cookie', bobCookie);
+    expect(JSON.stringify(hidden.body)).not.toContain('Reference loaf');
+
+    const off = await request(server)
+      .patch('/modules/sample')
+      .set('Cookie', adminCookie)
+      .send({ enabled: false });
+    expect(off.status).toBe(200);
+    const gone = await request(server)
+      .get('/commands')
+      .set('Cookie', aliceCookie);
+    expect(
+      (gone.body as Array<{ id: string }>).some((command) =>
+        command.id.startsWith('sample.'),
+      ),
+    ).toBe(false);
+    const stored = await prisma.sampleNote.findFirst({
+      where: { id: noteId, deletedAt: null },
+    });
+    expect(stored?.title).toBe('Reference loaf');
   });
 });
 

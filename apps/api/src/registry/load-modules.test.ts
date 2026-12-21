@@ -52,7 +52,7 @@ describe('loadMonorepoModules', () => {
     });
     expect(
       manifests.find((manifest) => manifest.id === 'sample')?.permissions,
-    ).toEqual(['sample:read']);
+    ).toEqual(['sample:read', 'sample:write']);
   });
 
   it('adds a workspace package that ships module.json', () => {

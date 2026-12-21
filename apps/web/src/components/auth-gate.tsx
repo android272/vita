@@ -7,7 +7,8 @@ import {
   type ApiClient,
   type AuthProfile,
 } from '@vita/core';
-import { ErrorState, LoadingState, ThemeToggle, type NavLink } from '@vita/ui';
+import { ErrorState, LoadingState, ThemeToggle } from '@vita/ui';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   useCallback,
@@ -39,11 +40,6 @@ type GatePhase =
   | { kind: 'needs-setup' }
   | { kind: 'anonymous' }
   | { kind: 'signed-in'; profile: AuthProfile };
-
-const ADMIN_LINKS: readonly NavLink[] = [
-  { href: '/users', label: 'Users' },
-  { href: '/settings', label: 'Settings' },
-];
 
 export function AuthGate({
   children,
@@ -200,10 +196,11 @@ export function AuthGate({
       <AppShell
         apiBaseUrl={apiBaseUrl}
         client={resolved.client}
-        accountLinks={admin ? ADMIN_LINKS : []}
+        showSettings={admin}
         headerAside={
           <AccountHeader
             profile={phase.profile}
+            showUsers={admin}
             logoutError={logoutError}
             onLogout={() => {
               void logout();
@@ -231,16 +228,26 @@ export function AuthGate({
 
 function AccountHeader({
   profile,
+  showUsers,
   logoutError,
   onLogout,
 }: {
   profile: AuthProfile;
+  showUsers: boolean;
   logoutError: string | null;
   onLogout: () => void;
 }): ReactElement {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <ThemeToggle />
+      {showUsers ? (
+        <Link
+          href="/users"
+          className="inline-flex min-h-12 items-center rounded-lg px-3 font-medium"
+        >
+          Users
+        </Link>
+      ) : null}
       <p className="text-sm">
         <span className="font-medium">{profile.user.displayName}</span>
         {profile.activeHousehold === null ? null : (

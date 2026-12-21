@@ -30,19 +30,37 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     getFood: unimplemented('getFood'),
     updateFood: unimplemented('updateFood'),
     deleteFood: unimplemented('deleteFood'),
-    getSetting: (key) => {
-      if (key !== 'core.theme') {
-        return Promise.reject(
-          new Error(`The test did not implement getSetting for ${key}.`),
-        );
-      }
-      return Promise.resolve({
+    listCommands: async () => [],
+    matchCommands: async () => [],
+    dispatchCommand: unimplemented('dispatchCommand'),
+    listWidgets: async () => [],
+    loadWidgetData: unimplemented('loadWidgetData'),
+    searchRecords: async () => ({ query: '', hits: [] }),
+    readWorkspace: async () => ({
+      status: 'restored',
+      state: {
+        schemaVersion: 1,
+        destination: null,
+        selectedRecordId: null,
+        tabs: [],
+        filters: {},
+        sort: null,
+        scroll: null,
+      },
+    }),
+    writeWorkspace: async (_moduleId, state) => ({
+      status: 'restored',
+      state,
+    }),
+    listSampleNotes: async () => [],
+    createSampleNote: unimplemented('createSampleNote'),
+    getSetting: (key) =>
+      Promise.resolve({
         key,
-        value: 'system',
+        value: key === 'core.theme' ? 'system' : '',
         source: 'default',
         declaredScope: 'user',
-      });
-    },
+      }),
     setSetting: (key, value: JsonValue) =>
       Promise.resolve({
         key,

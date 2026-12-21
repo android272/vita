@@ -1,19 +1,13 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AppShellFrame } from './app-shell-frame.js';
-import { shellNavLinks } from './module-nav.js';
-
-const modules = [
-  { id: 'recipes', name: 'Recipes', enabled: true },
-  { id: 'sample', name: 'Sample', enabled: false },
-];
+import { PHONE_DESTINATION_LIMIT } from './shell-destinations.js';
 
 describe('AppShellFrame', () => {
   it('shows a loading status and keeps the page content hidden', () => {
     render(
       <AppShellFrame
         currentPath="/"
-        links={shellNavLinks([])}
         status={{ kind: 'loading' }}
         onRetry={vi.fn()}
       >
@@ -32,13 +26,11 @@ describe('AppShellFrame', () => {
   });
 
   it('shows an error and a retry control when the module list never loads', () => {
-    const onRetry = vi.fn();
     render(
       <AppShellFrame
         currentPath="/"
-        links={shellNavLinks([])}
         status={{ kind: 'error', message: 'Could not reach the Vita API.' }}
-        onRetry={onRetry}
+        onRetry={vi.fn()}
       >
         <p>Home body</p>
       </AppShellFrame>,
@@ -53,11 +45,12 @@ describe('AppShellFrame', () => {
     ).toBeGreaterThan(0);
   });
 
-  it('leaves a turned-off module out of both navs and keeps the page', () => {
+  it('keeps modules out of the phone bar and caps it at five destinations', () => {
     const { container } = render(
       <AppShellFrame
         currentPath="/"
-        links={shellNavLinks(modules)}
+        showSettings
+        pinned={[{ href: '/recipes', label: 'Recipes' }]}
         status={{ kind: 'ready' }}
         onRetry={vi.fn()}
       >
@@ -65,28 +58,26 @@ describe('AppShellFrame', () => {
       </AppShellFrame>,
     );
 
-    expect(screen.getAllByRole('link', { name: 'Recipes' })).toHaveLength(2);
-    expect(screen.queryByRole('link', { name: 'Sample' })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Vita' })).toBeTruthy();
-
     const sidebar = container.querySelector('[data-nav="sidebar"]');
     const tabs = container.querySelector('[data-nav="tabs"]');
     expect(sidebar?.className).toContain('hidden');
-    expect(sidebar?.className).toContain('md:block');
+    expect(sidebar?.className).toContain('md:flex');
     expect(tabs?.className).toContain('md:hidden');
-    expect(tabs?.querySelector('ul')?.className).toContain('overflow-x-auto');
-    expect(container.firstElementChild?.className).toContain(
-      'overflow-x-hidden',
-    );
+    const count = Number(tabs?.getAttribute('data-destination-count'));
+    expect(count).toBeLessThanOrEqual(PHONE_DESTINATION_LIMIT);
+    expect(count).toBe(5);
+    expect(tabs?.textContent).not.toContain('Recipes');
+    expect(sidebar?.textContent).toContain('Recipes');
+    expect(screen.getAllByRole('button', { name: 'Search' }).length).toBe(2);
+    expect(
+      screen.getByRole('button', { name: 'Collapse navigation' }),
+    ).toBeTruthy();
   });
 
   it('explains an empty module list and still shows Home', () => {
     render(
       <AppShellFrame
         currentPath="/"
-        links={shellNavLinks([
-          { id: 'sample', name: 'Sample', enabled: false },
-        ])}
         status={{ kind: 'empty' }}
         onRetry={vi.fn()}
       >
@@ -96,17 +87,34 @@ describe('AppShellFrame', () => {
 
     expect(screen.getByText('No modules are enabled')).toBeTruthy();
     expect(screen.getByText('Home body')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Sample' })).toBeNull();
     expect(
       screen.getAllByRole('link', { name: 'Home' }).length,
     ).toBeGreaterThan(0);
+  });
+
+  it('collapses the desktop navigation from the keyboard', () => {
+    render(
+      <AppShellFrame
+        currentPath="/"
+        status={{ kind: 'ready' }}
+        onRetry={vi.fn()}
+      >
+        <p>Home body</p>
+      </AppShellFrame>,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Collapse navigation' }),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Expand navigation' }),
+    ).toBeTruthy();
   });
 
   it('renders account controls in the header', () => {
     render(
       <AppShellFrame
         currentPath="/"
-        links={shellNavLinks(modules)}
         status={{ kind: 'ready' }}
         onRetry={vi.fn()}
         headerAside={<button type="button">Log out</button>}

@@ -37,7 +37,7 @@ describe('module HTTP routes', () => {
     expect(modules.map((module) => module.id)).toContain('sample');
     expect(modules.find((module) => module.id === 'sample')).toMatchObject({
       enabled: false,
-      permissions: ['sample:read'],
+      permissions: ['sample:read', 'sample:write'],
     });
     expect(modules.find((module) => module.id === 'recipes')?.enabled).toBe(
       true,

@@ -14,9 +14,11 @@ Kitchen screens stay complete when every health module is disabled.
 
 ## 2. What the shell does today
 
-`apps/web` renders a household shell. Navigation comes from `GET /modules` and lists every enabled module, in that order, in the sidebar and the phone tab bar. Home stays. A disabled module is omitted. Opening it by URL says it is off. Instance admins toggle modules under Settings. Members do not see Settings.
+`apps/web` renders the global shell from this document. Desktop navigation collapses and lists Home, Apps, Switcher, Search, and Settings for instance admins. The phone and PWA bottom bar uses those same destinations and never more than five. It does not list every module. Apps opens the drawer. Switcher returns to an open workspace. Search opens the command palette. Members do not see Settings.
 
-That list is the Phase 1 enablement view. It is not the target app drawer, and it is not a privacy control. New shell work follows the rest of this document.
+The drawer lists enabled modules the person may see, grouped by manifest categories, with search by name, alias, and description. Recent modules and pinned modules are separate lists. Pins and open workspaces are the user settings `core.pinnedModules`, `core.recentModules`, and `core.openWorkspaces`.
+
+Home is a dashboard of widgets from `GET /widgets`. A disabled module is absent from the drawer, the switcher, the palette, widgets, and search. Opening it by URL says it is turned off. That is Disabled. Locked and Hidden stay separate words and are not built as a PIN prompt or a private area. Instance admins toggle modules under Settings.
 
 ## 3. Three navigation layers
 
@@ -34,7 +36,7 @@ The layers share the screen. They do not each repeat the full module list.
 
 **Phone and PWA.** The bottom bar holds a few global destinations (no more than five). It does not list every module. The drawer, switcher, and command palette may be full-screen sheets. Targets are touch-sized. The breakpoints and components are in [UI.md](UI.md) and [COMPONENTS.md](COMPONENTS.md).
 
-Today's phone tab bar lists enabled modules. Replace that when the drawer and pins land (Wave 4). Do not add more modules to that bar as the long-term design.
+The phone bottom bar is the global destinations above. Do not add modules to that bar.
 
 ## 5. Home and widgets
 

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ModuleManifest } from '@vita/contracts';
+import { sampleCommands } from '../modules/sample/sample.commands.js';
 import {
   loadMonorepoModules,
   repoRootFromModule,
@@ -16,9 +17,9 @@ export { COMMAND_CATALOG, type CommandCatalog };
  * Composition root for command handlers.
  * Adding a module's commands means exporting its registrations and listing
  * them here. The dispatcher does not branch on module id.
- * This wave ships no module commands.
  */
-export const COMMAND_HANDLERS: readonly CommandRegistration[] = [];
+export const COMMAND_HANDLERS: readonly CommandRegistration[] =
+  sampleCommands();
 
 @Injectable()
 export class MonorepoCommandCatalog implements CommandCatalog {

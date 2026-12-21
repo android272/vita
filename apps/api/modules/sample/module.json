@@ -1,18 +1,124 @@
 {
   "id": "sample",
   "name": "Sample",
-  "description": "Reference module that shows how a route is gated by enablement. It is not a kitchen feature.",
-  "version": "0.0.0",
+  "description": "Reference module that registers every Vita contract. It is not a kitchen feature.",
+  "version": "0.1.0",
   "platformVersion": "1",
   "icon": "box",
   "defaultEnabled": false,
   "categories": ["reference"],
-  "aliases": [],
-  "permissions": ["sample:read"],
-  "routes": [],
-  "commands": [],
-  "widgets": [],
-  "searchProviders": [],
-  "settings": [],
-  "events": { "publishes": [], "subscribes": [] }
+  "aliases": ["reference module", "example"],
+  "permissions": ["sample:read", "sample:write"],
+  "routes": [
+    {
+      "id": "sample.home",
+      "path": "/sample",
+      "label": "Sample",
+      "aliases": ["reference"],
+      "permission": "sample:read",
+      "deepLink": true,
+      "workspaceRestore": "restore"
+    },
+    {
+      "id": "sample.note",
+      "path": "/sample/notes/:id",
+      "label": "Sample note",
+      "aliases": ["reference note"],
+      "permission": "sample:read",
+      "deepLink": true,
+      "workspaceRestore": "restore",
+      "parent": "sample.home"
+    }
+  ],
+  "commands": [
+    {
+      "id": "sample.open-note",
+      "title": "Open sample note",
+      "description": "Open one sample note. From another module this command does not run.",
+      "aliases": ["open reference note"],
+      "moduleId": "sample",
+      "category": "reference",
+      "contexts": ["global", "module", "selection"],
+      "permission": "sample:read",
+      "input": { "noteId": "string" },
+      "contextPolicy": "prompt",
+      "confirm": false
+    },
+    {
+      "id": "sample.remove-note",
+      "title": "Remove sample note",
+      "description": "Soft-delete one sample note. This cannot be undone from the palette.",
+      "aliases": ["delete reference note"],
+      "moduleId": "sample",
+      "category": "reference",
+      "contexts": ["global", "module", "selection"],
+      "permission": "sample:write",
+      "input": { "noteId": "string" },
+      "contextPolicy": "resolve",
+      "confirm": true
+    }
+  ],
+  "widgets": [
+    {
+      "id": "sample.notes",
+      "title": "Sample notes",
+      "description": "Notes from the reference module. Pantry counts are included only when Pantry is on.",
+      "icon": "box",
+      "sizes": ["md"],
+      "configSchema": { "showPantry": "boolean" },
+      "defaultConfig": { "showPantry": true },
+      "configVersion": 1,
+      "permission": "sample:read"
+    }
+  ],
+  "searchProviders": [
+    {
+      "id": "sample.notes",
+      "moduleId": "sample",
+      "recordType": "sample-note",
+      "permission": "sample:read",
+      "fields": ["title"],
+      "aliases": ["reference note", "sample note"]
+    }
+  ],
+  "settings": [
+    {
+      "key": "sample.label",
+      "scope": "module",
+      "type": "string",
+      "default": "Reference",
+      "description": "Label shown for the reference module.",
+      "writePermission": "sample:write"
+    }
+  ],
+  "events": {
+    "publishes": [
+      {
+        "name": "sample.note.saved",
+        "version": 1,
+        "moduleId": "sample",
+        "payloadSchema": {
+          "eventId": "string",
+          "householdId": "string",
+          "noteId": "string"
+        },
+        "sensitivity": "identifiers-only",
+        "idempotency": "eventId"
+      }
+    ],
+    "subscribes": [
+      {
+        "name": "sample.note.saved",
+        "version": 1,
+        "moduleId": "sample",
+        "payloadSchema": {
+          "eventId": "string",
+          "householdId": "string",
+          "noteId": "string"
+        },
+        "sensitivity": "identifiers-only",
+        "idempotency": "eventId"
+      }
+    ]
+  }
 }

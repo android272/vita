@@ -9,25 +9,27 @@ Shared interface components live in `packages/ui` (`@vita/ui`). The web app alre
 
 Exported from `@vita/ui`:
 
-| Export                                                 | Role                                  |
-| ------------------------------------------------------ | ------------------------------------- |
-| `AppShellFrame`                                        | Page frame and status region          |
-| `ModuleNav`, `shellNavLinks`, `linksForEnabledModules` | Navigation from enabled modules       |
-| `EmptyState`                                           | First-use and no-results              |
-| `ErrorState`                                           | Recoverable error                     |
-| `LoadingState`                                         | Loading                               |
-| `Placeholder`                                          | Unbuilt module destination            |
-| `Button`, `IconButton`                                 | Actions. Icon buttons require `label` |
-| `Field`, `FieldError`, `Input`                         | Label, description, error, and text   |
-| `Select`, `Checkbox`, `Switch`                         | Choice controls                       |
-| `Tabs`, `Menu`                                         | In-page sections and action menus     |
-| `Dialog`, `Sheet`                                      | Modal decision and side context       |
-| `Toast`, `ToastRegion`                                 | Messages that stay until dismissed    |
-| `RestrictedState`                                      | Forbidden rows, without naming them   |
-| `PageHeader`, `SectionHeader`, `Card`, `List`          | Page and section layout               |
-| `WidgetFrame`                                          | Widget title, actions, and status     |
-| `ThemeProvider`, `ThemeToggle`, `useTheme`             | `data-theme` and the theme control    |
-| `Icon`                                                 | Decorative Lucide icon, `aria-hidden` |
+| Export                                                 | Role                                         |
+| ------------------------------------------------------ | -------------------------------------------- |
+| `AppShellFrame`                                        | Global frame, collapsible sidebar, phone bar |
+| `AppDrawer`, `AppSwitcher`, `CommandPalette`           | Drawer, open workspaces, search              |
+| `Dashboard`, `WidgetFrame`                             | Home widgets and their states                |
+| `Overlay`, `UnsavedWorkDialog`                         | Modal sheet and unsaved-work prompt          |
+| `ModuleNav`, `shellNavLinks`, `linksForEnabledModules` | Older link helpers. Not the phone tab bar.   |
+| `EmptyState`                                           | First-use and no-results                     |
+| `ErrorState`                                           | Recoverable error                            |
+| `LoadingState`                                         | Loading                                      |
+| `Placeholder`                                          | Unbuilt module destination                   |
+| `Button`, `IconButton`                                 | Actions. Icon buttons require `label`        |
+| `Field`, `FieldError`, `Input`                         | Label, description, error, and text          |
+| `Select`, `Checkbox`, `Switch`                         | Choice controls                              |
+| `Tabs`, `Menu`                                         | In-page sections and action menus            |
+| `Dialog`, `Sheet`                                      | Modal decision and side context              |
+| `Toast`, `ToastRegion`                                 | Messages that stay until dismissed           |
+| `RestrictedState`                                      | Forbidden rows, without naming them          |
+| `PageHeader`, `SectionHeader`, `Card`, `List`          | Page and section layout                      |
+| `ThemeProvider`, `ThemeToggle`, `useTheme`             | `data-theme` and the theme control           |
+| `Icon`                                                 | Decorative Lucide icon, `aria-hidden`        |
 
 `classes` in `packages/ui/src/classes.ts` joins class names. Prefer it to string concatenation.
 
@@ -89,16 +91,13 @@ Avoid two props that do the same thing.
 
 `AppShellFrame` is the persistent frame. Module pages render in it. It does not fetch domain records.
 
-### Module nav today
+### Global navigation
 
-`ModuleNav` lists Home plus every enabled module from `GET /modules`. That matches the current shell ([UX.md](UX.md) section 2).
+`AppShellFrame` shows Home, Apps, Switcher, Search, and Settings when the caller may open Settings. The phone bar is that list and stops at five items. Pinned modules render in the desktop sidebar only. `linksForEnabledModules` is not the phone tab bar.
 
-Target behavior, when the drawer lands:
+`AppDrawer` lists modules `moduleShownInShell` allows, grouped by category, with a separate Recent list and a separate Pinned list. Disabled, Hidden, and Locked use different copy in `shellVisibility`. Hidden is not a dimmed disabled row. Phase 1 does not build the PIN prompt or the private area.
 
-- Main nav shows Home, pinned modules, and an entry that opens the drawer.
-- `linksForEnabledModules` is not the long-term phone tab bar.
-- The drawer lists modules the user may discover. It omits disabled modules, modules that user has hidden, and it does not treat locked as disabled.
-- The switcher lists workspaces, not the full catalog, and restores `WorkspaceState`.
+`AppSwitcher` lists open workspaces and restores them. It is not a second drawer.
 
 Do not add a second nav implementation in `apps/web` that re-filters modules with different rules. Extend `@vita/ui`.
 

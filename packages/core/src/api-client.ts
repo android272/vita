@@ -1,5 +1,8 @@
 import type {
   AuthProfile,
+  CommandDispatchResponse,
+  CommandMatchHit,
+  CommandSummary,
   CreateFoodInput,
   CreatedUserResult,
   FoodRecord,
@@ -9,6 +12,7 @@ import type {
   ModuleUnitSystemDetail,
   PasswordResetResult,
   ResolvedSetting,
+  SearchResponse,
   SetupResult,
   SetupStatus,
   UnitDimensionDefaults,
@@ -17,6 +21,10 @@ import type {
   UpdateFoodInput,
   UserAccount,
   UserRole,
+  WidgetDataResponse,
+  WidgetSummary,
+  WorkspaceResponse,
+  WorkspaceStateBody,
 } from '@vita/types';
 import {
   parseCreatedUser,
@@ -31,6 +39,21 @@ import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuthProfile } from './auth-profile.js';
 import { parseFoodRecord } from './food-response.js';
 import { parseResolvedSetting, settingUrl } from './setting-response.js';
+import {
+  createSampleNote as postSampleNote,
+  dispatchCommand as postCommand,
+  listCommands as fetchCommands,
+  listSampleNotes as fetchSampleNotes,
+  listWidgets as fetchWidgets,
+  loadWidgetData as postWidgetData,
+  matchCommands as fetchCommandMatches,
+  readWorkspace as fetchWorkspace,
+  searchRecords as fetchSearch,
+  writeWorkspace as putWorkspace,
+  type CommandDispatchInput,
+  type CreateSampleNoteInput,
+  type SampleNoteBody,
+} from './platform-api.js';
 import {
   parseModuleUnitSystem,
   parseUnitSystemSettings,
@@ -176,6 +199,40 @@ export interface ApiClient {
     signal?: AbortSignal,
   ): Promise<FoodRecord>;
   deleteFood(id: string, signal?: AbortSignal): Promise<FoodRecord>;
+  listCommands(signal?: AbortSignal): Promise<CommandSummary[]>;
+  matchCommands(
+    query: string,
+    signal?: AbortSignal,
+  ): Promise<CommandMatchHit[]>;
+  dispatchCommand(
+    id: string,
+    input: CommandDispatchInput,
+    signal?: AbortSignal,
+  ): Promise<CommandDispatchResponse>;
+  listWidgets(signal?: AbortSignal): Promise<WidgetSummary[]>;
+  loadWidgetData(
+    id: string,
+    body: {
+      config?: { [key: string]: string | number | boolean | null };
+      configVersion?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<WidgetDataResponse>;
+  searchRecords(query: string, signal?: AbortSignal): Promise<SearchResponse>;
+  readWorkspace(
+    moduleId: string,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceResponse>;
+  writeWorkspace(
+    moduleId: string,
+    state: WorkspaceStateBody,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceResponse>;
+  listSampleNotes(signal?: AbortSignal): Promise<SampleNoteBody[]>;
+  createSampleNote(
+    input: CreateSampleNoteInput,
+    signal?: AbortSignal,
+  ): Promise<SampleNoteBody>;
   /** `GET /settings/values/:key`. The session picks the household. */
   getSetting(key: string, signal?: AbortSignal): Promise<ResolvedSetting>;
   /**
@@ -646,6 +703,64 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       );
     },
 
+    listCommands(signal?: AbortSignal): Promise<CommandSummary[]> {
+      return fetchCommands({ baseUrl, fetchImpl }, signal);
+    },
+    matchCommands(
+      query: string,
+      signal?: AbortSignal,
+    ): Promise<CommandMatchHit[]> {
+      return fetchCommandMatches({ baseUrl, fetchImpl }, query, signal);
+    },
+    dispatchCommand(
+      id: string,
+      input: CommandDispatchInput,
+      signal?: AbortSignal,
+    ): Promise<CommandDispatchResponse> {
+      return postCommand({ baseUrl, fetchImpl }, id, input, signal);
+    },
+    listWidgets(signal?: AbortSignal): Promise<WidgetSummary[]> {
+      return fetchWidgets({ baseUrl, fetchImpl }, signal);
+    },
+    loadWidgetData(
+      id: string,
+      body: {
+        config?: { [key: string]: string | number | boolean | null };
+        configVersion?: number;
+      },
+      signal?: AbortSignal,
+    ): Promise<WidgetDataResponse> {
+      return postWidgetData({ baseUrl, fetchImpl }, id, body, signal);
+    },
+    searchRecords(
+      query: string,
+      signal?: AbortSignal,
+    ): Promise<SearchResponse> {
+      return fetchSearch({ baseUrl, fetchImpl }, query, signal);
+    },
+    readWorkspace(
+      moduleId: string,
+      signal?: AbortSignal,
+    ): Promise<WorkspaceResponse> {
+      return fetchWorkspace({ baseUrl, fetchImpl }, moduleId, signal);
+    },
+    writeWorkspace(
+      moduleId: string,
+      state: WorkspaceStateBody,
+      signal?: AbortSignal,
+    ): Promise<WorkspaceResponse> {
+      return putWorkspace({ baseUrl, fetchImpl }, moduleId, state, signal);
+    },
+    listSampleNotes(signal?: AbortSignal): Promise<SampleNoteBody[]> {
+      return fetchSampleNotes({ baseUrl, fetchImpl }, signal);
+    },
+    createSampleNote(
+      input: CreateSampleNoteInput,
+      signal?: AbortSignal,
+    ): Promise<SampleNoteBody> {
+      return postSampleNote({ baseUrl, fetchImpl }, input, signal);
+    },
+
     async deleteFood(id: string, signal?: AbortSignal): Promise<FoodRecord> {
       const url = foodUrl(baseUrl, id);
       const loaded = await readJson(fetchImpl, url, 'DELETE /foods/:id', {
@@ -924,7 +1039,7 @@ function parseModuleSummary(
     });
   }
 
-  return {
+  const summary: ModuleSummary = {
     id,
     name,
     description,
@@ -932,6 +1047,100 @@ function parseModuleSummary(
     permissions: parsePermissions(record.permissions, label, url, status),
     enabled: record.enabled,
   };
+  if (typeof record.icon === 'string' && record.icon.trim() !== '') {
+    summary.icon = record.icon;
+  }
+  const categories = optionalStringList(record.categories);
+  if (categories !== undefined) {
+    summary.categories = categories;
+  }
+  const aliases = optionalStringList(record.aliases);
+  if (aliases !== undefined) {
+    summary.aliases = aliases;
+  }
+  const routes = optionalRoutes(record.routes, label, url, status);
+  if (routes !== undefined) {
+    summary.routes = routes;
+  }
+  const settings = optionalSettings(record.settings, label, url, status);
+  if (settings !== undefined) {
+    summary.settings = settings;
+  }
+  return summary;
+}
+
+function optionalStringList(value: unknown): string[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  return value.filter((entry): entry is string => typeof entry === 'string');
+}
+
+function optionalRoutes(
+  value: unknown,
+  label: string,
+  url: string,
+  status: number,
+): ModuleSummary['routes'] {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    throw new ApiClientError(`${label} routes must be an array.`, {
+      status,
+      url,
+    });
+  }
+  return value.map((entry) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new ApiClientError(`${label} route must be an object.`, {
+        status,
+        url,
+      });
+    }
+    const route = entry as Record<string, unknown>;
+    return {
+      id: typeof route.id === 'string' ? route.id : '',
+      path: typeof route.path === 'string' ? route.path : '',
+      label: typeof route.label === 'string' ? route.label : '',
+      aliases: optionalStringList(route.aliases) ?? [],
+    };
+  });
+}
+
+function optionalSettings(
+  value: unknown,
+  label: string,
+  url: string,
+  status: number,
+): ModuleSummary['settings'] {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    throw new ApiClientError(`${label} settings must be an array.`, {
+      status,
+      url,
+    });
+  }
+  return value.map((entry) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new ApiClientError(`${label} setting must be an object.`, {
+        status,
+        url,
+      });
+    }
+    const setting = entry as Record<string, unknown>;
+    return {
+      key: typeof setting.key === 'string' ? setting.key : '',
+      description:
+        typeof setting.description === 'string' ? setting.description : '',
+      scope: typeof setting.scope === 'string' ? setting.scope : '',
+    };
+  });
 }
 
 function requiredString(

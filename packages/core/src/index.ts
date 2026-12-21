@@ -11,11 +11,18 @@ export type {
   SetupInput,
   UpdateUserInput,
 } from './api-client.js';
+export type {
+  CommandDispatchInput,
+  CreateSampleNoteInput,
+  SampleNoteBody,
+} from './platform-api.js';
 export { createApiHealthReport, createHealthStatus } from './health.js';
 export { isUserRole } from '@vita/types';
 export type {
   ApiHealthReport,
   AuthProfile,
+  CommandDispatchResponse,
+  CommandSummary,
   CreateFoodInput,
   CreatedUserResult,
   FoodRecord,
@@ -27,6 +34,7 @@ export type {
   PasswordResetResult,
   JsonValue,
   ResolvedSetting,
+  SearchResponse,
   SettingDeclarationScope,
   SettingSource,
   SetupResult,
@@ -36,4 +44,8 @@ export type {
   UnitSystemSettings,
   UserAccount,
   UserRole,
+  WidgetDataResponse,
+  WidgetSummary,
+  WorkspaceResponse,
+  WorkspaceStateBody,
 } from '@vita/types';
