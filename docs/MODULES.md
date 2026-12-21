@@ -55,7 +55,7 @@ A v1 manifest that only has `id`, `name`, `description`, `version`, and `permiss
 
 `defaultEnabled` is not the instance's current enabled flag. That flag is `InstanceModule.enabled`. Core inserts a row from `defaultEnabled` only when no row exists. A later startup leaves the stored row alone.
 
-**Today** permission strings are returned by `GET /modules` and are not evaluated. **Target** (section 8) is that the same strings are what `AuthorizationService` checks. Do not add a second permission vocabulary. The nine contract types are exported from `@vita/contracts`. The registries behind them are later waves.
+**Today** `GET /modules` returns those permission strings and does not authorize the caller. **Target** (section 8) is that the same strings are what `AuthorizationService` checks. Do not add a second permission vocabulary. The nine contract types are exported from `@vita/contracts`. The registries behind commands, widgets, search, settings, and events are later waves.
 
 ### 2.2 Catalog
 
@@ -287,23 +287,80 @@ interface AuthorizationRequest {
 }
 ```
 
-`PermissionContract` and `AuthorizationRequest` are exported from `@vita/contracts`. `AuthorizationService` is not implemented yet.
+`PermissionContract` and `AuthorizationRequest` are exported from `@vita/contracts`. `AuthorizationService` in the API is the only check. `OpenHouseholdPolicy` is the Phase 1 decision. Phase 2 replaces that class. Call sites stay on the service.
 
-`AuthorizationService.authorize` is the only check. Call it from API handlers, command dispatch, widget providers, search providers, event subscribers, jobs, exports, and file download.
+`AuthorizationService.authorize` takes an `AuthorizationRequest` whose `userId` and `householdId` come from the server session, plus the session's active household. A client `householdId` that differs is rejected. Do not copy a client household id into the request.
 
 **Phase 1 policy**
 
 - Unauthenticated: deny.
 - Module disabled for this principal: deny.
 - Not an active member of the active household: deny.
-- `resource.type === 'shopping-item'` and the shopping service says the caller cannot see it: deny.
+- `resource.type === 'shopping-item'` and the shopping visibility hook says the caller cannot see it: deny.
 - Otherwise, if `permission` is declared by that enabled module: allow.
 
 That open allow is the Kitchen default. It is not "skip the service". Phase 2 replaces the allow with admin grant and deny, per-user module access, audit logging, and food-log privacy. Phase 3 adds Locked and Hidden on top. Call sites do not change.
 
-Shopping visibility (`HOUSEHOLD`, `PRIVATE`, `SELECTED_USERS`) is Phase 1 and is enforced on every shopping read, write, and check-off. The shopping service owns the rule. Other modules do not reimplement the join.
+Shopping visibility (`HOUSEHOLD`, `PRIVATE`, `SELECTED_USERS`) is Phase 1 and is enforced on every shopping read, write, and check-off. The shopping service owns the rule through `ShoppingItemVisibility` (`SHOPPING_VISIBILITY`). The default binding denies every shopping item until that module replaces it. Other modules do not reimplement the join.
 
-Do not add grant screens, per-user module admin, audit log UI, food-log privacy columns, or lock UI in Phase 1. Do build the service and call it (Wave 2). Until that code exists, do not invent a module-local checker.
+Do not add grant screens, per-user module admin, audit log UI, food-log privacy columns, or lock UI in Phase 1. Do not invent a module-local checker.
+
+### Calling the service
+
+`@RequireModule` stays the HTTP enablement gate (`404` when the module is disabled). The handler then calls `authorizeHandler`, which reads the session user. A missing session is `401`. A household mismatch, a non-member, and an undeclared permission are `403`. A shopping item the caller cannot see is `404`.
+
+```ts
+const claim = readClientHouseholdId(body);
+await this.authorization.authorizeHandler(request, {
+  moduleId: 'recipes',
+  permission: 'recipes:read',
+  ...(claim.supplied ? { clientHouseholdId: claim.householdId } : {}),
+});
+```
+
+Pass `clientHouseholdId` only when the client sent one. Omit it when they did not. The session household is the household the check uses.
+
+Commands, widgets, search, event subscribers, jobs, and file downloads call the helpers below. Each one returns the decision. Widgets and search omit rows a denial excludes. A command, subscriber, job, or download that must stop uses `assertAuthorized` and lets `AuthorizationDeniedError` fail the call. `authorizeHandler` is the HTTP form of that assertion.
+
+```ts
+const principal = principalFromRequest(request);
+
+const commandDecision = await this.authorization.authorizeCommand(principal, {
+  moduleId: command.moduleId,
+  permission: command.permission,
+});
+
+const widgetDecision = await this.authorization.authorizeWidget(principal, {
+  moduleId: widget.moduleId,
+  permission: widget.permission,
+  resource: { type: 'shopping-item', id: item.id },
+});
+
+await this.authorization.authorizeSearch(principal, {
+  moduleId: provider.moduleId,
+  permission: provider.permission,
+});
+
+await this.authorization.authorizeSubscriber(principal, {
+  moduleId: 'pantry',
+  permission: 'pantry:write',
+});
+
+await this.authorization.authorizeJob(principal, {
+  moduleId: 'recipes',
+  permission: 'recipes:write',
+});
+
+await this.authorization.authorizeFileDownload(principal, {
+  moduleId: 'recipes',
+  permission: 'recipes:read',
+  assetId: asset.id,
+});
+```
+
+`commandDecision` and `widgetDecision` are the same `AuthorizationDecision`. Omit a widget or search row when `allowed` is false. The principal is the server session, or the actor the server stored when that person was signed in.
+
+A widget or search provider that returns shopping rows passes `resource: { type: 'shopping-item', id }` on each row. `authorizeFileDownload` records the asset id. Byte access still goes through `FileAsset` when that service exists. An event is not a grant: the subscriber loads current rows through the owner's service and calls `authorizeSubscriber`.
 
 UI may hide an action the service would deny. The server still checks.
 

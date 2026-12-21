@@ -152,7 +152,7 @@ Enabling or disabling a module is instance administration. `AdminGuard` on `PATC
 - Instance `MEMBER`: `403` `Admin role is required.` A household admin who is an instance member is still forbidden. The same guard protects user management.
 - Instance `ADMIN`: allowed, including when their household role is `MEMBER`.
 
-`GET /modules` stays available without a session so the shell can list modules. This route does not evaluate manifest permissions. The target check for module actions is `AuthorizationService` in [MODULES.md](MODULES.md). Today's code records those declarations and does not evaluate them yet. Phase 1's policy, once that service lands, allows any household member to use enabled kitchen modules, except shopping items they are not allowed to see.
+`GET /modules` stays available without a session so the shell can list modules. This route does not evaluate manifest permissions. Module actions call `AuthorizationService` ([MODULES.md](MODULES.md) section 8). Phase 1 allows an active member of the active household to use a permission an enabled module declares, and denies a shopping item that member cannot see.
 
 ## Rate limit
 

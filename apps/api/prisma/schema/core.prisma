@@ -19,7 +19,8 @@ datasource db {
 
 /// Instance role on User.role. It covers instance settings and modules.
 /// It is not the role inside a household. That is HouseholdRole on HouseholdMember.
-/// Phase 1 stores the role and does not enforce module permissions.
+/// Phase 1 stores the role. Module permissions are AuthorizationService,
+/// not this column.
 enum UserRole {
   ADMIN
   MEMBER
