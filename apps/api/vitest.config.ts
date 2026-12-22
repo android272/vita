@@ -24,6 +24,7 @@ export default defineConfig({
       'test/recipes.e2e-spec.ts',
       'test/pantry.e2e-spec.ts',
       'test/meal-plan.e2e-spec.ts',
+      'test/shopping.e2e-spec.ts',
       'test/recipe-photos.e2e-spec.ts',
       'test/settings.e2e-spec.ts',
       'test/platform.e2e-spec.ts',

@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ShoppingItemVisibilityService } from '../modules/shopping/shopping-item-visibility.service.js';
+import { ShoppingVisibilityModule } from '../modules/shopping/shopping-visibility.module.js';
 import { RegistryModule } from '../registry/registry.module.js';
 import { AuthorizationService } from './authorization.service.js';
 import {
@@ -10,19 +12,16 @@ import {
   AUTHORIZATION_POLICY,
   OpenHouseholdPolicy,
 } from './open-household-policy.js';
-import {
-  ClosedShoppingVisibility,
-  SHOPPING_VISIBILITY,
-} from './shopping-visibility.js';
+import { SHOPPING_VISIBILITY } from './shopping-visibility.js';
 
 /**
  * Core authorization. No global guard: existing 401, 403, and 404 behavior
  * stays on `AuthGuard`, `AdminGuard`, and `@RequireModule`.
- * Handlers call `AuthorizationService`. Issue #34 replaces
- * `ClosedShoppingVisibility` by binding `SHOPPING_VISIBILITY`.
+ * Handlers call `AuthorizationService`. `SHOPPING_VISIBILITY` is the shopping
+ * module rule for HOUSEHOLD, PRIVATE, and SELECTED_USERS.
  */
 @Module({
-  imports: [RegistryModule],
+  imports: [RegistryModule, ShoppingVisibilityModule],
   providers: [
     RegistryModuleAccess,
     {
@@ -34,10 +33,9 @@ import {
       provide: HOUSEHOLD_ACCESS,
       useExisting: HouseholdMembershipAccess,
     },
-    ClosedShoppingVisibility,
     {
       provide: SHOPPING_VISIBILITY,
-      useExisting: ClosedShoppingVisibility,
+      useExisting: ShoppingItemVisibilityService,
     },
     OpenHouseholdPolicy,
     {

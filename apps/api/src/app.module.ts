@@ -15,6 +15,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { MealPlanningModule } from './modules/meal-planning/meal-planning.module.js';
 import { PantryModule } from './modules/pantry/pantry.module.js';
 import { RecipesModule } from './modules/recipes/recipes.module.js';
+import { ShoppingModule } from './modules/shopping/shopping.module.js';
 import { SampleModule } from './modules/sample/sample.module.js';
 import { RegistryModule } from './registry/registry.module.js';
 import { SearchModule } from './search/search.module.js';
@@ -35,6 +36,7 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
     PantryModule,
     RecipesModule,
     SampleModule,
+    ShoppingModule,
     AuthModule,
     AuthorizationModule,
     CatalogModule,

@@ -9,7 +9,27 @@
   "categories": ["kitchen"],
   "aliases": ["groceries", "grocery list"],
   "permissions": ["shopping:read", "shopping:write"],
-  "routes": [],
+  "routes": [
+    {
+      "id": "shopping.lists",
+      "path": "/shopping",
+      "label": "Shopping lists",
+      "aliases": ["groceries", "grocery list"],
+      "permission": "shopping:read",
+      "deepLink": true,
+      "workspaceRestore": "landing"
+    },
+    {
+      "id": "shopping.list",
+      "path": "/shopping/lists/:id",
+      "label": "Shopping list",
+      "aliases": ["list"],
+      "permission": "shopping:read",
+      "deepLink": true,
+      "workspaceRestore": "restore",
+      "parent": "shopping.lists"
+    }
+  ],
   "commands": [],
   "widgets": [],
   "searchProviders": [],
