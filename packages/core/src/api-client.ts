@@ -13,6 +13,9 @@ import type {
   ModuleSummary,
   ModuleUnitSystemDetail,
   PasswordResetResult,
+  RecipeListResponse,
+  RecipeNutritionResponse,
+  RecipeResponse,
   ResolvedSetting,
   SearchResponse,
   SetupResult,
@@ -40,6 +43,16 @@ import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuthProfile } from './auth-profile.js';
 import { parseFoodRecord, parseFoodSearchPage } from './food-response.js';
+import {
+  parseRecipe,
+  parseRecipeList,
+  parseRecipeNutrition,
+  recipeNutritionUrl,
+  recipeSearchUrl,
+  recipeUrl,
+  type RecipeNutritionQuery,
+  type RecipeSearchInput,
+} from './recipe-response.js';
 import { parseResolvedSetting, settingUrl } from './setting-response.js';
 import {
   createSampleNote as postSampleNote,
@@ -62,6 +75,7 @@ import {
 } from './unit-system.js';
 
 export { ApiClientError, isAbortError };
+export type { RecipeNutritionQuery, RecipeSearchInput };
 
 /**
  * Hand-written Vita API client.
@@ -205,6 +219,16 @@ export interface ApiClient {
     signal?: AbortSignal,
   ): Promise<FoodRecord>;
   deleteFood(id: string, signal?: AbortSignal): Promise<FoodRecord>;
+  searchRecipes(
+    input?: RecipeSearchInput,
+    signal?: AbortSignal,
+  ): Promise<RecipeListResponse>;
+  getRecipe(id: string, signal?: AbortSignal): Promise<RecipeResponse>;
+  getRecipeNutrition(
+    id: string,
+    input?: RecipeNutritionQuery,
+    signal?: AbortSignal,
+  ): Promise<RecipeNutritionResponse>;
   listCommands(signal?: AbortSignal): Promise<CommandSummary[]>;
   matchCommands(
     query: string,
@@ -780,6 +804,54 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       signal?: AbortSignal,
     ): Promise<SampleNoteBody> {
       return postSampleNote({ baseUrl, fetchImpl }, input, signal);
+    },
+
+    async searchRecipes(
+      input: RecipeSearchInput = {},
+      signal?: AbortSignal,
+    ): Promise<RecipeListResponse> {
+      const url = recipeSearchUrl(baseUrl, input);
+      const loaded = await readJson(fetchImpl, url, 'GET /recipes', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      return parseRecipeList(loaded.body, url, loaded.status);
+    },
+
+    async getRecipe(id: string, signal?: AbortSignal): Promise<RecipeResponse> {
+      const url = recipeUrl(baseUrl, id);
+      const loaded = await readJson(fetchImpl, url, 'GET /recipes/:id', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      return parseRecipe(loaded.body, url, loaded.status);
+    },
+
+    async getRecipeNutrition(
+      id: string,
+      input: RecipeNutritionQuery = {},
+      signal?: AbortSignal,
+    ): Promise<RecipeNutritionResponse> {
+      const url = recipeNutritionUrl(baseUrl, id, input);
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'GET /recipes/:id/nutrition',
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseRecipeNutrition(loaded.body, url, loaded.status);
     },
 
     async deleteFood(id: string, signal?: AbortSignal): Promise<FoodRecord> {
