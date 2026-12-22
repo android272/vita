@@ -13,6 +13,11 @@ import type {
   ModuleSummary,
   ModuleUnitSystemDetail,
   PasswordResetResult,
+  PantryConsumeResponse,
+  PantryItemListResponse,
+  PantryItemResponse,
+  PantryLocationListResponse,
+  PantryLocationResponse,
   RecipeListResponse,
   RecipeNutritionResponse,
   RecipeResponse,
@@ -44,6 +49,17 @@ import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuthProfile } from './auth-profile.js';
 import { parseFoodRecord, parseFoodSearchPage } from './food-response.js';
+import {
+  createPantryClient,
+  type PantryConsumeInput,
+  type PantryHouseholdConsumeInput,
+  type PantryItemCreateInput,
+  type PantryItemListQuery,
+  type PantryItemUpdateInput,
+  type PantryLocationCreateInput,
+  type PantryLocationDeleteInput,
+  type PantryLocationUpdateInput,
+} from './pantry-client.js';
 import {
   parseRecipe,
   parseRecipeList,
@@ -241,6 +257,46 @@ export interface ApiClient {
     signal?: AbortSignal,
   ): Promise<RecipeResponse>;
   deleteRecipe(id: string, signal?: AbortSignal): Promise<void>;
+  listPantryLocations(
+    signal?: AbortSignal,
+  ): Promise<PantryLocationListResponse>;
+  createPantryLocation(
+    input: PantryLocationCreateInput,
+    signal?: AbortSignal,
+  ): Promise<PantryLocationResponse>;
+  updatePantryLocation(
+    id: string,
+    input: PantryLocationUpdateInput,
+    signal?: AbortSignal,
+  ): Promise<PantryLocationResponse>;
+  deletePantryLocation(
+    id: string,
+    input?: PantryLocationDeleteInput,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  listPantryItems(
+    query?: PantryItemListQuery,
+    signal?: AbortSignal,
+  ): Promise<PantryItemListResponse>;
+  createPantryItem(
+    input: PantryItemCreateInput,
+    signal?: AbortSignal,
+  ): Promise<PantryItemResponse>;
+  updatePantryItem(
+    id: string,
+    input: PantryItemUpdateInput,
+    signal?: AbortSignal,
+  ): Promise<PantryItemResponse>;
+  deletePantryItem(id: string, signal?: AbortSignal): Promise<void>;
+  consumePantryItem(
+    id: string,
+    input: PantryConsumeInput,
+    signal?: AbortSignal,
+  ): Promise<PantryConsumeResponse>;
+  consumePantry(
+    input: PantryHouseholdConsumeInput,
+    signal?: AbortSignal,
+  ): Promise<PantryConsumeResponse>;
   /** Multipart field `file`. JPEG, PNG, or WebP. Replaces any current photo. */
   attachRecipePhoto(
     id: string,
@@ -1041,6 +1097,7 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       }
       return resolved;
     },
+    ...createPantryClient({ baseUrl, fetchImpl }),
   };
 }
 
