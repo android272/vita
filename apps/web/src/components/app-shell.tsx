@@ -661,7 +661,16 @@ function moduleIdFromPath(
     return null;
   }
   const found = modules.find((module) => module.id === segment);
-  return found === undefined ? null : found.id;
+  if (found !== undefined) {
+    return found.id;
+  }
+  const byRoute = modules.find((module) =>
+    (module.routes ?? []).some((route) => {
+      const routeSegment = route.path.split('/')[1];
+      return routeSegment === segment;
+    }),
+  );
+  return byRoute === undefined ? null : byRoute.id;
 }
 
 function initialLoadState(

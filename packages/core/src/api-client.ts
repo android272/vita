@@ -36,6 +36,17 @@ import type {
   WidgetSummary,
   WorkspaceResponse,
   WorkspaceStateBody,
+  CopyMealPlanWeekRequest,
+  CopyMealPlanWeekResponse,
+  CreateMealPlanEntryRequest,
+  CreateMealSlotRequest,
+  MealPlanEntryResponse,
+  MealPlanRangeResponse,
+  MealSlotListResponse,
+  MealSlotResponse,
+  MoveMealPlanEntryRequest,
+  UpdateMealPlanEntryRequest,
+  UpdateMealSlotRequest,
 } from '@vita/types';
 import {
   parseCreatedUser,
@@ -60,6 +71,7 @@ import {
   type PantryLocationDeleteInput,
   type PantryLocationUpdateInput,
 } from './pantry-client.js';
+import { createMealPlanClient } from './meal-plan-client.js';
 import {
   parseRecipe,
   parseRecipeList,
@@ -297,6 +309,41 @@ export interface ApiClient {
     input: PantryHouseholdConsumeInput,
     signal?: AbortSignal,
   ): Promise<PantryConsumeResponse>;
+  listMealPlan(
+    start: string,
+    end: string,
+    signal?: AbortSignal,
+  ): Promise<MealPlanRangeResponse>;
+  listMealSlots(signal?: AbortSignal): Promise<MealSlotListResponse>;
+  createMealSlot(
+    input: CreateMealSlotRequest,
+    signal?: AbortSignal,
+  ): Promise<MealSlotResponse>;
+  updateMealSlot(
+    id: string,
+    input: UpdateMealSlotRequest,
+    signal?: AbortSignal,
+  ): Promise<MealSlotResponse>;
+  deleteMealSlot(id: string, signal?: AbortSignal): Promise<void>;
+  createMealPlanEntry(
+    input: CreateMealPlanEntryRequest,
+    signal?: AbortSignal,
+  ): Promise<MealPlanEntryResponse>;
+  updateMealPlanEntry(
+    id: string,
+    input: UpdateMealPlanEntryRequest,
+    signal?: AbortSignal,
+  ): Promise<MealPlanEntryResponse>;
+  moveMealPlanEntry(
+    id: string,
+    input: MoveMealPlanEntryRequest,
+    signal?: AbortSignal,
+  ): Promise<MealPlanEntryResponse>;
+  deleteMealPlanEntry(id: string, signal?: AbortSignal): Promise<void>;
+  copyMealPlanWeek(
+    input: CopyMealPlanWeekRequest,
+    signal?: AbortSignal,
+  ): Promise<CopyMealPlanWeekResponse>;
   /** Multipart field `file`. JPEG, PNG, or WebP. Replaces any current photo. */
   attachRecipePhoto(
     id: string,
@@ -1098,6 +1145,7 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       return resolved;
     },
     ...createPantryClient({ baseUrl, fetchImpl }),
+    ...createMealPlanClient({ baseUrl, fetchImpl }),
   };
 }
 
