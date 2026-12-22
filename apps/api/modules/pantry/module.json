@@ -9,7 +9,27 @@
   "categories": ["kitchen"],
   "aliases": ["cupboard", "stock"],
   "permissions": ["pantry:read", "pantry:write"],
-  "routes": [],
+  "routes": [
+    {
+      "id": "pantry.list",
+      "path": "/pantry",
+      "label": "Pantry",
+      "aliases": ["inventory", "stock"],
+      "permission": "pantry:read",
+      "deepLink": true,
+      "workspaceRestore": "landing"
+    },
+    {
+      "id": "pantry.item",
+      "path": "/pantry/items/:id",
+      "label": "Pantry item",
+      "aliases": ["stock item"],
+      "permission": "pantry:read",
+      "deepLink": true,
+      "workspaceRestore": "restore",
+      "parent": "pantry.list"
+    }
+  ],
   "commands": [],
   "widgets": [],
   "searchProviders": [],

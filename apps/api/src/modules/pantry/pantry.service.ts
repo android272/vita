@@ -1,0 +1,317 @@
+import { Injectable } from '@nestjs/common';
+import type { PantryDrawResponse, PantryRollupResponse } from '@vita/types';
+import { FoodNotFoundError } from '../../catalog/food.repository.js';
+import { FoodService } from '../../catalog/food.service.js';
+import { itemMatchesCategory } from './pantry-categories.js';
+import { planConsumption } from './pantry-consumption.js';
+import {
+  buildLocationTree,
+  flattenLocationTree,
+} from './pantry-location-tree.js';
+import { PantryUnitError } from './pantry.error.js';
+import {
+  PantryInputError,
+  PantryLocationNotFoundError,
+  PantryNotFoundError,
+} from './pantry.error.js';
+import { convertQuantity } from './pantry-quantity.js';
+import {
+  addUtcDays,
+  isExpiringOnOrBefore,
+  lowStockItemIds,
+  rollUp,
+  utcDay,
+} from './pantry-rollup.js';
+import {
+  pantryNameKey,
+  stockLine,
+  type PantryConsumeRequest,
+  type PantryItemDraft,
+  type PantryItemQuery,
+  type PantryItemRecord,
+  type PantryItemUpdate,
+  type PantryLocationDraft,
+  type PantryLocationNode,
+  type PantryLocationRecord,
+  type PantryLocationUpdate,
+} from './pantry.js';
+import { PantryRepository } from './pantry.repository.js';
+
+export interface PantryLocationList {
+  locations: PantryLocationRecord[];
+  tree: PantryLocationNode[];
+}
+
+export interface PantryItemList {
+  items: PantryItemRecord[];
+  rollups: PantryRollupResponse[];
+}
+
+export interface PantryConsumeResult {
+  groupKey: string;
+  foodId: string | null;
+  name: string;
+  requestedQuantity: string;
+  requestedUnit: string;
+  drawn: PantryDrawResponse[];
+  items: PantryItemRecord[];
+}
+
+/**
+ * Household inventory.
+ * Foods are read through FoodService. The household id comes from the session.
+ * Recipe cooking deduction is a later caller of `consumeHousehold`.
+ */
+@Injectable()
+export class PantryService {
+  constructor(
+    private readonly pantry: PantryRepository,
+    private readonly foods: FoodService,
+  ) {}
+
+  async listLocations(householdId: string): Promise<PantryLocationList> {
+    await this.pantry.ensureDefaultLocations(householdId);
+    const records = await this.pantry.listLocations(householdId);
+    const tree = buildLocationTree(records);
+    return { locations: flattenLocationTree(tree), tree };
+  }
+
+  async getLocation(
+    householdId: string,
+    id: string,
+  ): Promise<PantryLocationRecord> {
+    await this.pantry.ensureDefaultLocations(householdId);
+    const location = await this.pantry.findLocation(householdId, id);
+    if (location === null) {
+      throw new PantryLocationNotFoundError();
+    }
+    return location;
+  }
+
+  async createLocation(
+    householdId: string,
+    draft: PantryLocationDraft,
+    createdById: string,
+  ): Promise<PantryLocationRecord> {
+    await this.pantry.ensureDefaultLocations(householdId);
+    return this.pantry.createLocation(householdId, draft, createdById);
+  }
+
+  async updateLocation(
+    householdId: string,
+    id: string,
+    update: PantryLocationUpdate,
+  ): Promise<PantryLocationRecord> {
+    await this.pantry.ensureDefaultLocations(householdId);
+    const location = await this.pantry.updateLocation(householdId, id, update);
+    if (location === null) {
+      throw new PantryLocationNotFoundError();
+    }
+    return location;
+  }
+
+  async deleteLocation(
+    householdId: string,
+    id: string,
+    moveToLocationId: string | null,
+  ): Promise<void> {
+    await this.pantry.ensureDefaultLocations(householdId);
+    const removed = await this.pantry.deleteLocation(
+      householdId,
+      id,
+      moveToLocationId,
+    );
+    if (!removed) {
+      throw new PantryLocationNotFoundError();
+    }
+  }
+
+  async listItems(
+    householdId: string,
+    filter: PantryItemQuery,
+    now: Date = new Date(),
+  ): Promise<PantryItemList> {
+    await this.pantry.ensureDefaultLocations(householdId);
+    const all = await this.pantry.listItems(householdId);
+    const inCategory = all.filter((item) =>
+      itemMatchesCategory(item.categories, filter.category),
+    );
+    const lines = inCategory.map(stockLine);
+    const rollups = rollUp(lines);
+    let items = inCategory;
+    if (filter.locationId !== null) {
+      items = items.filter((item) => item.locationId === filter.locationId);
+    }
+    if (filter.expiringWithinDays !== null) {
+      const cutoff = addUtcDays(utcDay(now), filter.expiringWithinDays);
+      items = items.filter((item) =>
+        isExpiringOnOrBefore(item.expiresAt, cutoff),
+      );
+    }
+    if (filter.lowStock) {
+      const ids = lowStockItemIds(lines, rollups);
+      items = items.filter((item) => ids.has(item.id));
+    }
+    items.sort(compareItems);
+    return { items, rollups };
+  }
+
+  async getItem(householdId: string, id: string): Promise<PantryItemRecord> {
+    const item = await this.pantry.findItem(householdId, id);
+    if (item === null) {
+      throw new PantryNotFoundError();
+    }
+    return item;
+  }
+
+  async createItem(
+    householdId: string,
+    draft: PantryItemDraft,
+    createdById: string,
+  ): Promise<PantryItemRecord> {
+    await this.requireFood(householdId, draft.foodId);
+    return this.pantry.createItem(householdId, draft, createdById);
+  }
+
+  async updateItem(
+    householdId: string,
+    id: string,
+    update: PantryItemUpdate,
+  ): Promise<PantryItemRecord> {
+    const existing = await this.getItem(householdId, id);
+    if (update.foodId !== undefined) {
+      await this.requireFood(householdId, update.foodId);
+    }
+    const next = convertUnitChange(existing, update);
+    const item = await this.pantry.updateItem(householdId, id, next);
+    if (item === null) {
+      throw new PantryNotFoundError();
+    }
+    return item;
+  }
+
+  async removeItem(householdId: string, id: string): Promise<void> {
+    const removed = await this.pantry.removeItem(householdId, id);
+    if (!removed) {
+      throw new PantryNotFoundError();
+    }
+  }
+
+  async consumeItem(
+    householdId: string,
+    id: string,
+    request: PantryConsumeRequest,
+  ): Promise<PantryConsumeResult> {
+    const item = await this.getItem(householdId, id);
+    const drawn = planConsumption([stockLine(item)], request);
+    const items = await this.pantry.applyConsumption(householdId, drawn);
+    return consumeResult(item, request, drawn, items);
+  }
+
+  /**
+   * Draws across every active row for one catalog food or one free-text name.
+   * A free-text name does not consume a catalog-linked row with the same label.
+   */
+  async consumeHousehold(
+    householdId: string,
+    target: { foodId: string } | { name: string },
+    request: PantryConsumeRequest,
+  ): Promise<PantryConsumeResult> {
+    const all = await this.pantry.listItems(householdId);
+    const matched =
+      'foodId' in target
+        ? all.filter((item) => item.foodId === target.foodId)
+        : all.filter(
+            (item) =>
+              item.foodId === null &&
+              item.nameKey === pantryNameKey(target.name),
+          );
+    const first = matched[0];
+    if (first === undefined) {
+      throw new PantryNotFoundError();
+    }
+    const drawn = planConsumption(matched.map(stockLine), request);
+    const items = await this.pantry.applyConsumption(householdId, drawn);
+    return consumeResult(first, request, drawn, items);
+  }
+
+  private async requireFood(
+    householdId: string,
+    foodId: string | null,
+  ): Promise<void> {
+    if (foodId === null) {
+      return;
+    }
+    try {
+      await this.foods.get(householdId, foodId);
+    } catch (error: unknown) {
+      if (error instanceof FoodNotFoundError) {
+        throw new PantryInputError('Food was not found.');
+      }
+      throw error;
+    }
+  }
+}
+
+function convertUnitChange(
+  existing: PantryItemRecord,
+  update: PantryItemUpdate,
+): PantryItemUpdate {
+  if (update.unit === undefined || update.quantity !== undefined) {
+    return update;
+  }
+  try {
+    const quantity = convertQuantity(
+      existing.quantity,
+      existing.unit,
+      update.unit,
+    );
+    const lowStockThreshold =
+      update.lowStockThreshold !== undefined ||
+      existing.lowStockThreshold === null
+        ? update.lowStockThreshold
+        : convertQuantity(
+            existing.lowStockThreshold,
+            existing.unit,
+            update.unit,
+          );
+    return {
+      ...update,
+      quantity,
+      ...(lowStockThreshold === undefined ? {} : { lowStockThreshold }),
+    };
+  } catch (error: unknown) {
+    if (error instanceof PantryUnitError) {
+      throw new PantryUnitError(
+        `Cannot store this quantity in ${update.unit} because it is not compatible with ${existing.unit}.`,
+      );
+    }
+    throw error;
+  }
+}
+
+function consumeResult(
+  item: PantryItemRecord,
+  request: PantryConsumeRequest,
+  drawn: PantryDrawResponse[],
+  items: PantryItemRecord[],
+): PantryConsumeResult {
+  return {
+    groupKey: item.groupKey,
+    foodId: item.foodId,
+    name: item.name,
+    requestedQuantity: request.quantity,
+    requestedUnit: request.unit,
+    drawn,
+    items,
+  };
+}
+
+function compareItems(left: PantryItemRecord, right: PantryItemRecord): number {
+  return (
+    left.locationSortOrder - right.locationSortOrder ||
+    left.locationName.localeCompare(right.locationName) ||
+    left.name.localeCompare(right.name) ||
+    left.id.localeCompare(right.id)
+  );
+}

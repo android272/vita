@@ -384,6 +384,21 @@ export {
   type RecipeStepResponse,
 } from './recipe.js';
 export {
+  PANTRY_DOMAINS,
+  PANTRY_FOOD_DOMAIN,
+  isPantryDomain,
+  type PantryConsumeResponse,
+  type PantryDomain,
+  type PantryDrawResponse,
+  type PantryItemListResponse,
+  type PantryItemResponse,
+  type PantryLocationListResponse,
+  type PantryLocationResponse,
+  type PantryLocationTreeNode,
+  type PantryRollupLocationResponse,
+  type PantryRollupResponse,
+} from './pantry.js';
+export {
   FOOD_SOURCES,
   isFoodSource,
   type CreateFoodInput,
