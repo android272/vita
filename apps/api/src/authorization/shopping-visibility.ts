@@ -18,7 +18,7 @@ export interface ShoppingItemVisibilityQuery {
 /**
  * Whether this caller may see one shopping item.
  * The shopping module owns the rule. `false` means invisible or absent.
- * Callers report that as not found. Issue #34 replaces the default binding.
+ * Callers report that as not found.
  */
 export interface ShoppingItemVisibility {
   canSee(query: ShoppingItemVisibilityQuery): Promise<boolean>;
@@ -26,14 +26,13 @@ export interface ShoppingItemVisibility {
 
 /**
  * Nest token for `ShoppingItemVisibility`.
- * `AuthorizationModule` binds `ClosedShoppingVisibility` until the shopping
- * module provides the real rule.
+ * `AuthorizationModule` binds the shopping module rule.
  */
 export const SHOPPING_VISIBILITY = Symbol('SHOPPING_VISIBILITY');
 
 /**
- * Fail-closed stand-in. No shopping item is visible until #34 binds the
- * shopping service to `SHOPPING_VISIBILITY`.
+ * Fail-closed stand-in for unit tests that construct the policy directly.
+ * The running API binds the shopping module rule to `SHOPPING_VISIBILITY`.
  */
 @Injectable()
 export class ClosedShoppingVisibility implements ShoppingItemVisibility {

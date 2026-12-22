@@ -416,6 +416,23 @@ export {
   type PantryRollupResponse,
 } from './pantry.js';
 export {
+  SHOPPING_ITEM_GROUP_BY,
+  SHOPPING_ITEM_SOURCES,
+  SHOPPING_VISIBILITIES,
+  isShoppingItemGroupBy,
+  isShoppingItemSource,
+  isShoppingVisibility,
+  type ShoppingClearCheckedResponse,
+  type ShoppingItemGroupBy,
+  type ShoppingItemGroupResponse,
+  type ShoppingItemListResponse,
+  type ShoppingItemResponse,
+  type ShoppingItemSource,
+  type ShoppingListCollectionResponse,
+  type ShoppingListResponse,
+  type ShoppingVisibility,
+} from './shopping.js';
+export {
   FOOD_SOURCES,
   isFoodSource,
   type CreateFoodInput,

@@ -203,7 +203,7 @@ describe('OpenHouseholdPolicy', () => {
     expect(shopping.calls).toEqual([]);
   });
 
-  it('uses the closed shopping hook until the shopping module replaces it', async () => {
+  it('denies a shopping item when the fail-closed stand-in is bound', async () => {
     const decision = await new OpenHouseholdPolicy(
       new ClosedShoppingVisibility(),
     ).decide(

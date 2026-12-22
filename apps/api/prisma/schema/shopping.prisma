@@ -1,0 +1,104 @@
+// The shopping module owns this file.
+// ShoppingList is a household list such as Grocery Store or Costco.
+// ShoppingItem is one line on a list. foodId is a public id of a Core Food.
+// Read it through FoodService. There is no relation to Food, Household, or User.
+// Visibility is HOUSEHOLD, PRIVATE, or SELECTED_USERS and is checked on every
+// read, write, and check-off. ShoppingStorePreference remembers the household
+// store for an item (foodId or normalized name) or a category.
+
+enum ShoppingItemSource {
+  MANUAL
+  MEAL_PLAN
+}
+
+enum ShoppingVisibility {
+  HOUSEHOLD
+  PRIVATE
+  SELECTED_USERS
+}
+
+enum ShoppingStorePreferenceKind {
+  FOOD
+  NAME
+  CATEGORY
+}
+
+/// A household shopping list. Any member may edit a list.
+/// Deleting a list soft-deletes the items the caller is allowed to see.
+model ShoppingList {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId String         @db.Uuid
+  name        String
+  createdById String?        @db.Uuid
+  createdAt   DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(6)
+  deletedAt   DateTime?      @db.Timestamptz(6)
+  items       ShoppingItem[]
+
+  @@index([householdId])
+}
+
+/// One shopping line. A name is enough to add it.
+/// foodId null means the row is free text, matched later by nameKey.
+/// store and category are optional. Adding an item never requires either.
+/// PRIVATE is visible to createdBy only. SELECTED_USERS is createdBy plus
+/// ShoppingItemVisibleUser rows. HOUSEHOLD is every household member.
+model ShoppingItem {
+  id           String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId  String                    @db.Uuid
+  listId       String                    @db.Uuid
+  /// Public id of a Core Food the household can read. Null for free text.
+  foodId       String?                   @db.Uuid
+  name         String
+  /// Trimmed, lowercased name used for learned store matching.
+  nameKey      String
+  quantity     Decimal?                  @db.Decimal(16, 6)
+  /// Canonical unit id from @vita/units. Null when the item has no unit.
+  unit         String?
+  checked      Boolean                   @default(false)
+  checkedBy    String?                   @db.Uuid
+  checkedAt    DateTime?                 @db.Timestamptz(6)
+  source       ShoppingItemSource        @default(MANUAL)
+  /// Registry module id that added the item. Manual adds use shopping.
+  sourceModule String                    @default("shopping")
+  store        String?
+  category     String?
+  visibility   ShoppingVisibility        @default(HOUSEHOLD)
+  createdBy    String                    @db.Uuid
+  createdAt    DateTime                  @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime                  @updatedAt @db.Timestamptz(6)
+  deletedAt    DateTime?                 @db.Timestamptz(6)
+  list         ShoppingList              @relation(fields: [listId], references: [id], onDelete: Restrict)
+  visibleUsers ShoppingItemVisibleUser[]
+
+  @@index([householdId])
+  @@index([listId])
+  @@index([householdId, nameKey])
+  @@index([foodId])
+  @@index([householdId, store])
+}
+
+/// Household members who may see a SELECTED_USERS item, besides the creator.
+/// Every userId must be a member of the same household as the item.
+model ShoppingItemVisibleUser {
+  itemId String       @db.Uuid
+  userId String       @db.Uuid
+  item   ShoppingItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, userId])
+  @@index([userId])
+}
+
+/// Learned household store. Item-level FOOD or NAME wins over CATEGORY.
+model ShoppingStorePreference {
+  id          String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId String                       @db.Uuid
+  kind        ShoppingStorePreferenceKind
+  matchKey    String
+  store       String
+  createdAt   DateTime                     @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime                     @updatedAt @db.Timestamptz(6)
+
+  @@unique([householdId, kind, matchKey])
+  @@index([householdId])
+}
