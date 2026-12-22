@@ -62,6 +62,38 @@ export interface RecipeListResponse {
   recipes: RecipeResponse[];
 }
 
+/** One ingredient on `POST /recipes` and `PATCH /recipes/:id`. */
+export interface RecipeIngredientInput {
+  quantity: string;
+  unit: string;
+  foodId: string | null;
+  name: string;
+  note: string | null;
+}
+
+/** One step on `POST /recipes` and `PATCH /recipes/:id`. */
+export interface RecipeStepInput {
+  text: string;
+}
+
+/**
+ * Body of `POST /recipes` and `PATCH /recipes/:id`.
+ * `unitSystem` null inherits the module, then the instance.
+ * The session household owns the row, so this body has no household id.
+ */
+export interface RecipeWriteInput {
+  title: string;
+  description: string | null;
+  prepMinutes: number | null;
+  cookMinutes: number | null;
+  servings: string;
+  sourceUrl: string | null;
+  unitSystem: 'IMPERIAL' | 'METRIC' | null;
+  tags: string[];
+  ingredients: RecipeIngredientInput[];
+  steps: RecipeStepInput[];
+}
+
 /** Where the servings divisor for `GET /recipes/:id/nutrition` came from. */
 export const RECIPE_NUTRITION_SERVINGS_SOURCES = ['stored', 'query'] as const;
 

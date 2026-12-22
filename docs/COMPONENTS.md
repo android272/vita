@@ -21,7 +21,7 @@ Exported from `@vita/ui`:
 | `LoadingState`                                         | Loading                                      |
 | `Placeholder`                                          | Unbuilt module destination                   |
 | `Button`, `IconButton`                                 | Actions. Icon buttons require `label`        |
-| `Field`, `FieldError`, `Input`                         | Label, description, error, and text          |
+| `Field`, `FieldError`, `Input`, `Textarea`             | Label, description, error, and text          |
 | `Select`, `Checkbox`, `Switch`                         | Choice controls                              |
 | `Tabs`, `Menu`                                         | In-page sections and action menus            |
 | `Dialog`, `Sheet`                                      | Modal decision and side context              |
@@ -40,6 +40,7 @@ Props for each export are its TypeScript interface. Keyboard behavior, focus, ac
 | `Button`                      | Enter and Space activate the native button. Disabled and pending do not.    | Button text                                            | A danger action keeps its name in the text                          |
 | `IconButton`                  | Enter and Space. The target is 44 by 44 CSS pixels                          | Required `label`. The icon is `aria-hidden`            | Pending sets `aria-busy` and ignores activation                     |
 | `Input`                       | Tab and typing                                                              | Label, including the word "required"                   | `error` is an alert and sets `aria-invalid`                         |
+| `Textarea`                    | Tab and typing. Enter inserts a line break                                  | Label, including the word "required"                   | `error` is an alert and sets `aria-invalid`                         |
 | `Select`                      | Arrows open and move. Enter selects. Escape closes and restores focus       | Field label. The selected row says "Selected"          | "No options", or `FieldError`                                       |
 | `Checkbox`                    | Tab and Space. The label row is the target                                  | Label text                                             | `FieldError`                                                        |
 | `Switch`                      | Tab, Enter, and Space. On and Off are words, plus `aria-checked`            | Label plus On or Off                                   | `FieldError`                                                        |

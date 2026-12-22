@@ -17,7 +17,7 @@ import {
   SectionHeader,
   Select,
 } from '@vita/ui';
-import { BookOpen, CircleAlert, Minus, Plus } from 'lucide-react';
+import { BookOpen, CircleAlert, Minus, Pencil, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState, type ReactElement } from 'react';
 import { ModuleAvailability } from '../../components/module-screen';
@@ -37,6 +37,7 @@ import {
   totalMinutes,
   type UnitDisplayChoice,
 } from './recipe-display';
+import { RecipeDeleteControl } from './recipe-delete';
 
 export function RecipeDetailScreen({
   recipeId,
@@ -312,12 +313,25 @@ function RecipeBody({
       <PageHeader
         title={recipe.title}
         actions={
-          <Link
-            href="/recipes"
-            className="inline-flex min-h-[44px] items-center text-foreground underline"
-          >
-            All recipes
-          </Link>
+          <>
+            <Link
+              href={`/recipes/${recipe.id}/edit`}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg border border-line bg-surface px-4 text-base font-medium text-foreground no-underline"
+            >
+              <Icon icon={Pencil} size={20} />
+              Edit
+            </Link>
+            <RecipeDeleteControl
+              recipeId={recipe.id}
+              recipeTitle={recipe.title}
+            />
+            <Link
+              href="/recipes"
+              className="inline-flex min-h-[44px] items-center text-foreground underline"
+            >
+              All recipes
+            </Link>
+          </>
         }
       />
       <RecipePhoto recipe={recipe} />

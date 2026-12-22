@@ -17,6 +17,15 @@ import { stubApiClient } from '../../test/stub-api-client';
 import { RecipeDetailScreen } from './recipe-detail';
 import { RecipesScreen } from './recipe-list';
 
+const navigation = vi.hoisted(() => ({
+  push: vi.fn(),
+}));
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/recipes',
+  useRouter: () => ({ push: navigation.push, replace: vi.fn() }),
+}));
+
 vi.mock('next/link', () => ({
   default: ({
     href,
@@ -234,6 +243,9 @@ describe('recipe list', () => {
     expect(
       await screen.findByRole('link', { name: /Weeknight chili/ }),
     ).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'New recipe' }).getAttribute('href'),
+    ).toBe('/recipes/new');
     const breadLink = screen.getByRole('link', { name: /Sandwich bread/ });
     expect(breadLink.textContent).toContain('No photo');
     expect(breadLink.textContent).toContain('1 hr');
@@ -417,5 +429,42 @@ describe('recipe detail', () => {
 
     expect(await screen.findByText('Recipes is turned off')).toBeTruthy();
     expect(getRecipe).not.toHaveBeenCalled();
+  });
+
+  it('asks before deleting a recipe', async () => {
+    const user = userEvent.setup();
+    const deleteRecipe = vi.fn(async () => undefined);
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe(),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+        deleteRecipe,
+      }),
+    );
+
+    expect(await screen.findByRole('link', { name: 'Edit' })).toHaveProperty(
+      'href',
+      expect.stringContaining(`/recipes/${RECIPE_ID}/edit`),
+    );
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(deleteRecipe).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole('dialog', { name: 'Delete this recipe?' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('dialog').textContent).toContain('Weeknight chili');
+    await user.keyboard('{Escape}');
+    expect(deleteRecipe).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete recipe' }),
+    );
+    await waitFor(() => {
+      expect(deleteRecipe).toHaveBeenCalledWith(RECIPE_ID);
+    });
+    expect(navigation.push).toHaveBeenCalledWith('/recipes');
   });
 });

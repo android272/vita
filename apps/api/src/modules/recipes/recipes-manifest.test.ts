@@ -12,11 +12,15 @@ describe('recipes manifest', () => {
     expect(manifest.categories).toEqual(['kitchen']);
     expect(manifest.routes.map((route) => route.path)).toEqual([
       '/recipes',
+      '/recipes/new',
       '/recipes/:id',
+      '/recipes/:id/edit',
     ]);
     expect(manifest.routes.map((route) => route.permission)).toEqual([
       'recipes:read',
+      'recipes:write',
       'recipes:read',
+      'recipes:write',
     ]);
     expect(manifest.commands).toEqual([]);
     expect(manifest.widgets).toEqual([]);

@@ -214,7 +214,9 @@ describe('recipes', () => {
     });
     expect(recipes?.routes?.map((route) => route.path)).toEqual([
       '/recipes',
+      '/recipes/new',
       '/recipes/:id',
+      '/recipes/:id/edit',
     ]);
 
     const created = await createRecipe(server, memberCookie, {
