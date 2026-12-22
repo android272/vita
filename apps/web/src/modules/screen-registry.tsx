@@ -1,5 +1,6 @@
 import type { ModuleSummary } from '@vita/core';
 import { createElement, type ComponentType, type ReactElement } from 'react';
+import { MealPlanScreen } from './meal-plan/meal-plan-screen';
 import { PantryScreen } from './pantry/pantry-screen';
 import { RecipesScreen } from './recipes/recipe-list';
 import { SampleScreen } from './sample/sample-screen';
@@ -15,6 +16,7 @@ export interface ModuleScreenViewProps {
 const MODULE_SCREENS: Readonly<
   Record<string, ComponentType<ModuleScreenViewProps>>
 > = {
+  'meal-planning': MealPlanScreen,
   pantry: PantryScreen,
   recipes: RecipesScreen,
   sample: SampleScreen,
