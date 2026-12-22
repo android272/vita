@@ -20,6 +20,8 @@ interface PendingLeave {
 export interface UnsavedWorkApi {
   setDirty: (source: string, dirty: boolean) => void;
   confirmLeave: (reason: UnsavedWorkReason) => Promise<boolean>;
+  /** Runs when the person confirms they want to discard unsaved work. */
+  subscribeDiscard: (listener: () => void) => () => void;
 }
 
 const UnsavedWorkContext = createContext<UnsavedWorkApi | null>(null);
@@ -30,6 +32,7 @@ export function UnsavedWorkProvider({
   children: ReactNode;
 }): ReactElement {
   const dirty = useRef(new Set<string>());
+  const discardListeners = useRef(new Set<() => void>());
   const [pending, setPending] = useState<PendingLeave | null>(null);
 
   const setDirty = useCallback((source: string, next: boolean) => {
@@ -49,14 +52,28 @@ export function UnsavedWorkProvider({
     });
   }, []);
 
+  const subscribeDiscard = useCallback((listener: () => void) => {
+    discardListeners.current.add(listener);
+    return () => {
+      discardListeners.current.delete(listener);
+    };
+  }, []);
+
   const api = useMemo(
-    () => ({ setDirty, confirmLeave }),
-    [confirmLeave, setDirty],
+    () => ({ setDirty, confirmLeave, subscribeDiscard }),
+    [confirmLeave, setDirty, subscribeDiscard],
   );
 
   function finish(allowed: boolean): void {
-    pending?.resolve(allowed);
+    const resolve = pending?.resolve;
     setPending(null);
+    if (allowed) {
+      dirty.current.clear();
+      for (const listener of discardListeners.current) {
+        listener();
+      }
+    }
+    resolve?.(allowed);
   }
 
   return (
@@ -69,7 +86,6 @@ export function UnsavedWorkProvider({
           finish(false);
         }}
         onDiscard={() => {
-          dirty.current.clear();
           finish(true);
         }}
       />

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { EventQueueService } from '../src/events/event-queue.service.js';
 import { JobsService } from '../src/jobs/jobs.service.js';
+import { UsdaImportQueueService } from '../src/jobs/usda-import-queue.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
 const instanceModules = new Map<
@@ -83,6 +84,15 @@ const jobsWithoutRedis = {
   },
 };
 
+const usdaImportWithoutRedis = {
+  async onModuleInit(): Promise<void> {
+    return undefined;
+  },
+  async onModuleDestroy(): Promise<void> {
+    return undefined;
+  },
+};
+
 const eventsWithoutRedis = {
   async onModuleInit(): Promise<void> {
     return undefined;
@@ -106,6 +116,8 @@ describe('AppController (e2e)', () => {
       .useValue(jobsWithoutRedis)
       .overrideProvider(EventQueueService)
       .useValue(eventsWithoutRedis)
+      .overrideProvider(UsdaImportQueueService)
+      .useValue(usdaImportWithoutRedis)
       .compile();
 
     expect(moduleFixture.get(JobsService)).toBe(jobsWithoutRedis);

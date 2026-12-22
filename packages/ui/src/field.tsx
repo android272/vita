@@ -109,6 +109,8 @@ export interface InputProps {
   placeholder?: string;
   maxLength?: number;
   spellCheck?: boolean;
+  inputMode?:
+    'text' | 'decimal' | 'numeric' | 'tel' | 'email' | 'url' | 'search';
 }
 
 /**
@@ -132,6 +134,7 @@ export function Input({
   placeholder,
   maxLength,
   spellCheck,
+  inputMode,
 }: InputProps): ReactElement {
   return (
     <Field
@@ -152,7 +155,70 @@ export function Input({
           placeholder={placeholder}
           maxLength={maxLength}
           spellCheck={spellCheck}
+          inputMode={inputMode}
           className={inputClassName}
+          onChange={(event) => {
+            onChange(event.target.value);
+          }}
+        />
+      )}
+    </Field>
+  );
+}
+
+export interface TextareaProps {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  description?: string;
+  error?: string;
+  required?: boolean;
+  disabled?: boolean;
+  name?: string;
+  rows?: number;
+  maxLength?: number;
+  placeholder?: string;
+}
+
+/**
+ * Multiline text. The parent owns the value.
+ * Keyboard: Tab focuses it. Typing changes the value. Enter inserts a line break.
+ * `error` renders `FieldError` and sets `aria-invalid`.
+ * The accessible name is the label. This component does not write `localStorage`.
+ */
+export function Textarea({
+  id,
+  label,
+  value,
+  onChange,
+  description,
+  error,
+  required = false,
+  disabled = false,
+  name,
+  rows = 4,
+  maxLength,
+  placeholder,
+}: TextareaProps): ReactElement {
+  return (
+    <Field
+      id={id}
+      label={label}
+      description={description}
+      error={error}
+      required={required}
+    >
+      {(field) => (
+        <textarea
+          {...field}
+          name={name}
+          rows={rows}
+          value={value}
+          disabled={disabled}
+          placeholder={placeholder}
+          maxLength={maxLength}
+          className={`${inputClassName} py-2`}
           onChange={(event) => {
             onChange(event.target.value);
           }}

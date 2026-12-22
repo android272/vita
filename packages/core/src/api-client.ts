@@ -16,6 +16,7 @@ import type {
   RecipeListResponse,
   RecipeNutritionResponse,
   RecipeResponse,
+  RecipeWriteInput,
   ResolvedSetting,
   SearchResponse,
   SetupResult,
@@ -48,6 +49,7 @@ import {
   parseRecipeList,
   parseRecipeNutrition,
   recipeNutritionUrl,
+  recipePhotoUrl,
   recipeSearchUrl,
   recipeUrl,
   type RecipeNutritionQuery,
@@ -229,6 +231,23 @@ export interface ApiClient {
     input?: RecipeNutritionQuery,
     signal?: AbortSignal,
   ): Promise<RecipeNutritionResponse>;
+  createRecipe(
+    input: RecipeWriteInput,
+    signal?: AbortSignal,
+  ): Promise<RecipeResponse>;
+  updateRecipe(
+    id: string,
+    input: RecipeWriteInput,
+    signal?: AbortSignal,
+  ): Promise<RecipeResponse>;
+  deleteRecipe(id: string, signal?: AbortSignal): Promise<void>;
+  /** Multipart field `file`. JPEG, PNG, or WebP. Replaces any current photo. */
+  attachRecipePhoto(
+    id: string,
+    file: Blob,
+    signal?: AbortSignal,
+  ): Promise<RecipeResponse>;
+  removeRecipePhoto(id: string, signal?: AbortSignal): Promise<RecipeResponse>;
   listCommands(signal?: AbortSignal): Promise<CommandSummary[]>;
   matchCommands(
     query: string,
@@ -854,6 +873,99 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       return parseRecipeNutrition(loaded.body, url, loaded.status);
     },
 
+    async createRecipe(
+      input: RecipeWriteInput,
+      signal?: AbortSignal,
+    ): Promise<RecipeResponse> {
+      const url = `${baseUrl}/recipes`;
+      const loaded = await readJson(fetchImpl, url, 'POST /recipes', {
+        method: 'POST',
+        headers: jsonHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify(input),
+        signal,
+      });
+      return parseRecipe(loaded.body, url, loaded.status, 'POST /recipes');
+    },
+
+    async updateRecipe(
+      id: string,
+      input: RecipeWriteInput,
+      signal?: AbortSignal,
+    ): Promise<RecipeResponse> {
+      const url = recipeUrl(baseUrl, id);
+      const loaded = await readJson(fetchImpl, url, 'PATCH /recipes/:id', {
+        method: 'PATCH',
+        headers: jsonHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify(input),
+        signal,
+      });
+      return parseRecipe(loaded.body, url, loaded.status, 'PATCH /recipes/:id');
+    },
+
+    async deleteRecipe(id: string, signal?: AbortSignal): Promise<void> {
+      const url = recipeUrl(baseUrl, id);
+      await readEmpty(fetchImpl, url, 'DELETE /recipes/:id', {
+        method: 'DELETE',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+    },
+
+    async attachRecipePhoto(
+      id: string,
+      file: Blob,
+      signal?: AbortSignal,
+    ): Promise<RecipeResponse> {
+      const url = recipePhotoUrl(baseUrl, id);
+      const body = new FormData();
+      body.append('file', file, recipePhotoFilename(file));
+      const loaded = await readJson(fetchImpl, url, 'POST /recipes/:id/photo', {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        body,
+        signal,
+      });
+      return parseRecipe(
+        loaded.body,
+        url,
+        loaded.status,
+        'POST /recipes/:id/photo',
+      );
+    },
+
+    async removeRecipePhoto(
+      id: string,
+      signal?: AbortSignal,
+    ): Promise<RecipeResponse> {
+      const url = recipePhotoUrl(baseUrl, id);
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'DELETE /recipes/:id/photo',
+        {
+          method: 'DELETE',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseRecipe(
+        loaded.body,
+        url,
+        loaded.status,
+        'DELETE /recipes/:id/photo',
+      );
+    },
+
     async deleteFood(id: string, signal?: AbortSignal): Promise<FoodRecord> {
       const url = foodUrl(baseUrl, id);
       const loaded = await readJson(fetchImpl, url, 'DELETE /foods/:id', {
@@ -997,6 +1109,33 @@ async function postUserAction(
     signal,
   });
   return parseUserAccount(loaded.body, url, loaded.status, label);
+}
+
+function recipePhotoFilename(file: Blob): string {
+  if (
+    'name' in file &&
+    typeof file.name === 'string' &&
+    file.name.trim() !== ''
+  ) {
+    return file.name;
+  }
+  return 'recipe-photo';
+}
+
+async function readEmpty(
+  fetchImpl: ApiFetch,
+  url: string,
+  label: string,
+  init: RequestInit,
+): Promise<void> {
+  const response = await send(fetchImpl, url, init);
+  if (!response.ok) {
+    const detail = await readErrorDetail(response);
+    throw new ApiClientError(`${label} failed (${response.status})${detail}.`, {
+      status: response.status,
+      url,
+    });
+  }
 }
 
 async function readJson(

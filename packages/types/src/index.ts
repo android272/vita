@@ -379,9 +379,12 @@ export {
   type RecipeNutritionServingsSource,
   type RecipeNutritionStatus,
   type RecipeNutrientTotal,
+  type RecipeIngredientInput,
   type RecipePhoto,
   type RecipeResponse,
+  type RecipeStepInput,
   type RecipeStepResponse,
+  type RecipeWriteInput,
 } from './recipe.js';
 export {
   FOOD_SOURCES,

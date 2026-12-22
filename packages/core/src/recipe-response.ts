@@ -66,6 +66,10 @@ export function recipeUrl(baseUrl: string, id: string): string {
   return `${baseUrl}/recipes/${encodeURIComponent(id)}`;
 }
 
+export function recipePhotoUrl(baseUrl: string, id: string): string {
+  return `${recipeUrl(baseUrl, id)}/photo`;
+}
+
 export function recipeNutritionUrl(
   baseUrl: string,
   id: string,

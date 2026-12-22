@@ -15,7 +15,7 @@ import {
   LoadingState,
   PageHeader,
 } from '@vita/ui';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { useModules } from '../../components/modules-context';
@@ -155,7 +155,19 @@ export function RecipesScreen({
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
-      <PageHeader title={module.name} description={module.description} />
+      <PageHeader
+        title={module.name}
+        description={module.description}
+        actions={
+          <Link
+            href="/recipes/new"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg bg-foreground px-4 text-base font-medium text-background no-underline"
+          >
+            <Icon icon={Plus} size={20} />
+            New recipe
+          </Link>
+        }
+      />
       <form
         aria-label="Recipe search"
         className="grid grid-cols-1 gap-4 sm:grid-cols-2"

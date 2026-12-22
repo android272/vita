@@ -4,7 +4,7 @@ import { useState, type ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Checkbox } from './checkbox.js';
 import { FieldError } from './field.js';
-import { Input } from './field.js';
+import { Input, Textarea } from './field.js';
 import { Select, type SelectOption } from './select.js';
 import { Switch } from './switch.js';
 
@@ -30,6 +30,26 @@ describe('Input', () => {
     expect(
       (screen.getByRole('textbox', { name: /Name/ }) as HTMLInputElement).value,
     ).toBe('Oats');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('Textarea', () => {
+  it('types a value and clears the error', async () => {
+    const user = userEvent.setup();
+    render(<NoteField />);
+
+    const input = screen.getByRole('textbox', { name: /Notes/ });
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('alert').textContent).toContain(
+      'Notes are required.',
+    );
+    await user.click(input);
+    await user.keyboard('Simmer{Enter}the chili');
+    expect(
+      (screen.getByRole('textbox', { name: /Notes/ }) as HTMLTextAreaElement)
+        .value,
+    ).toBe('Simmer\nthe chili');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
@@ -140,6 +160,20 @@ function NameField(): ReactElement {
       description="Shown on the recipe."
       required
       error={value === '' ? 'Name is required.' : undefined}
+    />
+  );
+}
+
+function NoteField(): ReactElement {
+  const [value, setValue] = useState('');
+  return (
+    <Textarea
+      id="notes"
+      label="Notes"
+      value={value}
+      onChange={setValue}
+      required
+      error={value === '' ? 'Notes are required.' : undefined}
     />
   );
 }

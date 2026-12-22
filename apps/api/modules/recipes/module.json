@@ -20,6 +20,16 @@
       "workspaceRestore": "landing"
     },
     {
+      "id": "recipes.new",
+      "path": "/recipes/new",
+      "label": "New recipe",
+      "aliases": ["create recipe", "add recipe"],
+      "permission": "recipes:write",
+      "deepLink": true,
+      "workspaceRestore": "restore",
+      "parent": "recipes.list"
+    },
+    {
       "id": "recipes.detail",
       "path": "/recipes/:id",
       "label": "Recipe",
@@ -28,6 +38,16 @@
       "deepLink": true,
       "workspaceRestore": "restore",
       "parent": "recipes.list"
+    },
+    {
+      "id": "recipes.edit",
+      "path": "/recipes/:id/edit",
+      "label": "Edit recipe",
+      "aliases": ["change recipe"],
+      "permission": "recipes:write",
+      "deepLink": true,
+      "workspaceRestore": "restore",
+      "parent": "recipes.detail"
     }
   ],
   "commands": [],

@@ -108,4 +108,87 @@ describe('recipe API client', () => {
     expect(error).toBeInstanceOf(ApiClientError);
     expect(calls).toHaveLength(2);
   });
+
+  it('creates, updates, uploads a photo, removes it, and deletes', async () => {
+    const calls: {
+      url: string;
+      method: string;
+      body: BodyInit | null | undefined;
+      contentType: string | null;
+    }[] = [];
+    const fetchImpl: ApiFetch = async (input, init) => {
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        body: init?.body ?? null,
+        contentType: headers.get('content-type'),
+      });
+      if (init?.method === 'DELETE' && !String(input).endsWith('/photo')) {
+        return new Response(null, { status: 204 });
+      }
+      return jsonResponse(recipeBody(), init?.method === 'POST' ? 201 : 200);
+    };
+    const client = createApiClient({
+      baseUrl: 'http://127.0.0.1:3001',
+      fetch: fetchImpl,
+    });
+    const input = {
+      title: 'Chili',
+      description: null,
+      prepMinutes: 15,
+      cookMinutes: null,
+      servings: '4',
+      sourceUrl: null,
+      unitSystem: null,
+      tags: ['spicy'],
+      ingredients: [
+        {
+          quantity: '1.5',
+          unit: 'cup',
+          foodId: null,
+          name: 'beans',
+          note: null,
+        },
+      ],
+      steps: [{ text: 'Simmer.' }],
+    };
+
+    const created = await client.createRecipe(input);
+    expect(created.title).toBe('Chili');
+    expect(calls[0]).toMatchObject({
+      url: 'http://127.0.0.1:3001/recipes',
+      method: 'POST',
+      contentType: 'application/json',
+    });
+    expect(calls[0]?.body).toBe(JSON.stringify(input));
+
+    await client.updateRecipe(recipeId, { ...input, title: 'Sunday chili' });
+    expect(calls[1]?.method).toBe('PATCH');
+    expect(calls[1]?.url).toBe(`http://127.0.0.1:3001/recipes/${recipeId}`);
+
+    const file = new Blob([Uint8Array.from([1, 2, 3])], {
+      type: 'image/jpeg',
+    });
+    await client.attachRecipePhoto(recipeId, file);
+    expect(calls[2]?.method).toBe('POST');
+    expect(calls[2]?.url).toBe(
+      `http://127.0.0.1:3001/recipes/${recipeId}/photo`,
+    );
+    expect(calls[2]?.contentType).toBeNull();
+    expect(calls[2]?.body).toBeInstanceOf(FormData);
+    expect((calls[2]?.body as FormData).get('file')).toBeInstanceOf(Blob);
+
+    await client.removeRecipePhoto(recipeId);
+    expect(calls[3]?.method).toBe('DELETE');
+    expect(calls[3]?.url).toBe(
+      `http://127.0.0.1:3001/recipes/${recipeId}/photo`,
+    );
+
+    await client.deleteRecipe(recipeId);
+    expect(calls[4]).toMatchObject({
+      method: 'DELETE',
+      url: `http://127.0.0.1:3001/recipes/${recipeId}`,
+    });
+  });
 });
