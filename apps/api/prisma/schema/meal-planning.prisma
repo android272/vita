@@ -1,0 +1,49 @@
+// The meal-planning module owns this file.
+// MealSlot is a household meal name such as Breakfast. MealPlanEntry is one
+// planned meal on a calendar date. recipeId is a public id of a kitchen Recipe.
+// Read it through RecipeService. There is no relation to Recipe, Household, or User.
+// Copying a week inserts new entries. It does not update or delete the target week.
+
+/// A household meal slot. Names and order are editable.
+/// Seeded names (Breakfast, Lunch, Dinner, Snacks) are ordinary rows.
+/// Deleting a slot does not delete planned meals. The service rejects that
+/// delete while any active entry still uses the slot.
+model MealSlot {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId String          @db.Uuid
+  name        String
+  sortOrder   Int
+  createdById String?         @db.Uuid
+  createdAt   DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(6)
+  deletedAt   DateTime?       @db.Timestamptz(6)
+  entries     MealPlanEntry[]
+
+  @@index([householdId])
+}
+
+/// One planned meal on a calendar date.
+/// recipeId null means the row is free text in title. A row may store both.
+/// The service requires at least one of recipeId or title.
+/// date is a calendar day, not a timestamp.
+model MealPlanEntry {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId String    @db.Uuid
+  date        DateTime  @db.Date
+  slotId      String    @db.Uuid
+  /// Public id of a kitchen Recipe (moduleId "recipes"). Null for free text.
+  /// There is no relation to Recipe. Read it through RecipeService.
+  recipeId    String?   @db.Uuid
+  title       String?
+  servings    Decimal   @db.Decimal(16, 6)
+  note        String?
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt   DateTime? @db.Timestamptz(6)
+  slot        MealSlot  @relation(fields: [slotId], references: [id], onDelete: Restrict)
+
+  @@index([householdId, date])
+  @@index([slotId])
+  @@index([recipeId])
+}
