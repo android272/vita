@@ -71,6 +71,7 @@ Schema files live in `apps/api/prisma/schema/`. `apps/api/prisma.config.ts` sets
 ```text
 apps/api/prisma/schema/
   core.prisma
+  meal-planning.prisma
   pantry.prisma
   recipes.prisma
   sample.prisma
@@ -87,7 +88,7 @@ apps/api/prisma/schema/
 | `core-<name>.prisma` | Vita Core   | A later split of Core models, such as `core-food.prisma` for the catalog. Same owner as `core.prisma`.                             |
 | `<moduleId>.prisma`  | That module | Only models that module owns                                                                                                       |
 
-A new table goes in the file of the service that owns it. `Food` is Core catalog data, so it goes in `core.prisma` (or `core-food.prisma`), not in `recipes.prisma`. Recipe rows go in `recipes.prisma` and carry `moduleId`. Pantry locations and stock go in `pantry.prisma`. Shopping items go in `shopping.prisma`. A later module such as `apothecary` does not get a second recipe, stock, or shopping table.
+A new table goes in the file of the service that owns it. `Food` is Core catalog data, so it goes in `core.prisma` (or `core-food.prisma`), not in `recipes.prisma`. Recipe rows go in `recipes.prisma` and carry `moduleId`. Pantry locations and stock go in `pantry.prisma`. Meal slots and meal plan entries go in `meal-planning.prisma`. `MealPlanEntry.recipeId` stores a recipe id and is not a Prisma relation. Shopping items go in `shopping.prisma`. A later module such as `apothecary` does not get a second recipe, stock, or shopping table.
 
 Do not name a module `core` or `core-*`. Those file names belong to Vita Core. A feature module must not add a schema file for a service it does not own.
 
@@ -173,6 +174,17 @@ Owner: the food log module. Rows carry `userId` and `householdId`. Phase 1 shows
 ### 5.6 Historical snapshots
 
 A food log line MAY copy the name and quantity from the moment it was logged. That copy is a snapshot, not a second `Food` row. Say so on the model. The catalog remains the authority for the item.
+
+### 5.7 Meal plan
+
+Owner: the meal-planning module. Issue #32.
+
+- `MealSlot` and `MealPlanEntry` live in `meal-planning.prisma`. Both are household-scoped and soft-deleted.
+- A household with no active slots receives Breakfast, Lunch, Dinner, and Snacks. Those rows can be renamed and reordered. Deleting a slot that still has active entries is rejected, and those entries stay.
+- `MealPlanEntry.date` is a calendar date. `slotId` references `MealSlot` in this module. `recipeId` is a scalar id of a kitchen recipe (`moduleId = recipes`). There is no Prisma relation to `Recipe`. The meal-planning service reads it through `RecipeService`. A free-text `title` can be stored instead of a recipe, or beside one. An entry needs at least one of them. `servings` defaults to 1.
+- `GET /meal-plan?start=&end=` returns the household's slots and the active entries in that inclusive range. An entry includes a recipe summary when `recipeId` still names a kitchen recipe that household can read.
+- `POST /meal-plan/copy-week` copies active entries from the seven days starting at `sourceWeekStart` onto the seven days starting at `targetWeekStart`. Day offsets and slots are preserved. The copy appends. Entries already in the target week are not updated or deleted. Copying a week onto the same start date is rejected.
+- Voting on a plan is not part of Phase 1.
 
 ## 6. Identifiers and relationships
 

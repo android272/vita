@@ -9,7 +9,17 @@
   "categories": ["kitchen"],
   "aliases": ["meal prep", "meals"],
   "permissions": ["meal_plan:read", "meal_plan:write"],
-  "routes": [],
+  "routes": [
+    {
+      "id": "meal-planning.calendar",
+      "path": "/meal-plan",
+      "label": "Meal plan",
+      "aliases": ["calendar", "weekly meals"],
+      "permission": "meal_plan:read",
+      "deepLink": true,
+      "workspaceRestore": "landing"
+    }
+  ],
   "commands": [],
   "widgets": [],
   "searchProviders": [],

@@ -387,6 +387,20 @@ export {
   type RecipeWriteInput,
 } from './recipe.js';
 export {
+  type CopyMealPlanWeekRequest,
+  type CopyMealPlanWeekResponse,
+  type CreateMealPlanEntryRequest,
+  type CreateMealSlotRequest,
+  type MealPlanEntryResponse,
+  type MealPlanRangeResponse,
+  type MealPlanRecipeSummary,
+  type MealSlotListResponse,
+  type MealSlotResponse,
+  type MoveMealPlanEntryRequest,
+  type UpdateMealPlanEntryRequest,
+  type UpdateMealSlotRequest,
+} from './meal-plan.js';
+export {
   PANTRY_DOMAINS,
   PANTRY_FOOD_DOMAIN,
   isPantryDomain,
