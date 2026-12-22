@@ -14,6 +14,16 @@ export type {
   UpdateUserInput,
 } from './api-client.js';
 export type {
+  PantryConsumeInput,
+  PantryHouseholdConsumeInput,
+  PantryItemCreateInput,
+  PantryItemListQuery,
+  PantryItemUpdateInput,
+  PantryLocationCreateInput,
+  PantryLocationDeleteInput,
+  PantryLocationUpdateInput,
+} from './pantry-client.js';
+export type {
   CommandDispatchInput,
   CreateSampleNoteInput,
   SampleNoteBody,
@@ -46,7 +56,12 @@ export type {
   ScaledServingsLine,
   ServingsScaleLine,
 } from './servings.js';
-export { isUserRole } from '@vita/types';
+export {
+  PANTRY_DOMAINS,
+  PANTRY_FOOD_DOMAIN,
+  isPantryDomain,
+  isUserRole,
+} from '@vita/types';
 export type {
   ApiHealthReport,
   AuthProfile,
@@ -59,6 +74,14 @@ export type {
   UpdateFoodInput,
   ModuleSummary,
   ModuleUnitSystemDetail,
+  PantryConsumeResponse,
+  PantryDomain,
+  PantryItemListResponse,
+  PantryItemResponse,
+  PantryLocationListResponse,
+  PantryLocationResponse,
+  PantryLocationTreeNode,
+  PantryRollupResponse,
   ModuleUnitSystemSetting,
   PasswordResetResult,
   JsonValue,
