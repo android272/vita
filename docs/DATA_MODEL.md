@@ -59,6 +59,8 @@ Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/pr
 | `Recipe`            | Shared recipe and formula row in `recipes.prisma`. Required `householdId` and `moduleId` (default `recipes`), indexed together. Optional `unitSystem` override, tags, source URL, `photoFileAssetId`, and soft delete. `photoFileAssetId` is a public id of a Core `FileAsset`, not a Prisma relation. Kitchen HTTP uses `moduleId = recipes` only. |
 | `RecipeIngredient`  | Ordered ingredient line. `foodId` is a scalar id of a Core `Food` the household can read. There is no Prisma relation to `Food`. Quantity and unit are stored on the line. Soft delete when the line or its recipe is replaced or removed.                                                                                                          |
 | `RecipeStep`        | Ordered instruction. Soft delete when the step or its recipe is replaced or removed.                                                                                                                                                                                                                                                                |
+| `PantryLocation`    | Household storage location in `pantry.prisma`. Name, sort order, optional `parentId`. Seeded Pantry, Fridge, and Freezer are editable rows. Soft delete does not remove stock.                                                                                                                                                                      |
+| `PantryItem`        | Household stock in one location. Optional `foodId` is a scalar id of a Core `Food` with no Prisma relation. Free-text `name` and `nameKey`, quantity, unit, optional expiry, optional low-stock threshold, and `categories` defaulting to `food`. Soft delete.                                                                                      |
 
 Identifiers are UUID `gen_random_uuid()`. User content uses `createdAt`, `updatedAt`, and soft delete via `deletedAt`. Instance configuration does not use `deletedAt`. Details: [data-conventions.md](data-conventions.md).
 
@@ -69,6 +71,7 @@ Schema files live in `apps/api/prisma/schema/`. `apps/api/prisma.config.ts` sets
 ```text
 apps/api/prisma/schema/
   core.prisma
+  pantry.prisma
   recipes.prisma
   sample.prisma
   <moduleId>.prisma
@@ -116,11 +119,11 @@ Authoritative owners. Other modules use the exported service or a versioned even
 
 ### 5.1 Household catalog (`Food`)
 
-Owner: the catalog service (Core). Issues #21 and #30.
+Owner: the catalog service (Core). Issue #21.
 
 - Shared by the household. Custom items (`source` `USER`) may omit nutrition. Columns, the `source` field, and the custom-food API are in [nutrition-data.md](nutrition-data.md).
-- `category` is free-form text, not a closed enum. Domain and edibility tags are not columns on `Food` yet; issue #30 adds them.
-- Category and domain tags (`food` / `edible`, `apothecary`, `cleaning`, `brewing`, `supplement`, and later tags) live with the catalog. Phase 1 rows default to edible. Kitchen cookbook, pantry, and food log default to edible items. An explicit filter includes other tags.
+- `category` is free-form text, not a closed enum. Domain tags are not columns on `Food`.
+- Domain tags (`food`, with `edible` as an input alias, plus `apothecary`, `cleaning`, `brewing`, and `supplement`) are stored on `PantryItem` (issue #30). Phase 1 items default to `food`. Kitchen pantry queries default to that tag. An explicit category filter includes other tags or `all`. A later Core change can copy the same tags onto `Food`. This pantry change does not add columns to the catalog.
 - USDA rows arrive through staging and a USDA translator ([DESIGN.md](../DESIGN.md) section 7.1). The running app does not call USDA. `NutritionImport` and the `Usda*` tables in `core.prisma` are that staging. [nutrition-ingestion.md](nutrition-ingestion.md) describes the three layers and the bulk importer that reads a local FoodData Central CSV directory, then calls the translator. Branded Foods stay off unless the import sets `includeBranded`.
 - Recipes, pantry, and the food log read this catalog. They do not read staging.
 - Search is `GET /foods?q=`. It reads this catalog, not staging. The full-text column and trigram index are added with that query. [nutrition-data.md](nutrition-data.md) describes the endpoint.
@@ -129,11 +132,11 @@ Owner: the catalog service (Core). Issues #21 and #30.
 
 Owner: the pantry service. Issues #30 and #31.
 
-- `PantryLocation`: household name, sort order, optional `parentId`.
-- A location MUST NOT be its own parent. A cycle is rejected with a clear error.
-- Seeded names (pantry, fridge, freezer) can be renamed.
-- The same catalog item MAY have stock in more than one location. The household total is the sum. Deleting a location that still has stock or children does not silently delete that stock.
-- Stock deduction is one service. It takes the recipe `moduleId`. When stock spans locations it deducts in a deterministic order and reports the locations. Phase 1 calls it for `recipes`. Later formula modules call the same service.
+- `PantryLocation` in `pantry.prisma`: household name, sort order, optional `parentId`, soft delete. A location cannot be its own parent. A cycle is rejected with a clear error. Seeded names are Pantry, Fridge, and Freezer, created when the household has no active locations. They can be renamed.
+- Deleting a location that still has active items or child locations is rejected unless the request passes `moveToLocationId`. That moves the items and reparents the direct child locations, then soft-deletes the location. Stock quantity is unchanged.
+- `PantryItem` is stock in one location. `foodId` is a scalar id of a Core `Food`, read through the catalog service, with no Prisma relation. Free-text rows group by normalized `nameKey`. The same `foodId`, or the same normalized name, can have a separate row in more than one location. The household total sums compatible units and says when the units cannot be combined.
+- `categories` defaults to `food`. List, low-stock, and expiring queries default to that domain. `category=all` or another domain tag widens the filter.
+- Consume (`POST /pantry/items/:id/consume` and `POST /pantry/consume`) subtracts a quantity in a compatible unit. An incompatible unit is rejected. The stored quantity cannot go below zero. Draws follow location sort order, then earliest expiry, and the response names each location and amount. Recipe cooking deduction (#40) will call this service with the recipe `moduleId`. That caller is not part of issue #30.
 
 ### 5.3 Recipe and formula engine
 

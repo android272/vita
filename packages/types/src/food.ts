@@ -1,7 +1,7 @@
 /**
  * Shared household food catalog, including instance-wide imported foods.
  * `category` is free-form text. A food may omit nutrients and portions.
- * Domain tags are not part of this type.
+ * Domain tags are not part of this type. Pantry stores them on the item.
  */
 
 export const FOOD_SOURCES = ['USDA_FDC', 'VITA', 'USER'] as const;

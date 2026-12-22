@@ -1,0 +1,62 @@
+// The pantry module owns this file.
+// PantryLocation is a household storage container. parentId nests one
+// container inside another. PantryItem is stock in one location.
+// foodId is a public id of a Core Food. Read it through FoodService.
+// There is no relation to Food, Household, User, or FileAsset.
+// The same foodId, or the same normalized free-text name, may have one
+// row per location. Household totals are computed in the pantry service.
+
+/// A household storage location or container.
+/// Seeded names (Pantry, Fridge, Freezer) are ordinary rows and can be renamed.
+/// Deleting a location does not delete its items or child locations.
+model PantryLocation {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId String    @db.Uuid
+  name        String
+  sortOrder   Int
+  parentId    String?   @db.Uuid
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt   DateTime? @db.Timestamptz(6)
+
+  parent   PantryLocation?  @relation("PantryLocationTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children PantryLocation[] @relation("PantryLocationTree")
+  items    PantryItem[]
+
+  @@index([householdId])
+  @@index([parentId])
+}
+
+/// Stock of one item in one location.
+/// foodId null means the row is free text, grouped by nameKey.
+/// categories default to food so kitchen queries can hide other domains.
+/// quantity is never negative. Reaching zero keeps the row.
+model PantryItem {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId       String    @db.Uuid
+  locationId        String    @db.Uuid
+  /// Public id of a Core Food the household can read. Null for free text.
+  foodId            String?   @db.Uuid
+  name              String
+  /// Trimmed, lowercased name used to group free-text stock.
+  nameKey           String
+  quantity          Decimal   @db.Decimal(16, 6)
+  /// Canonical unit id from @vita/units.
+  unit              String
+  expiresAt         DateTime? @db.Date
+  /// Optional threshold in `unit`. Null means this row does not set one.
+  lowStockThreshold Decimal?  @db.Decimal(16, 6)
+  categories        String[]  @default(["food"])
+  createdById       String?   @db.Uuid
+  createdAt         DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt         DateTime? @db.Timestamptz(6)
+  location          PantryLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@index([householdId, nameKey])
+  @@index([householdId])
+  @@index([locationId])
+  @@index([foodId])
+  @@index([expiresAt])
+}

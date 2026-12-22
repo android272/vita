@@ -12,6 +12,7 @@ import { HealthService } from './health.service.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { NutritionImportModule } from './nutrition/nutrition-import.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { PantryModule } from './modules/pantry/pantry.module.js';
 import { RecipesModule } from './modules/recipes/recipes.module.js';
 import { SampleModule } from './modules/sample/sample.module.js';
 import { RegistryModule } from './registry/registry.module.js';
@@ -29,6 +30,7 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
     JobsModule,
     NutritionImportModule,
     RegistryModule,
+    PantryModule,
     RecipesModule,
     SampleModule,
     AuthModule,
