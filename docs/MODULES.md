@@ -330,6 +330,8 @@ Shopping visibility (`HOUSEHOLD`, `PRIVATE`, `SELECTED_USERS`) is Phase 1 and is
 
 Do not add grant screens, per-user module admin, audit log UI, food-log privacy columns, or lock UI in Phase 1. Do not invent a module-local checker.
 
+Food log Phase 1: every household member can read, edit, and delete every household entry. That any-member write is temporary. Phase 2 adds food-log privacy on `AuthorizationService`. Phase 1 does not add privacy columns to `FoodLogEntry`.
+
 ### Calling the service
 
 `@RequireModule` stays the HTTP enablement gate (`404` when the module is disabled). The handler then calls `authorizeHandler`, which reads the session user. A missing session is `401`. A household mismatch, a non-member, and an undeclared permission are `403`. A shopping item the caller cannot see is `404`.
