@@ -99,3 +99,30 @@ export interface ShoppingItemListResponse {
 export interface ShoppingClearCheckedResponse {
   clearedIds: string[];
 }
+
+/**
+ * `POST /meal-plan/generate-shopping-list`.
+ * `start` and `end` are inclusive calendar days, `YYYY-MM-DD`.
+ * `subtractPantry` omitted means false. Generation writes household items
+ * onto `listId` through the shopping service.
+ */
+export interface GenerateShoppingListFromMealPlanRequest {
+  listId: string;
+  start: string;
+  end: string;
+  subtractPantry?: boolean;
+}
+
+/**
+ * Result of generating a shopping list from a meal plan date range.
+ * `created` is false when the same list and range already had visible
+ * generated items, so the call did not add duplicates.
+ */
+export interface GenerateShoppingListFromMealPlanResponse {
+  listId: string;
+  start: string;
+  end: string;
+  subtractPantry: boolean;
+  created: boolean;
+  items: ShoppingItemResponse[];
+}

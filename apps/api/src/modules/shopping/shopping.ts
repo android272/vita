@@ -35,6 +35,10 @@ export interface ShoppingItemDraft {
   category: string | null;
   visibility: ShoppingVisibility;
   visibleUserIds: readonly string[];
+  /** Inclusive meal-plan start. Null for items that were not generated. */
+  generationStart?: string | null;
+  /** Inclusive meal-plan end. Null for items that were not generated. */
+  generationEnd?: string | null;
 }
 
 export interface ShoppingItemUpdate {
@@ -68,6 +72,8 @@ export interface ShoppingItemRecord {
   visibility: ShoppingVisibility;
   visibleUserIds: readonly string[];
   createdBy: string;
+  generationStart: string | null;
+  generationEnd: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

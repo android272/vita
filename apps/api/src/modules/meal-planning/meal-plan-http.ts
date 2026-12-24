@@ -11,6 +11,11 @@ import type {
 } from '@vita/types';
 import { rethrowPlatform } from '../../platform/platform-http.js';
 import {
+  ShoppingInputError,
+  ShoppingItemNotFoundError,
+  ShoppingListNotFoundError,
+} from '../shopping/shopping.error.js';
+import {
   MealPlanEntryNotFoundError,
   MealPlanInputError,
   MealSlotInUseError,
@@ -22,7 +27,10 @@ export function rethrowMealPlan(error: unknown): never {
   if (error instanceof HttpException) {
     throw error;
   }
-  if (error instanceof MealPlanInputError) {
+  if (
+    error instanceof MealPlanInputError ||
+    error instanceof ShoppingInputError
+  ) {
     throw new BadRequestException(error.message);
   }
   if (error instanceof MealSlotInUseError) {
@@ -30,7 +38,9 @@ export function rethrowMealPlan(error: unknown): never {
   }
   if (
     error instanceof MealSlotNotFoundError ||
-    error instanceof MealPlanEntryNotFoundError
+    error instanceof MealPlanEntryNotFoundError ||
+    error instanceof ShoppingListNotFoundError ||
+    error instanceof ShoppingItemNotFoundError
   ) {
     throw new NotFoundException(error.message);
   }

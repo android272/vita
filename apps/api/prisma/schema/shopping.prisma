@@ -65,6 +65,10 @@ model ShoppingItem {
   category     String?
   visibility   ShoppingVisibility        @default(HOUSEHOLD)
   createdBy    String                    @db.Uuid
+  /// Inclusive meal-plan start date when this line was generated. Null otherwise.
+  generationStart DateTime?              @db.Date
+  /// Inclusive meal-plan end date when this line was generated. Null otherwise.
+  generationEnd DateTime?                @db.Date
   createdAt    DateTime                  @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime                  @updatedAt @db.Timestamptz(6)
   deletedAt    DateTime?                 @db.Timestamptz(6)
@@ -76,6 +80,7 @@ model ShoppingItem {
   @@index([householdId, nameKey])
   @@index([foodId])
   @@index([householdId, store])
+  @@index([listId, generationStart, generationEnd])
 }
 
 /// Household members who may see a SELECTED_USERS item, besides the creator.

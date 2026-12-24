@@ -164,7 +164,7 @@ Owner: the shopping service. Issues #34, #35, #36, and #37.
 - `source` is `MANUAL` or `MEAL_PLAN`. `sourceModule` is the registry module id. Manual adds use `shopping`. Meal-plan generation uses `meal-planning`.
 - Visibility is `HOUSEHOLD` (default), `PRIVATE` (creator only), or `SELECTED_USERS` (creator plus household members in a join table such as `ShoppingItemVisibleUser`). Enforced on every read, write, and check-off. An item the caller cannot see is not found.
 - Store and category are optional. The household remembers a default store per item, then per category.
-- Generated lines use `visibility = HOUSEHOLD`. Regeneration does not duplicate the same range and does not reveal items the caller cannot see.
+- Generated lines use `visibility = HOUSEHOLD`. Each generated line stores the inclusive meal-plan `generationStart` and `generationEnd`. `POST /meal-plan/generate-shopping-list` writes those lines through `ShoppingService`. Regeneration for the same list and range does not duplicate visible generated items and does not reveal or change items the caller cannot see.
 
 **Restock.** Checking an item off as bought publishes `shopping.item.purchased` version 1. Payload fields: `eventId`, `householdId`, `actorUserId`, `shoppingItemId`, `foodId` (nullable), `name`, `quantity`, `unit`, `locationId` (nullable), `sourceModule`, `restockRequested`.
 

@@ -15,6 +15,7 @@ import {
   readMealPlanId,
   readSlotDraft,
   readSlotUpdate,
+  readSubtractPantry,
   readWeekCopy,
   rejectOutsideFields,
   rejectRepeatedQuery,
@@ -45,6 +46,13 @@ const RANGE_KEYS = ['start', 'end', 'householdId'] as const;
 const COPY_KEYS = [
   'sourceWeekStart',
   'targetWeekStart',
+  'householdId',
+] as const;
+const GENERATE_KEYS = [
+  'listId',
+  'start',
+  'end',
+  'subtractPantry',
   'householdId',
 ] as const;
 
@@ -82,6 +90,14 @@ export interface ParsedRange {
 export interface ParsedWeekCopy {
   sourceWeekStart: string;
   targetWeekStart: string;
+  clientHouseholdId?: string;
+}
+
+export interface ParsedGenerateShoppingList {
+  listId: string;
+  start: string;
+  end: string;
+  subtractPantry: boolean;
   clientHouseholdId?: string;
 }
 
@@ -126,6 +142,25 @@ export function parseCopyWeek(body: unknown): ParsedWeekCopy {
   const record = requireObject(body, 'Copy week body must be a JSON object.');
   rejectOutsideFields(record, COPY_KEYS, 'Copy week body');
   return { ...readWeekCopy(record), ...claim(record) };
+}
+
+export function parseGenerateShoppingList(
+  body: unknown,
+): ParsedGenerateShoppingList {
+  const record = requireObject(
+    body,
+    'Generate shopping list body must be a JSON object.',
+  );
+  rejectOutsideFields(record, GENERATE_KEYS, 'Generate shopping list body');
+  if (typeof record.listId !== 'string') {
+    throw new MealPlanInputError('Shopping list is required.');
+  }
+  return {
+    listId: readMealPlanId(record.listId, 'Shopping list'),
+    ...readDateRange(record),
+    subtractPantry: readSubtractPantry(record.subtractPantry),
+    ...claim(record),
+  };
 }
 
 export function parseSlotId(id: string): string {
