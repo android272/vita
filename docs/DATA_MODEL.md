@@ -65,6 +65,7 @@ Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/pr
 | `ShoppingItem`            | One line on a shopping list. Optional `foodId` is a scalar Core `Food` id. Optional quantity, unit, store, and category. `source`, `sourceModule`, check state, `createdBy`, and visibility `HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`. Soft delete.                                                                                               |
 | `ShoppingItemVisibleUser` | Join table for `SELECTED_USERS` visibility. Every `userId` must be a member of the same household.                                                                                                                                                                                                                                                  |
 | `ShoppingStorePreference` | Learned household store by `foodId`, normalized item name, or category. Item-level preference wins over category.                                                                                                                                                                                                                                   |
+| `FoodLogEntry`            | One eaten item in `food-log.prisma`. Required `householdId` and `userId`, `eatenAt`, optional scalar `recipeId`, `foodId`, and `photoAssetId`, optional title snapshot, servings or quantity and unit, cached `nutritionSnapshot`, and soft delete. Phase 1 has no privacy columns.                                                                 |
 
 Identifiers are UUID `gen_random_uuid()`. User content uses `createdAt`, `updatedAt`, and soft delete via `deletedAt`. Instance configuration does not use `deletedAt`. Details: [data-conventions.md](data-conventions.md).
 
@@ -75,6 +76,7 @@ Schema files live in `apps/api/prisma/schema/`. `apps/api/prisma.config.ts` sets
 ```text
 apps/api/prisma/schema/
   core.prisma
+  food-log.prisma
   meal-planning.prisma
   pantry.prisma
   recipes.prisma
@@ -174,7 +176,14 @@ Pantry subscribes, checks the payload, and adds stock in one location: the shopp
 
 ### 5.5 Food log
 
-Owner: the food log module. Rows carry `userId` and `householdId`. Phase 1 shows every entry to the household, and any member may edit or delete any entry they can see. Do not add food-log privacy columns in Phase 1. Those choices are Phase 2. Photos use `FileAsset`.
+Owner: the food log module. Issue #38.
+
+- The table is `FoodLogEntry` in `food-log.prisma`. Rows carry `userId` and `householdId`. `eatenAt` is a timestamp. `recipeId`, `foodId`, and `photoAssetId` are scalar public ids. Recipes are read through `RecipeService`, foods through the catalog `FoodService`, and photos through Core `FileAssetService`. There is no Prisma relation to those owners.
+- An entry needs at least one of `recipeId`, `foodId`, or free-text `title`. `title` may also copy the recipe or food name at log time. That copy is a snapshot (section 5.6), not a second `Food` row. Recipe logs store `servings`. Food logs store `quantity` and `unit`.
+- `nutritionSnapshot` is JSONB computed with `@vita/core` `calculateRecipeNutrition` when a recipe or food is logged. Free-text entries, and foods or recipe lines without usable nutrition, are stored as missing or partial and stay flagged on `GET /food-log/totals`.
+- Soft delete is `deletedAt`. Photos go through `FileAsset`. Domain rows store the asset id only.
+- Phase 1 shows every entry to the household, and any member may edit or delete any entry they can see, including another member's. That any-member edit and delete is temporary. Do not add food-log privacy or visibility columns in Phase 1.
+- Phase 2 adds food-log privacy: who can see an entry, and who can edit or delete it. Those columns and rules wait for that phase. Call sites stay on `AuthorizationService`. Shopping list visibility (section 5.4) is separate and is already Phase 1.
 
 ### 5.6 Historical snapshots
 

@@ -9,7 +9,27 @@
   "categories": ["kitchen"],
   "aliases": ["food diary", "diary"],
   "permissions": ["food_log:read", "food_log:write"],
-  "routes": [],
+  "routes": [
+    {
+      "id": "food-log.list",
+      "path": "/food-log",
+      "label": "Food log",
+      "aliases": ["diary", "what I ate"],
+      "permission": "food_log:read",
+      "deepLink": true,
+      "workspaceRestore": "landing"
+    },
+    {
+      "id": "food-log.detail",
+      "path": "/food-log/:id",
+      "label": "Food log entry",
+      "aliases": ["log entry"],
+      "permission": "food_log:read",
+      "deepLink": true,
+      "workspaceRestore": "restore",
+      "parent": "food-log.list"
+    }
+  ],
   "commands": [],
   "widgets": [],
   "searchProviders": [],

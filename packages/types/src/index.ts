@@ -446,3 +446,21 @@ export {
   type FoodSource,
   type UpdateFoodInput,
 } from './food.js';
+export {
+  FOOD_LOG_NUTRITION_SOURCES,
+  FOOD_LOG_NUTRITION_STATUSES,
+  type FoodLogEntryResponse,
+  type FoodLogFoodSummary,
+  type FoodLogListResponse,
+  type FoodLogNutrientTotal,
+  type FoodLogNutritionIssue,
+  type FoodLogNutritionSnapshot,
+  type FoodLogNutritionSource,
+  type FoodLogNutritionStatus,
+  type FoodLogPhoto,
+  type FoodLogRecipeSummary,
+  type FoodLogTotalsEntry,
+  type FoodLogTotalsResponse,
+  type FoodLogUpdateInput,
+  type FoodLogWriteInput,
+} from './food-log.js';
