@@ -34,7 +34,7 @@ Read this before assuming a registry already exists.
 | Jobs        | BullMQ on Redis, in the API process. Example queue, plus the `events` queue for versioned event delivery.                                                                                                                            | Module jobs register with the Core runner and re-check auth.                                                         |
 | UI          | `@vita/ui` shell, drawer, switcher, palette, and widget frame. Tailwind 4 stone/sand tokens. Lucide icons.                                                                                                                           | Theme control stays the `core.theme` setting. See [UI.md](UI.md).                                                    |
 
-The household `Food` catalog and the recipe tables (`Recipe`, `RecipeIngredient`, `RecipeStep` in `recipes.prisma`) are in the schema. Pantry, shopping, and the food log are specified in [DESIGN.md](../DESIGN.md) and [DATA_MODEL.md](DATA_MODEL.md) and are not in the schema yet.
+The household `Food` catalog, recipes, pantry, meal planning, shopping, and the food log (`FoodLogEntry` in `food-log.prisma`) are in the schema.
 
 `UserDataRecord` is a repository test fixture. Do not store product data there.
 

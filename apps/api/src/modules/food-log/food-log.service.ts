@@ -1,0 +1,527 @@
+import { Injectable } from '@nestjs/common';
+import type {
+  FoodLogFoodSummary,
+  FoodLogPhoto,
+  FoodLogRecipeSummary,
+  FoodLogTotalsResponse,
+  FoodRecord,
+} from '@vita/types';
+import { FoodNotFoundError } from '../../catalog/food.repository.js';
+import { FoodService } from '../../catalog/food.service.js';
+import { FileAssetNotFoundError } from '../../files/file-asset.repository.js';
+import {
+  FileAssetService,
+  type FileActor,
+} from '../../files/file-asset.service.js';
+import { HouseholdRepository } from '../../repository/household.repository.js';
+import { RecipeNotFoundError } from '../recipes/recipe.error.js';
+import { RECIPES_MODULE_ID } from '../recipes/recipe.js';
+import type { RecipeRecord } from '../recipes/recipe.js';
+import { RecipeService } from '../recipes/recipe.service.js';
+import { utcDayEnd, utcDayStart } from './food-log-dates.js';
+import {
+  snapshotFoodNutrition,
+  snapshotFreeTextNutrition,
+  snapshotRecipeNutrition,
+} from './food-log-nutrition.js';
+import { toFoodLogPhoto } from './food-log-photo.js';
+import { aggregateFoodLogTotals } from './food-log-totals.js';
+import {
+  FOOD_LOG_USER_NOT_MEMBER,
+  FoodLogEntryNotFoundError,
+  FoodLogInputError,
+  FoodLogPhotoCleanupError,
+  FoodLogPhotoMissingError,
+  FoodLogPhotoNotFoundError,
+} from './food-log.error.js';
+import type {
+  FoodLogEntryDraft,
+  FoodLogEntryRecord,
+  FoodLogEntryUpdate,
+  FoodLogListFilter,
+} from './food-log.js';
+import { FoodLogRepository } from './food-log.repository.js';
+import {
+  assertFoodLogContent,
+  assertFoodMeasure,
+} from './food-log-validation.js';
+
+/**
+ * Household food log.
+ * Recipes, foods, and photos are read through their owning services.
+ * This service does not query those tables.
+ * Phase 1 lets any household member edit or delete any household entry.
+ */
+@Injectable()
+export class FoodLogService {
+  constructor(
+    private readonly entries: FoodLogRepository,
+    private readonly recipes: RecipeService,
+    private readonly foods: FoodService,
+    private readonly files: FileAssetService,
+    private readonly households: HouseholdRepository,
+  ) {}
+
+  async list(
+    householdId: string,
+    filter: FoodLogListFilter,
+  ): Promise<FoodLogEntryRecord[]> {
+    if (filter.userId !== undefined) {
+      await this.requireMember(householdId, filter.userId);
+    }
+    return this.entries.list(householdId, filter);
+  }
+
+  async get(householdId: string, id: string): Promise<FoodLogEntryRecord> {
+    const entry = await this.entries.find(householdId, id);
+    if (entry === null) {
+      throw new FoodLogEntryNotFoundError();
+    }
+    return entry;
+  }
+
+  async create(
+    householdId: string,
+    draft: FoodLogEntryDraft,
+  ): Promise<FoodLogEntryRecord> {
+    await this.requireMember(householdId, draft.userId);
+    const prepared = await this.prepareWrite(householdId, draft);
+    return this.entries.create(householdId, prepared.draft, prepared.snapshot);
+  }
+
+  async update(
+    householdId: string,
+    id: string,
+    update: FoodLogEntryUpdate,
+  ): Promise<FoodLogEntryRecord> {
+    const existing = await this.get(householdId, id);
+    const next: FoodLogEntryDraft = {
+      userId: update.userId ?? existing.userId,
+      eatenAt: update.eatenAt ?? existing.eatenAt,
+      recipeId:
+        update.recipeId === undefined ? existing.recipeId : update.recipeId,
+      foodId: update.foodId === undefined ? existing.foodId : update.foodId,
+      title: update.title === undefined ? existing.title : update.title,
+      servings:
+        update.servings === undefined ? existing.servings : update.servings,
+      quantity:
+        update.quantity === undefined ? existing.quantity : update.quantity,
+      unit: update.unit === undefined ? existing.unit : update.unit,
+      note: update.note === undefined ? existing.note : update.note,
+    };
+    if (next.recipeId !== null && next.servings === null) {
+      next.servings = '1';
+    }
+    assertFoodLogContent(next.recipeId, next.foodId, next.title);
+    assertFoodMeasure(next.foodId, next.quantity, next.unit);
+    await this.requireMember(householdId, next.userId);
+    const prepared = await this.prepareWrite(householdId, next);
+    const saved = await this.entries.update(
+      householdId,
+      id,
+      {
+        ...update,
+        userId: next.userId,
+        recipeId: next.recipeId,
+        foodId: next.foodId,
+        servings: next.servings,
+        quantity: next.quantity,
+        unit: next.unit,
+      },
+      prepared.snapshot,
+      prepared.draft.title,
+    );
+    if (saved === null) {
+      throw new FoodLogEntryNotFoundError();
+    }
+    return saved;
+  }
+
+  async remove(
+    householdId: string,
+    id: string,
+    actorUserId: string,
+  ): Promise<void> {
+    const actor = fileActor(householdId, actorUserId);
+    const existing = await this.get(householdId, id);
+    if (existing.photoAssetId !== null) {
+      await this.deletePhotoAsset(
+        actor,
+        existing.photoAssetId,
+        'The food log photo could not be removed',
+      );
+    }
+    const removed = await this.entries.remove(householdId, id);
+    if (!removed) {
+      throw new FoodLogEntryNotFoundError();
+    }
+  }
+
+  async totals(
+    householdId: string,
+    date: string,
+    userId: string,
+  ): Promise<FoodLogTotalsResponse> {
+    await this.requireMember(householdId, userId);
+    const entries = await this.entries.list(householdId, {
+      userId,
+      start: utcDayStart(date),
+      end: utcDayEnd(date),
+    });
+    return aggregateFoodLogTotals(
+      date,
+      userId,
+      entries.map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        nutrition: entry.nutritionSnapshot,
+      })),
+    );
+  }
+
+  async attachPhoto(
+    householdId: string,
+    id: string,
+    actorUserId: string,
+    upload: { bytes: Buffer; declaredMime: string | null },
+  ): Promise<FoodLogEntryRecord> {
+    const actor = fileActor(householdId, actorUserId);
+    const existing = await this.get(householdId, id);
+    const created = await this.files.upload(actor, upload.bytes, {
+      personal: false,
+      declaredMime: upload.declaredMime,
+    });
+    const updated = await this.storeUploadedPhoto(
+      actor,
+      householdId,
+      id,
+      created.id,
+    );
+    const previous = existing.photoAssetId;
+    if (previous !== null && previous !== created.id) {
+      await this.deletePhotoAsset(
+        actor,
+        previous,
+        'The food log photo was replaced, but the previous photo could not be removed',
+      );
+    }
+    return updated;
+  }
+
+  async removePhoto(
+    householdId: string,
+    id: string,
+    actorUserId: string,
+  ): Promise<FoodLogEntryRecord> {
+    const actor = fileActor(householdId, actorUserId);
+    const existing = await this.get(householdId, id);
+    const previous = existing.photoAssetId;
+    if (previous === null) {
+      throw new FoodLogPhotoNotFoundError();
+    }
+    await this.deletePhotoAsset(
+      actor,
+      previous,
+      'The food log photo could not be removed',
+    );
+    const updated = await this.entries.setPhoto(householdId, id, null);
+    if (updated === null) {
+      throw new FoodLogEntryNotFoundError();
+    }
+    return updated;
+  }
+
+  async readPhoto(
+    actor: { userId: string; householdId: string },
+    entry: FoodLogEntryRecord,
+  ): Promise<FoodLogPhoto | null> {
+    const photoId = entry.photoAssetId;
+    if (photoId === null) {
+      return null;
+    }
+    return this.loadPhoto(
+      fileActor(actor.householdId, actor.userId),
+      entry.id,
+      photoId,
+    );
+  }
+
+  async readPhotos(
+    actor: { userId: string; householdId: string },
+    entries: readonly FoodLogEntryRecord[],
+  ): Promise<Map<string, FoodLogPhoto | null>> {
+    const fileActorValue = fileActor(actor.householdId, actor.userId);
+    const photos = new Map<string, FoodLogPhoto | null>();
+    const loaded = new Map<string, FoodLogPhoto>();
+    for (const entry of entries) {
+      const photoId = entry.photoAssetId;
+      if (photoId === null) {
+        photos.set(entry.id, null);
+        continue;
+      }
+      const cached = loaded.get(photoId);
+      if (cached !== undefined) {
+        photos.set(entry.id, cached);
+        continue;
+      }
+      const photo = await this.loadPhoto(fileActorValue, entry.id, photoId);
+      loaded.set(photoId, photo);
+      photos.set(entry.id, photo);
+    }
+    return photos;
+  }
+
+  async recipeSummaries(
+    householdId: string,
+    entries: readonly FoodLogEntryRecord[],
+  ): Promise<Map<string, FoodLogRecipeSummary>> {
+    const ids = [
+      ...new Set(
+        entries
+          .map((entry) => entry.recipeId)
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const summaries = new Map<string, FoodLogRecipeSummary>();
+    for (const id of ids) {
+      try {
+        const recipe = await this.recipes.get(
+          { householdId, moduleId: RECIPES_MODULE_ID },
+          id,
+        );
+        summaries.set(id, {
+          id: recipe.id,
+          title: recipe.title,
+          servings: recipe.servings,
+          moduleId: recipe.moduleId,
+        });
+      } catch (error: unknown) {
+        if (error instanceof RecipeNotFoundError) {
+          continue;
+        }
+        throw error;
+      }
+    }
+    return summaries;
+  }
+
+  async foodSummaries(
+    householdId: string,
+    entries: readonly FoodLogEntryRecord[],
+  ): Promise<Map<string, FoodLogFoodSummary>> {
+    const ids = [
+      ...new Set(
+        entries
+          .map((entry) => entry.foodId)
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const summaries = new Map<string, FoodLogFoodSummary>();
+    for (const id of ids) {
+      try {
+        const food = await this.foods.get(householdId, id);
+        summaries.set(id, { id: food.id, name: food.name });
+      } catch (error: unknown) {
+        if (error instanceof FoodNotFoundError) {
+          continue;
+        }
+        throw error;
+      }
+    }
+    return summaries;
+  }
+
+  private async prepareWrite(
+    householdId: string,
+    draft: FoodLogEntryDraft,
+  ): Promise<{
+    draft: FoodLogEntryDraft;
+    snapshot: FoodLogEntryRecord['nutritionSnapshot'];
+  }> {
+    const recipe =
+      draft.recipeId === null
+        ? null
+        : await this.requireRecipe(householdId, draft.recipeId);
+    const food =
+      draft.foodId === null
+        ? null
+        : await this.requireFood(householdId, draft.foodId);
+    const title = draft.title ?? recipe?.title ?? food?.name ?? draft.title;
+    const next = { ...draft, title };
+    return {
+      draft: next,
+      snapshot: await this.computeSnapshot(householdId, next, recipe, food),
+    };
+  }
+
+  private async computeSnapshot(
+    householdId: string,
+    draft: FoodLogEntryDraft,
+    recipe: RecipeRecord | null,
+    food: FoodRecord | null,
+  ): Promise<FoodLogEntryRecord['nutritionSnapshot']> {
+    if (recipe !== null) {
+      const foods = await this.readRecipeFoods(householdId, recipe);
+      return snapshotRecipeNutrition(recipe, foods, draft.servings ?? '1');
+    }
+    if (food !== null) {
+      if (draft.quantity === null || draft.unit === null) {
+        throw new FoodLogInputError(
+          'A food log entry for a food needs a quantity and a unit.',
+        );
+      }
+      return snapshotFoodNutrition(food, draft.quantity, draft.unit);
+    }
+    return snapshotFreeTextNutrition();
+  }
+
+  private async readRecipeFoods(
+    householdId: string,
+    recipe: RecipeRecord,
+  ): Promise<FoodRecord[]> {
+    const foods: FoodRecord[] = [];
+    const seen = new Set<string>();
+    for (const ingredient of recipe.ingredients) {
+      const foodId = ingredient.foodId;
+      if (foodId === null || seen.has(foodId)) {
+        continue;
+      }
+      seen.add(foodId);
+      try {
+        foods.push(await this.foods.get(householdId, foodId));
+      } catch (error: unknown) {
+        if (error instanceof FoodNotFoundError) {
+          continue;
+        }
+        throw error;
+      }
+    }
+    return foods;
+  }
+
+  private async requireMember(
+    householdId: string,
+    userId: string,
+  ): Promise<void> {
+    const membership = await this.households.findMembership(
+      userId,
+      householdId,
+    );
+    if (membership === null) {
+      throw new FoodLogInputError(FOOD_LOG_USER_NOT_MEMBER);
+    }
+  }
+
+  private async requireRecipe(
+    householdId: string,
+    recipeId: string,
+  ): Promise<RecipeRecord> {
+    try {
+      return await this.recipes.get(
+        { householdId, moduleId: RECIPES_MODULE_ID },
+        recipeId,
+      );
+    } catch (error: unknown) {
+      if (error instanceof RecipeNotFoundError) {
+        throw new FoodLogInputError('Recipe was not found.');
+      }
+      throw error;
+    }
+  }
+
+  private async requireFood(
+    householdId: string,
+    foodId: string,
+  ): Promise<FoodRecord> {
+    try {
+      return await this.foods.get(householdId, foodId);
+    } catch (error: unknown) {
+      if (error instanceof FoodNotFoundError) {
+        throw new FoodLogInputError('Food was not found.');
+      }
+      throw error;
+    }
+  }
+
+  private async loadPhoto(
+    actor: FileActor,
+    entryId: string,
+    photoId: string,
+  ): Promise<FoodLogPhoto> {
+    try {
+      return toFoodLogPhoto(await this.files.get(actor, photoId));
+    } catch (error: unknown) {
+      if (error instanceof FileAssetNotFoundError) {
+        throw new FoodLogPhotoMissingError(entryId);
+      }
+      throw error;
+    }
+  }
+
+  private async deletePhotoAsset(
+    actor: FileActor,
+    photoId: string,
+    failure: string,
+  ): Promise<void> {
+    try {
+      await this.files.delete(actor, photoId);
+    } catch (error: unknown) {
+      if (error instanceof FileAssetNotFoundError) {
+        return;
+      }
+      const detail = error instanceof Error ? error.message : 'Cleanup failed.';
+      throw new FoodLogPhotoCleanupError(`${failure}: ${detail}`, {
+        cause: error,
+      });
+    }
+  }
+
+  private async storeUploadedPhoto(
+    actor: FileActor,
+    householdId: string,
+    entryId: string,
+    photoId: string,
+  ): Promise<FoodLogEntryRecord> {
+    try {
+      const updated = await this.entries.setPhoto(
+        householdId,
+        entryId,
+        photoId,
+      );
+      if (updated === null) {
+        throw new FoodLogEntryNotFoundError();
+      }
+      return updated;
+    } catch (error: unknown) {
+      return this.discardNewPhoto(actor, photoId, error);
+    }
+  }
+
+  private async discardNewPhoto(
+    actor: FileActor,
+    photoId: string,
+    error: unknown,
+  ): Promise<never> {
+    try {
+      await this.files.delete(actor, photoId);
+    } catch (cleanup: unknown) {
+      const reason =
+        error instanceof Error ? error.message : 'Photo upload failed.';
+      const extra =
+        cleanup instanceof Error ? cleanup.message : 'Cleanup failed.';
+      throw new FoodLogPhotoCleanupError(
+        `${reason} The new photo could not be removed: ${extra}`,
+        { cause: cleanup },
+      );
+    }
+    throw error;
+  }
+}
+
+function fileActor(householdId: string, userId: string): FileActor {
+  const actorId = userId.trim();
+  if (actorId === '') {
+    throw new Error('Food log actor id is empty.');
+  }
+  return { userId: actorId, householdId };
+}

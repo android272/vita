@@ -1,0 +1,42 @@
+// The food-log module owns this file.
+// FoodLogEntry is one eaten item for one household member.
+// recipeId, foodId, and photoAssetId are public ids of rows owned elsewhere.
+// Read recipes through RecipeService, foods through FoodService, and photos
+// through FileAssetService. There is no relation to Recipe, Food, FileAsset,
+// Household, or User.
+// Phase 1 has no privacy or visibility columns. Phase 2 adds those choices.
+
+/// One food log line.
+/// recipeId, foodId, and title may be combined. The service requires at least
+/// one of them. title is a snapshot of the name at log time, not a second Food.
+/// servings is used for a recipe. quantity and unit are used for a food.
+/// nutritionSnapshot is the cached calculation from @vita/core at write time.
+model FoodLogEntry {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId        String    @db.Uuid
+  /// Household member who ate this. Phase 1 still shows the row to the household.
+  userId             String    @db.Uuid
+  eatenAt            DateTime  @db.Timestamptz(6)
+  /// Public id of a kitchen Recipe (moduleId "recipes"). Null when unused.
+  recipeId           String?   @db.Uuid
+  /// Public id of a Core Food the household can read. Null when unused.
+  foodId             String?   @db.Uuid
+  /// Name copied when the entry was logged. Required when recipeId and foodId are both null.
+  title              String?
+  servings           Decimal?  @db.Decimal(16, 6)
+  quantity           Decimal?  @db.Decimal(16, 6)
+  unit               String?
+  /// Public id of a Core FileAsset. Null when the entry has no photo.
+  photoAssetId       String?   @db.Uuid
+  note               String?
+  nutritionSnapshot  Json      @db.JsonB
+  createdAt          DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt          DateTime? @db.Timestamptz(6)
+
+  @@index([householdId, eatenAt])
+  @@index([householdId, userId, eatenAt])
+  @@index([recipeId])
+  @@index([foodId])
+  @@index([photoAssetId])
+}
