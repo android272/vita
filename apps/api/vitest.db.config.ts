@@ -22,6 +22,7 @@ export default defineConfig({
       'test/pantry.e2e-spec.ts',
       'test/meal-plan.e2e-spec.ts',
       'test/shopping.e2e-spec.ts',
+      'test/shopping-generate.e2e-spec.ts',
       'test/recipe-photos.e2e-spec.ts',
       'test/files.e2e-spec.ts',
       'test/nutrition-ingestion.e2e-spec.ts',

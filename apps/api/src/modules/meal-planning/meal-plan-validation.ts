@@ -136,6 +136,16 @@ export function readDateRange(record: Record<string, unknown>): {
   return assertDateRange(record.start, record.end);
 }
 
+export function readSubtractPantry(value: unknown): boolean {
+  if (value === undefined) {
+    return false;
+  }
+  if (typeof value !== 'boolean') {
+    throw new MealPlanInputError('subtractPantry must be true or false.');
+  }
+  return value;
+}
+
 export function readWeekCopy(record: Record<string, unknown>): {
   sourceWeekStart: string;
   targetWeekStart: string;

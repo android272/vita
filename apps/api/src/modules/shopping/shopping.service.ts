@@ -141,6 +141,78 @@ export class ShoppingService {
    * Adds an item for any module. Store and category are optional.
    * When store is omitted, a learned item store wins over a category store.
    */
+  /**
+   * Visible generated lines for one list and inclusive meal-plan range.
+   * Hidden PRIVATE and SELECTED_USERS items are omitted and are not counted.
+   */
+  async listVisibleGeneratedForRange(
+    householdId: string,
+    listId: string,
+    userId: string,
+    start: string,
+    end: string,
+  ): Promise<ShoppingItemRecord[]> {
+    await this.getList(householdId, listId);
+    return (await this.shopping.listItems(householdId, listId)).filter(
+      (item) =>
+        canSeeShoppingItem(item, userId) &&
+        item.generationStart === start &&
+        item.generationEnd === end,
+    );
+  }
+
+  /**
+   * Adds generated meal-plan lines onto a list.
+   * When the caller can already see generated items for this range, those
+   * items are returned and no new rows are written.
+   */
+  async addGeneratedMealPlanItems(
+    householdId: string,
+    userId: string,
+    listId: string,
+    start: string,
+    end: string,
+    drafts: readonly Omit<
+      ShoppingItemDraft,
+      | 'listId'
+      | 'source'
+      | 'sourceModule'
+      | 'visibility'
+      | 'visibleUserIds'
+      | 'store'
+      | 'generationStart'
+      | 'generationEnd'
+    >[],
+  ): Promise<{ created: boolean; items: ShoppingItemRecord[] }> {
+    const existing = await this.listVisibleGeneratedForRange(
+      householdId,
+      listId,
+      userId,
+      start,
+      end,
+    );
+    if (existing.length > 0) {
+      return { created: false, items: existing };
+    }
+    const items: ShoppingItemRecord[] = [];
+    for (const draft of drafts) {
+      items.push(
+        await this.addItem(householdId, userId, {
+          ...draft,
+          listId,
+          source: 'MEAL_PLAN',
+          sourceModule: 'meal-planning',
+          store: null,
+          visibility: 'HOUSEHOLD',
+          visibleUserIds: [],
+          generationStart: start,
+          generationEnd: end,
+        }),
+      );
+    }
+    return { created: true, items };
+  }
+
   async addItem(
     householdId: string,
     userId: string,

@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import type {
   CopyMealPlanWeekResponse,
+  GenerateShoppingListFromMealPlanResponse,
   MealPlanEntryResponse,
   MealPlanRangeResponse,
   MealSlotListResponse,
@@ -22,12 +23,17 @@ import type {
 import { AuthGuard } from '../../auth/auth.guard.js';
 import { AuthorizationService } from '../../authorization/authorization.service.js';
 import { RequireModule } from '../../registry/require-module.js';
+import { allowPantry } from '../pantry/pantry-access.js';
+import { allowShopping } from '../shopping/shopping-access.js';
+import { toItemResponse } from '../shopping/shopping-http.js';
+import { SHOPPING_WRITE } from '../shopping/shopping.js';
 import { allowMealPlan } from './meal-plan-access.js';
 import {
   parseCopyWeek,
   parseCreateEntry,
   parseCreateSlot,
   parseEntryId,
+  parseGenerateShoppingList,
   parseMoveEntry,
   parseRange,
   parseSlotId,
@@ -40,6 +46,7 @@ import {
   toSlotResponse,
 } from './meal-plan-http.js';
 import type { MealPlanEntryRecord } from './meal-plan.js';
+import { MealPlanShoppingService } from './meal-plan-shopping.service.js';
 import { MealPlanService } from './meal-plan.service.js';
 
 /**
@@ -53,6 +60,7 @@ import { MealPlanService } from './meal-plan.service.js';
 export class MealPlanController {
   constructor(
     private readonly plans: MealPlanService,
+    private readonly shoppingLists: MealPlanShoppingService,
     private readonly authorization: AuthorizationService,
   ) {}
 
@@ -274,6 +282,65 @@ export class MealPlanController {
         claimFromQuery(householdId),
       );
       await this.plans.deleteEntry(actor.householdId, entryId);
+    } catch (error: unknown) {
+      rethrowMealPlan(error);
+    }
+  }
+
+  /**
+   * `POST /meal-plan/generate-shopping-list`
+   * Writes household shopping items for the chosen list and date range.
+   * Repeat calls for the same list and range return the visible generated
+   * items and do not add duplicates. Hidden items are not revealed or changed.
+   */
+  @Post('generate-shopping-list')
+  @HttpCode(HttpStatus.OK)
+  async generateShoppingList(
+    @Req() request: { user?: unknown },
+    @Body() body: unknown,
+  ): Promise<GenerateShoppingListFromMealPlanResponse> {
+    try {
+      const parsed = parseGenerateShoppingList(body);
+      const actor = await allowMealPlan(
+        this.authorization,
+        request,
+        'meal_plan:read',
+        parsed.clientHouseholdId,
+      );
+      await allowShopping(
+        this.authorization,
+        request,
+        SHOPPING_WRITE,
+        parsed.clientHouseholdId,
+      );
+      await this.authorization.authorizeHandler(request, {
+        moduleId: 'recipes',
+        permission: 'recipes:read',
+        ...(parsed.clientHouseholdId === undefined
+          ? {}
+          : { clientHouseholdId: parsed.clientHouseholdId }),
+      });
+      if (parsed.subtractPantry) {
+        await allowPantry(
+          this.authorization,
+          request,
+          'pantry:read',
+          parsed.clientHouseholdId,
+        );
+      }
+      const generated = await this.shoppingLists.generate(
+        actor.householdId,
+        actor.userId,
+        parsed,
+      );
+      return {
+        listId: generated.listId,
+        start: generated.start,
+        end: generated.end,
+        subtractPantry: generated.subtractPantry,
+        created: generated.created,
+        items: generated.items.map(toItemResponse),
+      };
     } catch (error: unknown) {
       rethrowMealPlan(error);
     }
