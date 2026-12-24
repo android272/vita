@@ -24,6 +24,14 @@ export type {
   PantryLocationUpdateInput,
 } from './pantry-client.js';
 export type {
+  ShoppingItemCheckInput,
+  ShoppingItemCreateInput,
+  ShoppingItemListQuery,
+  ShoppingItemUpdateInput,
+  ShoppingListCreateInput,
+  ShoppingListUpdateInput,
+} from './shopping-client.js';
+export type {
   CommandDispatchInput,
   CreateSampleNoteInput,
   SampleNoteBody,
@@ -72,6 +80,7 @@ export {
   PANTRY_DOMAINS,
   PANTRY_FOOD_DOMAIN,
   isPantryDomain,
+  isShoppingVisibility,
   isUserRole,
 } from '@vita/types';
 export type {
@@ -126,6 +135,17 @@ export type {
   CreateMealPlanEntryRequest,
   GenerateShoppingListFromMealPlanRequest,
   GenerateShoppingListFromMealPlanResponse,
+  HouseholdMemberListResponse,
+  HouseholdMemberSummary,
+  ShoppingClearCheckedResponse,
+  ShoppingItemGroupBy,
+  ShoppingItemGroupResponse,
+  ShoppingItemListResponse,
+  ShoppingItemResponse,
+  ShoppingItemSource,
+  ShoppingListCollectionResponse,
+  ShoppingListResponse,
+  ShoppingVisibility,
   CreateMealSlotRequest,
   MealPlanEntryResponse,
   MealPlanRangeResponse,

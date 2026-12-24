@@ -144,6 +144,10 @@ On login, the active household is the earliest household the user belongs to (`H
 
 Household-scoped queries use this id. Phase 1 has no household switcher. `activeHousehold` is null when the user has no membership.
 
+## Household members
+
+`GET /household/members` lists the active members of the signed-in user's active household. Any signed-in member of that household may call it. The response is `{ "members": [{ "id", "displayName", "role" }] }`, where `role` is the household role. Email, username, and inactive accounts are omitted. This is not `GET /users`, which stays instance administration.
+
 ## Instance admin
 
 Enabling or disabling a module is instance administration. `AdminGuard` on `PATCH /modules/:id` requires a session whose instance role is `ADMIN`.
