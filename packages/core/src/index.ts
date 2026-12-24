@@ -49,6 +49,18 @@ export type {
   NutritionNutrientTotal,
   NutritionPortionInput,
 } from './nutrition.js';
+export {
+  generateShoppingList,
+  InvalidShoppingListGenerationError,
+  shoppingGenerationNameKey,
+} from './generate-shopping-list.js';
+export type {
+  GeneratedShoppingLine,
+  GenerateShoppingListInput,
+  ShoppingGenerationIngredient,
+  ShoppingGenerationMeal,
+  ShoppingGenerationPantryStock,
+} from './generate-shopping-list.js';
 export { InvalidServingsScaleError, scaleServings } from './servings.js';
 export type {
   ScaleServingsInput,
@@ -112,6 +124,8 @@ export type {
   CopyMealPlanWeekRequest,
   CopyMealPlanWeekResponse,
   CreateMealPlanEntryRequest,
+  GenerateShoppingListFromMealPlanRequest,
+  GenerateShoppingListFromMealPlanResponse,
   CreateMealSlotRequest,
   MealPlanEntryResponse,
   MealPlanRangeResponse,

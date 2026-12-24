@@ -422,6 +422,8 @@ export {
   isShoppingItemGroupBy,
   isShoppingItemSource,
   isShoppingVisibility,
+  type GenerateShoppingListFromMealPlanRequest,
+  type GenerateShoppingListFromMealPlanResponse,
   type ShoppingClearCheckedResponse,
   type ShoppingItemGroupBy,
   type ShoppingItemGroupResponse,

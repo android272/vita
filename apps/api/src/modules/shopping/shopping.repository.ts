@@ -129,6 +129,14 @@ export class ShoppingRepository {
         category: draft.category,
         visibility: draft.visibility,
         createdBy,
+        generationStart:
+          draft.generationStart === undefined || draft.generationStart === null
+            ? null
+            : dateOnly(draft.generationStart),
+        generationEnd:
+          draft.generationEnd === undefined || draft.generationEnd === null
+            ? null
+            : dateOnly(draft.generationEnd),
         visibleUsers: {
           create: draft.visibleUserIds.map((userId) => ({ userId })),
         },
@@ -281,9 +289,21 @@ function toItem(row: ItemRow): ShoppingItemRecord {
     visibility: row.visibility,
     visibleUserIds: row.visibleUsers.map((entry) => entry.userId),
     createdBy: row.createdBy,
+    generationStart:
+      row.generationStart === null ? null : isoDate(row.generationStart),
+    generationEnd:
+      row.generationEnd === null ? null : isoDate(row.generationEnd),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+function dateOnly(iso: string): Date {
+  return new Date(`${iso}T00:00:00.000Z`);
+}
+
+function isoDate(value: Date): string {
+  return value.toISOString().slice(0, 10);
 }
 
 function itemUpdateData(
