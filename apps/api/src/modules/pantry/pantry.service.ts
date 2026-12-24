@@ -14,7 +14,14 @@ import {
   PantryLocationNotFoundError,
   PantryNotFoundError,
 } from './pantry.error.js';
-import { convertQuantity } from './pantry-quantity.js';
+import { canonicalDecimal, convertQuantity } from './pantry-quantity.js';
+import {
+  compatibleStockInLocation,
+  matchingStock,
+  resolveRestockLocationId,
+  type PantryRestockPurchase,
+  type PantryRestockReversal,
+} from './pantry-restock.js';
 import {
   addUtcDays,
   isExpiringOnOrBefore,
@@ -233,6 +240,91 @@ export class PantryService {
     const drawn = planConsumption(matched.map(stockLine), request);
     const items = await this.pantry.applyConsumption(householdId, drawn);
     return consumeResult(first, request, drawn, items);
+  }
+
+  /**
+   * Adds bought shopping stock in one location. A repeated `eventId` is a
+   * no-op. Other locations stay unchanged.
+   */
+  async restockFromPurchase(purchase: PantryRestockPurchase): Promise<void> {
+    if (
+      await this.pantry.hasRestockEvent(
+        'shopping.item.purchased',
+        purchase.eventId,
+      )
+    ) {
+      return;
+    }
+    await this.pantry.ensureDefaultLocations(purchase.householdId);
+    if (!purchase.restockRequested) {
+      await this.pantry.applyPurchaseRestock({
+        householdId: purchase.householdId,
+        eventId: purchase.eventId,
+        shoppingItemId: purchase.shoppingItemId,
+        createdById: purchase.actorUserId,
+        restockRequested: false,
+        locationId: '',
+        foodId: purchase.foodId,
+        name: purchase.name,
+        nameKey: pantryNameKey(purchase.name),
+        quantity: purchase.quantity,
+        unit: purchase.unit,
+        expiresAt: purchase.expiryDate,
+        mergeItemId: null,
+        mergeQuantity: null,
+      });
+      return;
+    }
+    const locations = await this.pantry.listLocations(purchase.householdId);
+    const items = await this.pantry.listItems(purchase.householdId);
+    const matching = matchingStock(items, purchase.foodId, purchase.name);
+    const locationId = resolveRestockLocationId({
+      selectedLocationId: purchase.locationId,
+      locations,
+      matchingItems: matching,
+    });
+    const merge = compatibleStockInLocation(
+      matching,
+      locationId,
+      purchase.unit,
+    );
+    const mergeQuantity =
+      merge === null
+        ? null
+        : convertQuantity(purchase.quantity, purchase.unit, merge.unit);
+    await this.pantry.applyPurchaseRestock({
+      householdId: purchase.householdId,
+      eventId: purchase.eventId,
+      shoppingItemId: purchase.shoppingItemId,
+      createdById: purchase.actorUserId,
+      restockRequested: true,
+      locationId,
+      foodId: purchase.foodId,
+      name: purchase.name,
+      nameKey: pantryNameKey(purchase.name),
+      quantity: canonicalDecimal(purchase.quantity),
+      unit: purchase.unit,
+      expiresAt: purchase.expiryDate,
+      mergeItemId: merge === null ? null : merge.id,
+      mergeQuantity,
+    });
+  }
+
+  /** Reverses the latest unreversed restock for that shopping item. */
+  async reversePurchaseRestock(reversal: PantryRestockReversal): Promise<void> {
+    if (
+      await this.pantry.hasRestockEvent(
+        'shopping.item.unpurchased',
+        reversal.eventId,
+      )
+    ) {
+      return;
+    }
+    await this.pantry.applyUnpurchaseRestock({
+      householdId: reversal.householdId,
+      eventId: reversal.eventId,
+      shoppingItemId: reversal.shoppingItemId,
+    });
   }
 
   private async requireFood(

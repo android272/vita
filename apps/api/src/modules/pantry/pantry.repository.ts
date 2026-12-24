@@ -3,6 +3,7 @@ import type { PantryDomain } from '@vita/types';
 import type { PantryDrawResponse } from '@vita/types';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { isUniqueConstraintError } from '../../repository/prisma-error.js';
 import { whereNotDeleted } from '../../repository/where-active.js';
 import {
   PANTRY_BELOW_ZERO_MESSAGE,
@@ -12,6 +13,7 @@ import {
 } from './pantry.error.js';
 import { assertMoveTarget, assertReparent } from './pantry-location-tree.js';
 import {
+  addDecimal,
   canonicalDecimal,
   compareDecimal,
   subtractDecimal,
@@ -342,6 +344,182 @@ export class PantryRepository {
         return toItem(row);
       });
     });
+  }
+
+  async hasRestockEvent(eventName: string, eventId: string): Promise<boolean> {
+    const row = await this.prisma.pantryRestockEvent.findUnique({
+      where: { eventName_eventId: { eventName, eventId } },
+    });
+    return row !== null;
+  }
+
+  /**
+   * Records the event and applies the stock change in one transaction.
+   * A duplicate eventId returns false and leaves stock unchanged.
+   */
+  async applyPurchaseRestock(input: {
+    householdId: string;
+    eventId: string;
+    shoppingItemId: string;
+    createdById: string;
+    restockRequested: boolean;
+    locationId: string;
+    foodId: string | null;
+    name: string;
+    nameKey: string;
+    quantity: string;
+    unit: string;
+    expiresAt: string | null;
+    mergeItemId: string | null;
+    mergeQuantity: string | null;
+  }): Promise<boolean> {
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.pantryRestockEvent.create({
+          data: {
+            householdId: input.householdId,
+            eventName: 'shopping.item.purchased',
+            eventId: input.eventId,
+            shoppingItemId: input.shoppingItemId,
+          },
+        });
+        if (!input.restockRequested) {
+          return;
+        }
+        let pantryItemId: string;
+        let quantityAdded: string;
+        let unit: string;
+        let createdItem = false;
+        if (input.mergeItemId !== null && input.mergeQuantity !== null) {
+          const existing = await tx.pantryItem.findFirst({
+            where: whereNotDeleted({
+              id: input.mergeItemId,
+              householdId: input.householdId,
+            }),
+          });
+          if (existing === null) {
+            throw new Error('Pantry item to merge was not found.');
+          }
+          quantityAdded = canonicalDecimal(input.mergeQuantity);
+          unit = existing.unit;
+          await tx.pantryItem.update({
+            where: { id: existing.id },
+            data: {
+              quantity: addDecimal(
+                canonicalDecimal(existing.quantity.toString()),
+                quantityAdded,
+              ),
+              ...(input.expiresAt === null
+                ? {}
+                : { expiresAt: dateOnly(input.expiresAt) }),
+            },
+          });
+          pantryItemId = existing.id;
+        } else {
+          const created = await tx.pantryItem.create({
+            data: {
+              householdId: input.householdId,
+              locationId: input.locationId,
+              foodId: input.foodId,
+              name: input.name,
+              nameKey: input.nameKey,
+              quantity: canonicalDecimal(input.quantity),
+              unit: input.unit,
+              expiresAt: dateOnly(input.expiresAt),
+              categories: ['food'],
+              createdById: input.createdById,
+            },
+          });
+          pantryItemId = created.id;
+          quantityAdded = canonicalDecimal(input.quantity);
+          unit = input.unit;
+          createdItem = true;
+        }
+        await tx.pantryRestockAddition.create({
+          data: {
+            householdId: input.householdId,
+            purchaseEventId: input.eventId,
+            shoppingItemId: input.shoppingItemId,
+            pantryItemId,
+            locationId: input.locationId,
+            quantityAdded,
+            unit,
+            createdItem,
+          },
+        });
+      });
+      return true;
+    } catch (error: unknown) {
+      if (isUniqueConstraintError(error)) {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  async applyUnpurchaseRestock(input: {
+    householdId: string;
+    eventId: string;
+    shoppingItemId: string;
+  }): Promise<boolean> {
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.pantryRestockEvent.create({
+          data: {
+            householdId: input.householdId,
+            eventName: 'shopping.item.unpurchased',
+            eventId: input.eventId,
+            shoppingItemId: input.shoppingItemId,
+          },
+        });
+        const addition = await tx.pantryRestockAddition.findFirst({
+          where: {
+            householdId: input.householdId,
+            shoppingItemId: input.shoppingItemId,
+            reversedAt: null,
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (addition === null) {
+          return;
+        }
+        const item = await tx.pantryItem.findFirst({
+          where: whereNotDeleted({
+            id: addition.pantryItemId,
+            householdId: input.householdId,
+          }),
+        });
+        if (item !== null) {
+          const current = canonicalDecimal(item.quantity.toString());
+          const added = canonicalDecimal(addition.quantityAdded.toString());
+          const next =
+            compareDecimal(current, added) < 0
+              ? '0'
+              : subtractDecimal(current, added);
+          if (addition.createdItem && compareDecimal(next, '0') === 0) {
+            await tx.pantryItem.update({
+              where: { id: item.id },
+              data: { quantity: next, deletedAt: new Date() },
+            });
+          } else {
+            await tx.pantryItem.update({
+              where: { id: item.id },
+              data: { quantity: next },
+            });
+          }
+        }
+        await tx.pantryRestockAddition.update({
+          where: { id: addition.id },
+          data: { reversedAt: new Date() },
+        });
+      });
+      return true;
+    } catch (error: unknown) {
+      if (isUniqueConstraintError(error)) {
+        return false;
+      }
+      throw error;
+    }
   }
 }
 

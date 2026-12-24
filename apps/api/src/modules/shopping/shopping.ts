@@ -83,6 +83,16 @@ export interface ShoppingItemQuery {
   groupBy: 'store' | 'category' | null;
 }
 
+export interface ShoppingCheckOff {
+  skipPantryRestock: boolean;
+  restockLocationId: string | null;
+  expiryDate: string | null;
+}
+
+export const SHOPPING_RESTOCK_PANTRY_KEY = 'shopping.restockPantry';
+export const SHOPPING_DEFAULT_RESTOCK_QUANTITY = '1';
+export const SHOPPING_DEFAULT_RESTOCK_UNIT = 'each';
+
 export interface ShoppingStorePreferenceRecord {
   kind: 'FOOD' | 'NAME' | 'CATEGORY';
   matchKey: string;

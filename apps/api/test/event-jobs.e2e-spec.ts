@@ -261,6 +261,7 @@ function payload(
     locationId: null,
     sourceModule: 'shopping',
     restockRequested: true,
+    expiryDate: null,
   };
 }
 

@@ -60,7 +60,21 @@
           "unit": "string",
           "locationId": { "type": "string", "nullable": true },
           "sourceModule": "string",
-          "restockRequested": "boolean"
+          "restockRequested": "boolean",
+          "expiryDate": { "type": "string", "nullable": true }
+        },
+        "sensitivity": "identifiers-only",
+        "idempotency": "eventId"
+      },
+      {
+        "name": "shopping.item.unpurchased",
+        "version": 1,
+        "moduleId": "shopping",
+        "payloadSchema": {
+          "eventId": "string",
+          "householdId": "string",
+          "actorUserId": "string",
+          "shoppingItemId": "string"
         },
         "sensitivity": "identifiers-only",
         "idempotency": "eventId"

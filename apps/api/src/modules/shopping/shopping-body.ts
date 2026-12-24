@@ -1,6 +1,7 @@
 import { readClientHouseholdId } from '../../authorization/client-household.js';
 import { ShoppingInputError } from './shopping.error.js';
 import type {
+  ShoppingCheckOff,
   ShoppingItemDraft,
   ShoppingItemQuery,
   ShoppingItemUpdate,
@@ -8,6 +9,7 @@ import type {
   ShoppingListUpdate,
 } from './shopping.js';
 import {
+  readCheckOff,
   readItemDraft,
   readItemQuery,
   readItemUpdate,
@@ -46,6 +48,12 @@ const ITEM_UPDATE_KEYS = [
 ] as const;
 const ITEM_QUERY_KEYS = ['store', 'groupBy', 'householdId'] as const;
 const HOUSEHOLD_KEYS = ['householdId'] as const;
+const ITEM_CHECK_KEYS = [
+  'skipPantryRestock',
+  'restockLocationId',
+  'expiryDate',
+  'householdId',
+] as const;
 
 export interface ParsedHousehold {
   clientHouseholdId?: string;
@@ -69,6 +77,10 @@ export interface ParsedItemUpdate extends ParsedHousehold {
 
 export interface ParsedItemQuery extends ParsedHousehold {
   filter: ShoppingItemQuery;
+}
+
+export interface ParsedItemCheck extends ParsedHousehold {
+  check: ShoppingCheckOff;
 }
 
 export function parseCreateList(body: unknown): ParsedListCreate {
@@ -117,6 +129,24 @@ export function parseItemQuery(query: {
   rejectRepeatedQuery(record);
   rejectOutsideFields(record, ITEM_QUERY_KEYS, 'Shopping item query');
   return { filter: readItemQuery(record), ...claim(record) };
+}
+
+export function parseCheckItem(body: unknown): ParsedItemCheck {
+  if (body === undefined || body === null || body === '') {
+    return {
+      check: {
+        skipPantryRestock: false,
+        restockLocationId: null,
+        expiryDate: null,
+      },
+    };
+  }
+  const record = requireObject(
+    body,
+    'Shopping check body must be a JSON object.',
+  );
+  rejectOutsideFields(record, ITEM_CHECK_KEYS, 'Shopping check body');
+  return { check: readCheckOff(record), ...claim(record) };
 }
 
 export function parseHouseholdQuery(query: {

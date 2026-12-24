@@ -2,8 +2,8 @@ import type { EventContract } from './event.js';
 
 /**
  * `shopping.item.purchased` version 1 (docs/MODULES.md section 9.1).
- * `foodId` and `locationId` are nullable. Every other field is required.
- * Pantry's subscriber is issue #36 and is not part of this contract.
+ * `foodId`, `locationId`, and `expiryDate` are nullable. Every other field is
+ * required. `expiryDate` is an optional `YYYY-MM-DD` restock hint from check-off.
  */
 export const SHOPPING_ITEM_PURCHASED_FIELDS = [
   'eventId',
@@ -17,6 +17,7 @@ export const SHOPPING_ITEM_PURCHASED_FIELDS = [
   'locationId',
   'sourceModule',
   'restockRequested',
+  'expiryDate',
 ] as const;
 
 export type ShoppingItemPurchasedField =
@@ -34,6 +35,7 @@ export interface ShoppingItemPurchasedPayload {
   locationId: string | null;
   sourceModule: string;
   restockRequested: boolean;
+  expiryDate: string | null;
 }
 
 const NULLABLE_STRING = { type: 'string', nullable: true } as const;
@@ -54,6 +56,7 @@ export const SHOPPING_ITEM_PURCHASED_EVENT: EventContract = {
     locationId: NULLABLE_STRING,
     sourceModule: 'string',
     restockRequested: 'boolean',
+    expiryDate: NULLABLE_STRING,
   },
   sensitivity: 'identifiers-only',
   idempotency: 'eventId',

@@ -4,6 +4,7 @@ import {
   sampleEventPublishers,
   sampleEventSubscribers,
 } from '../modules/sample/sample.events.js';
+import { pantryEventSubscribers } from '../modules/pantry/pantry.events.js';
 import { SHOPPING_EVENT_PUBLISHERS } from '../modules/shopping/shopping.events.js';
 import {
   loadMonorepoModules,
@@ -26,7 +27,6 @@ export interface EventCatalog {
  * Composition root for event handlers.
  * Adding a module's events means exporting its registrations and listing
  * them here. The bus does not branch on module id.
- * Pantry's `shopping.item.purchased` subscriber lands with issue #36.
  * Sample registers its own publisher and subscriber beside that list.
  */
 export const EVENT_PUBLISHERS: readonly EventPublishRegistration[] = [
@@ -34,8 +34,10 @@ export const EVENT_PUBLISHERS: readonly EventPublishRegistration[] = [
   ...sampleEventPublishers(),
 ];
 
-export const EVENT_SUBSCRIBERS: readonly EventSubscribeRegistration[] =
-  sampleEventSubscribers();
+export const EVENT_SUBSCRIBERS: readonly EventSubscribeRegistration[] = [
+  ...pantryEventSubscribers(),
+  ...sampleEventSubscribers(),
+];
 
 @Injectable()
 export class MonorepoEventCatalog implements EventCatalog {
