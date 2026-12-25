@@ -81,4 +81,62 @@ describe('USDA translation plan', () => {
       buildUsdaTranslationPlan(bad, { includeBranded: false }),
     ).toThrow(/9000102 nutrient 208 amount/);
   });
+
+  it('expands scientific notation, rounds extra decimals, and skips negative nutrient amounts', () => {
+    const files = usdaFixtureFiles();
+    files['food.csv'] = [
+      'fdc_id,data_type,description,food_category_id,publication_date',
+      '321358,foundation_food,"Hummus, commercial",16,2019-04-01',
+    ].join('\n');
+    files['food_nutrient.csv'] = [
+      'id,fdc_id,nutrient_id,amount,data_points,derivation_id,min,max,median,footnote,min_year_acquired',
+      '1,321358,1008,5.625E-4,1,1,,,,,',
+      '2,321358,1003,15.6511625,1,1,,,,,',
+      '3,321358,1005,-0.0602,1,1,,,,,',
+    ].join('\n');
+    files['food_portion.csv'] = [
+      'id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight,data_points,footnote,min_year_acquired',
+      '10,321358,1,2.0,1001,,,33.90,21,,',
+    ].join('\n');
+    delete files['branded_food.csv'];
+    const plan = buildUsdaTranslationPlan(parseUsdaFiles(files), {
+      includeBranded: false,
+    });
+    expect(plan.foods[0]?.nutrients).toEqual([
+      { code: '208', amountPer100g: '0.000563' },
+      { code: '203', amountPer100g: '15.651163' },
+    ]);
+  });
+
+  it('still rejects a negative or invalid portion gram_weight', () => {
+    const files = usdaFixtureFiles();
+    files['food.csv'] = [
+      'fdc_id,data_type,description,food_category_id,publication_date',
+      '321358,foundation_food,"Hummus, commercial",16,2019-04-01',
+    ].join('\n');
+    files['food_nutrient.csv'] = [
+      'id,fdc_id,nutrient_id,amount,data_points,derivation_id,min,max,median,footnote,min_year_acquired',
+      '1,321358,1008,166,1,1,,,,,',
+    ].join('\n');
+    files['food_portion.csv'] = [
+      'id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight,data_points,footnote,min_year_acquired',
+      '10,321358,1,2.0,1001,,, -1,21,,',
+    ].join('\n');
+    delete files['branded_food.csv'];
+    expect(() =>
+      buildUsdaTranslationPlan(parseUsdaFiles(files), {
+        includeBranded: false,
+      }),
+    ).toThrow(/gram_weight/);
+
+    files['food_portion.csv'] = [
+      'id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight,data_points,footnote,min_year_acquired',
+      '10,321358,1,2.0,1001,,,5.625E-4,21,,',
+    ].join('\n');
+    expect(() =>
+      buildUsdaTranslationPlan(parseUsdaFiles(files), {
+        includeBranded: false,
+      }),
+    ).toThrow(/gram_weight/);
+  });
 });

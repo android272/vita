@@ -1,5 +1,9 @@
 import type { VolumeUnitId } from '@vita/units';
-import { isPositiveDecimal, normalizeDecimal } from './decimal.js';
+import {
+  isPositiveDecimal,
+  normalizeDecimal,
+  normalizeNutrientAmount,
+} from './decimal.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
 import type {
   UsdaBrandedFoodRow,
@@ -15,8 +19,8 @@ import type {
 /**
  * Data types published into Vita's catalog.
  * Foundation Foods and SR Legacy are the default. Branded Foods are included
- * only when the caller sets includeBranded. Other known USDA types stay in
- * staging and are not catalog foods.
+ * only when the caller sets includeBranded. Other known USDA types are not
+ * catalog foods. The bulk importer drops them before staging.
  */
 export const USDA_DEFAULT_DATA_TYPES = [
   'foundation_food',
@@ -283,16 +287,19 @@ function nutrientsForFood(
       );
     }
     const code = nutrientCode(definition);
+    const amount = nutrientAmount(
+      row.amount,
+      `USDA food ${fdcId} nutrient ${code} amount`,
+    );
+    if (amount === null) {
+      continue;
+    }
     if (used.has(code)) {
       throw new NutritionIngestionError(
         `USDA food ${fdcId} lists nutrient ${code} more than once.`,
       );
     }
     used.add(code);
-    const amount = decimalValue(
-      row.amount,
-      `USDA food ${fdcId} nutrient ${code} amount`,
-    );
     const existing = plans.get(code);
     const next: PlannedNutrient = {
       code,
@@ -464,6 +471,15 @@ function containsText(text: string, piece: string): boolean {
 function decimalValue(raw: string, label: string): string {
   try {
     return normalizeDecimal(raw);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Invalid decimal.';
+    throw new NutritionIngestionError(`${label}: ${message}`);
+  }
+}
+
+function nutrientAmount(raw: string, label: string): string | null {
+  try {
+    return normalizeNutrientAmount(raw);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Invalid decimal.';
     throw new NutritionIngestionError(`${label}: ${message}`);

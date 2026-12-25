@@ -2,11 +2,23 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { parseCsv } from './csv.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
-import { USDA_BRANDED_DATA_TYPE } from './usda-plan.js';
+import {
+  USDA_BRANDED_DATA_TYPE,
+  USDA_DEFAULT_DATA_TYPES,
+  USDA_KNOWN_DATA_TYPES,
+} from './usda-plan.js';
 import { USDA_OPTIONAL_FILES, USDA_REQUIRED_FILES } from './usda-layout.js';
 import { isPathInsideRoot } from './usda-path.js';
 
 const BRANDED_FILE = USDA_OPTIONAL_FILES[0];
+const FOUNDATION_FOOD_FILE = 'foundation_food.csv';
+const USDA_UNPUBLISHED_DATA_TYPES = new Set<string>(
+  USDA_KNOWN_DATA_TYPES.filter(
+    (dataType) =>
+      dataType !== USDA_BRANDED_DATA_TYPE &&
+      !USDA_DEFAULT_DATA_TYPES.some((published) => published === dataType),
+  ),
+);
 
 /**
  * A dataset directory contains only Branded Foods.
@@ -70,7 +82,11 @@ export async function discoverUsdaDatasetDirectories(
   return found;
 }
 
-/** Read the CSV files this loader accepts. Missing optional branded_food.csv is omitted. */
+/**
+ * Read the CSV files this loader accepts.
+ * Missing optional branded_food.csv and foundation_food.csv are omitted.
+ * foundation_food.csv is used only to keep active Foundation Foods.
+ */
 export async function readUsdaDatasetFiles(
   directory: string,
 ): Promise<Record<string, string>> {
@@ -85,57 +101,83 @@ export async function readUsdaDatasetFiles(
       throw error;
     }
   }
+  try {
+    files[FOUNDATION_FOOD_FILE] = await readDatasetFile(
+      directory,
+      FOUNDATION_FOOD_FILE,
+    );
+  } catch (error: unknown) {
+    if (!isNotFound(error)) {
+      throw error;
+    }
+  }
   return files;
 }
 
 /**
- * Drop Branded Foods unless the caller opted in.
- * The returned text still goes through loadUsdaStaging, which validates columns.
- * A directory whose foods are all branded throws instead of staging them.
+ * Drop rows the catalog does not publish before staging.
+ * Known non-published data types are always removed. Branded Foods are
+ * removed unless the caller opted in. When foundation_food.csv is present,
+ * foundation_food rows are limited to the active fdc_ids in that file.
+ * Matching nutrient and portion rows are dropped, as are portion rows with
+ * an empty fdc_id. The returned text still goes through loadUsdaStaging,
+ * which validates columns. A directory whose foods are all branded throws
+ * instead of staging them.
  */
 export function prepareUsdaFiles(
   directory: string,
   files: Readonly<Record<string, string>>,
   includeBranded: boolean,
 ): PreparedUsdaFiles {
-  if (includeBranded) {
-    return { files: { ...files }, skippedBrandedFoods: 0 };
-  }
-
   const foodText = files['food.csv'];
   if (foodText === undefined) {
     throw new NutritionIngestionError('USDA file "food.csv" is required.');
   }
   const parsed = parseFoodTable(foodText);
   const brandedIds = brandedFoodIds(parsed);
-  if (brandedIds.size === 0) {
-    const generic = { ...files };
-    delete generic[BRANDED_FILE];
-    return { files: generic, skippedBrandedFoods: 0 };
-  }
-  if (brandedIds.size === parsed.rows.length) {
+  if (
+    !includeBranded &&
+    brandedIds.size > 0 &&
+    brandedIds.size === parsed.rows.length
+  ) {
     throw new UsdaBrandedOnlyDatasetError(directory);
   }
 
-  const next: Record<string, string> = {
-    ...files,
-    'food.csv': serializeCsv(
-      parsed.headers,
-      parsed.rows.filter((row) => !brandedIds.has(fdcId(parsed, row))),
-    ),
-  };
+  const activeFoundationIds = readActiveFoundationIds(
+    files[FOUNDATION_FOOD_FILE],
+  );
+  const excludedIds = excludedFoodIds(
+    parsed,
+    includeBranded,
+    activeFoundationIds,
+  );
+  const keptFoods = parsed.rows.filter(
+    (row) => !excludedIds.has(fdcId(parsed, row)),
+  );
+  const next: Record<string, string> = { ...files };
+  if (keptFoods.length !== parsed.rows.length) {
+    next['food.csv'] = serializeCsv(parsed.headers, keptFoods);
+  }
   next['food_nutrient.csv'] = dropFdcRows(
     'food_nutrient.csv',
     files['food_nutrient.csv'],
-    brandedIds,
+    excludedIds,
+    false,
   );
   next['food_portion.csv'] = dropFdcRows(
     'food_portion.csv',
     files['food_portion.csv'],
-    brandedIds,
+    excludedIds,
+    true,
   );
-  delete next[BRANDED_FILE];
-  return { files: next, skippedBrandedFoods: brandedIds.size };
+  delete next[FOUNDATION_FOOD_FILE];
+  if (!includeBranded) {
+    delete next[BRANDED_FILE];
+  }
+  return {
+    files: next,
+    skippedBrandedFoods: includeBranded ? 0 : brandedIds.size,
+  };
 }
 
 async function resolveChildDirectory(
@@ -280,6 +322,71 @@ function brandedFoodIds(parsed: {
   return ids;
 }
 
+function excludedFoodIds(
+  parsed: {
+    rows: readonly (readonly string[])[];
+    dataTypeIndex: number;
+    fdcIndex: number;
+  },
+  includeBranded: boolean,
+  activeFoundationIds: ReadonlySet<string> | null,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const row of parsed.rows) {
+    const dataType = (row[parsed.dataTypeIndex] ?? '').trim();
+    const id = fdcId(parsed, row);
+    if (id === '') {
+      continue;
+    }
+    if (!includeBranded && dataType === USDA_BRANDED_DATA_TYPE) {
+      ids.add(id);
+      continue;
+    }
+    if (USDA_UNPUBLISHED_DATA_TYPES.has(dataType)) {
+      ids.add(id);
+      continue;
+    }
+    if (
+      dataType === 'foundation_food' &&
+      activeFoundationIds !== null &&
+      !activeFoundationIds.has(id)
+    ) {
+      ids.add(id);
+    }
+  }
+  return ids;
+}
+
+function readActiveFoundationIds(text: string | undefined): Set<string> | null {
+  if (text === undefined) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = parseCsv(text);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'The CSV could not be parsed.';
+    throw new NutritionIngestionError(
+      `USDA ${FOUNDATION_FOOD_FILE} could not be parsed: ${message}`,
+    );
+  }
+  const fdcIndex = parsed.headers.indexOf('fdc_id');
+  if (fdcIndex === -1) {
+    throw new NutritionIngestionError(
+      `USDA ${FOUNDATION_FOOD_FILE} is missing required column "fdc_id".`,
+    );
+  }
+  const ids = new Set<string>();
+  for (const row of parsed.rows) {
+    const id = (row[fdcIndex] ?? '').trim();
+    if (id !== '') {
+      ids.add(id);
+    }
+  }
+  return ids;
+}
+
 function fdcId(parsed: { fdcIndex: number }, row: readonly string[]): string {
   return (row[parsed.fdcIndex] ?? '').trim();
 }
@@ -287,7 +394,8 @@ function fdcId(parsed: { fdcIndex: number }, row: readonly string[]): string {
 function dropFdcRows(
   fileName: string,
   text: string | undefined,
-  brandedIds: ReadonlySet<string>,
+  excludedIds: ReadonlySet<string>,
+  dropEmptyFdcId: boolean,
 ): string {
   if (text === undefined) {
     throw new NutritionIngestionError(`USDA file "${fileName}" is required.`);
@@ -308,10 +416,17 @@ function dropFdcRows(
       `USDA ${fileName} is missing required column "fdc_id".`,
     );
   }
-  return serializeCsv(
-    parsed.headers,
-    parsed.rows.filter((row) => !brandedIds.has((row[fdcIndex] ?? '').trim())),
-  );
+  const kept = parsed.rows.filter((row) => {
+    const id = (row[fdcIndex] ?? '').trim();
+    if (id === '') {
+      return !dropEmptyFdcId;
+    }
+    return !excludedIds.has(id);
+  });
+  if (kept.length === parsed.rows.length) {
+    return text;
+  }
+  return serializeCsv(parsed.headers, kept);
 }
 
 function serializeCsv(
