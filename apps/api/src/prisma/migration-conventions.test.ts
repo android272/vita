@@ -393,6 +393,20 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('"privacyControllerUserId"');
   });
 
+  it('adds canonical nutrient display metadata without dropping existing columns', () => {
+    const sql = readFileSync(
+      join(migrationsDir, '20261225220000_nutrient_taxonomy', 'migration.sql'),
+      'utf8',
+    );
+    expect(sql).toContain(
+      `CREATE TYPE "NutrientDisplayTier" AS ENUM ('core', 'vitamin_mineral', 'detailed')`,
+    );
+    expect(sql).toContain('ADD COLUMN "displayTier"');
+    expect(sql).toContain('ADD COLUMN "parentCode"');
+    expect(sql).toContain('ADD COLUMN "displayOrder"');
+    expect(sql).toContain(`code = 'calories'`);
+  });
+
   it('makes existing food log photos personal to the entry user', () => {
     const sql = readFileSync(
       join(

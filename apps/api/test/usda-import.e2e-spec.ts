@@ -352,7 +352,7 @@ async function removeRows(prisma: PrismaService): Promise<void> {
     where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
   });
   await prisma.nutrient.deleteMany({
-    where: { code: { in: ['203', '205', '208'] } },
+    where: { code: { in: ['203', '205', '208', 'calories', 'protein'] } },
   });
   await prisma.nutritionImport.deleteMany({
     where: { datasetVersion: { startsWith: 'FoodData Central fixture' } },
