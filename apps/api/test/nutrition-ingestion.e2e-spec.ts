@@ -26,7 +26,19 @@ const SOURCE_IDS = [
   '9000957',
 ] as const;
 
-const NUTRIENT_CODES = ['203', '205', '208', '957'] as const;
+const NUTRIENT_CODES = [
+  '203',
+  '205',
+  '208',
+  '957',
+  '958',
+  'calories',
+  'protein',
+  'total_carbohydrates',
+  'retinol',
+  'beta_carotene',
+  'vitamin_a_rae',
+] as const;
 
 const DATASET = 'FoodData Central fixture 2025-12';
 
@@ -139,8 +151,8 @@ describe('nutrition staging and USDA translation', () => {
         }))
         .sort((left, right) => left.code.localeCompare(right.code)),
     ).toEqual([
-      { code: '203', name: 'Protein', unit: 'G', amount: '7.9' },
-      { code: '208', name: 'Energy', unit: 'KCAL', amount: '166' },
+      { code: 'calories', name: 'Calories', unit: 'kcal', amount: '166' },
+      { code: 'protein', name: 'Protein', unit: 'g', amount: '7.9' },
     ]);
     expect(
       hummus.portions.map((portion) => ({
@@ -198,9 +210,13 @@ describe('nutrition staging and USDA translation', () => {
     });
     expect(catalogCount).toBe(2);
     const nutrientCount = await prisma.nutrient.count({
-      where: { code: { in: ['203', '208'] } },
+      where: { code: { in: ['calories', 'protein'] } },
     });
     expect(nutrientCount).toBe(2);
+    const leftoverUsdaCodes = await prisma.nutrient.count({
+      where: { code: { in: ['203', '208', '957', '958'] } },
+    });
+    expect(leftoverUsdaCodes).toBe(0);
 
     await prisma.usdaFood.update({
       where: { importId_fdcId: { importId: imported.id, fdcId: '321358' } },
@@ -298,52 +314,105 @@ describe('nutrition staging and USDA translation', () => {
     expect(stillThere.name).toBe('Milk, whole, 3.25% milkfat');
   });
 
-  it('does not replace an existing nutrient definition, and writes no food when that happens', async () => {
+  it('re-import updates nutrient metadata and unifies Atwater calories without duplicating rows', async () => {
     await prisma.nutrient.create({
       data: {
         code: '957',
-        name: 'Not the USDA name',
-        unit: 'kcal',
+        name: 'Energy (Atwater General Factors)',
+        unit: 'KCAL',
       },
     });
     const files = usdaFixtureFiles();
     files['food.csv'] = [
       'fdc_id,data_type,description,food_category_id,publication_date',
-      '9000957,foundation_food,"Conflict food",16,2019-04-01',
+      '9000957,foundation_food,"Atwater food",16,2019-04-01',
     ].join('\n');
     files['nutrient.csv'] = [
       'id,name,unit_name,nutrient_nbr,rank',
       '2047,Energy (Atwater General Factors),KCAL,957,280',
+      '1105,Retinol,UG,319,7430',
+      '1107,"Carotene, beta",UG,321,7440',
     ].join('\n');
     files['food_nutrient.csv'] = [
       'id,fdc_id,nutrient_id,amount,data_points,derivation_id,min,max,median,footnote,min_year_acquired',
       '301,9000957,2047,50,1,1,,,,,',
+      '302,9000957,1105,12,1,1,,,,,',
+      '303,9000957,1107,34,1,1,,,,,',
     ].join('\n');
     files['food_portion.csv'] = [
       'id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight,data_points,footnote,min_year_acquired',
     ].join('\n');
     delete files['branded_food.csv'];
     const imported = await ingestion.loadUsdaStaging({
-      datasetVersion: 'nutrient conflict fixture',
+      datasetVersion: 'nutrient canonical fixture',
       files,
     });
-    await expect(ingestion.translateUsdaImport(imported.id)).rejects.toThrow(
-      /Nutrient 957 is already defined as Not the USDA name \(kcal\)/,
-    );
-    const nutrient = await prisma.nutrient.findUniqueOrThrow({
-      where: { code: '957' },
+    const first = await ingestion.translateUsdaImport(imported.id);
+    expect(first.import.translationStatus).toBe('SUCCEEDED');
+    const calories = await prisma.nutrient.findUniqueOrThrow({
+      where: { code: 'calories' },
     });
-    expect(nutrient.name).toBe('Not the USDA name');
-    expect(nutrient.unit).toBe('kcal');
+    expect(calories).toMatchObject({
+      name: 'Calories',
+      unit: 'kcal',
+      displayTier: 'core',
+      displayOrder: 10,
+    });
     expect(
-      await prisma.food.findUnique({
-        where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9000957' } },
-      }),
+      await prisma.nutrient.findUnique({ where: { code: '957' } }),
     ).toBeNull();
-    const failed = await prisma.nutritionImport.findUniqueOrThrow({
-      where: { id: imported.id },
+    const food = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9000957' } },
+      include: { nutrients: { include: { nutrient: true } } },
     });
-    expect(failed.translationStatus).toBe('FAILED');
+    expect(
+      food.nutrients
+        .map((row) => ({
+          code: row.nutrient.code,
+          amount: row.amountPer100g.toString(),
+          parentCode: row.nutrient.parentCode,
+        }))
+        .sort((left, right) => left.code.localeCompare(right.code)),
+    ).toEqual([
+      { code: 'beta_carotene', amount: '34', parentCode: 'vitamin_a_rae' },
+      { code: 'calories', amount: '50', parentCode: null },
+      { code: 'retinol', amount: '12', parentCode: 'vitamin_a_rae' },
+    ]);
+
+    await prisma.usdaNutrient.updateMany({
+      where: { importId: imported.id, nutrientNbr: '957' },
+      data: { nutrientNbr: '208', name: 'Energy', usdaId: '1008' },
+    });
+    await prisma.usdaFoodNutrient.updateMany({
+      where: { importId: imported.id, nutrientId: '2047' },
+      data: { nutrientId: '1008', amount: '166' },
+    });
+    const second = await ingestion.translateUsdaImport(imported.id);
+    expect(second.import.translationStatus).toBe('SUCCEEDED');
+    const again = await prisma.food.findUniqueOrThrow({
+      where: { id: food.id },
+      include: { nutrients: { include: { nutrient: true } } },
+    });
+    expect(again.nutrients).toHaveLength(3);
+    expect(
+      again.nutrients
+        .find((row) => row.nutrient.code === 'calories')
+        ?.amountPer100g.toString(),
+    ).toBe('166');
+    expect(
+      await prisma.nutrient.count({
+        where: {
+          code: {
+            in: ['calories', 'retinol', 'beta_carotene', 'vitamin_a_rae'],
+          },
+        },
+      }),
+    ).toBe(4);
+    expect(
+      await prisma.nutrient.count({
+        where: { code: { in: ['208', '957', '958'] } },
+      }),
+    ).toBe(0);
   });
 });
 
