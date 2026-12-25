@@ -75,6 +75,154 @@ describe('USDA acquire', () => {
     await expect(access(workDirs[1] ?? '')).rejects.toThrow();
   });
 
+  it('reports clean stage labels and percents without temp paths', async () => {
+    const fixtureZip = await writeFixtureZip();
+    const workDir = await mkdtemp(join(tmpdir(), 'vita-acquire-'));
+    created.push(workDir);
+    const progress: Array<{
+      phase: string;
+      progressPercent: number;
+      stageLabel: string;
+      message: string;
+    }> = [];
+    const service = new UsdaAcquireService(
+      {
+        importFromPath: async (
+          _request: unknown,
+          hooks?: {
+            onProgress?: (progress: {
+              phase: string;
+              message: string;
+              datasetIndex: number;
+              datasetCount: number;
+              importId: string | null;
+              progressPercent: number;
+              stageLabel: string;
+            }) => Promise<void>;
+          },
+        ) => {
+          await hooks?.onProgress?.({
+            phase: 'read',
+            message: 'Reading CSV files',
+            datasetIndex: 1,
+            datasetCount: 1,
+            importId: null,
+            progressPercent: 40,
+            stageLabel: 'Reading CSV files',
+          });
+          await hooks?.onProgress?.({
+            phase: 'translate',
+            message: 'Importing foods and nutrients',
+            datasetIndex: 1,
+            datasetCount: 1,
+            importId: '11111111-1111-4111-8111-111111111111',
+            progressPercent: 75,
+            stageLabel: 'Importing foods and nutrients',
+          });
+          return successResult();
+        },
+      } as never,
+      new FileUsdaDownloadFetcher({
+        'https://example.test/foundation.zip': fixtureZip,
+      }),
+    );
+
+    await service.acquire(
+      {
+        source: 'download',
+        datasetId: 'foundation',
+        datasetVersion: 'fixture',
+        downloadUrl: 'https://example.test/foundation.zip',
+        zipPath: null,
+        workDir,
+        includeBranded: false,
+        keepStaging: false,
+      },
+      {
+        onProgress: (entry) => {
+          progress.push(entry);
+        },
+      },
+    );
+
+    expect(progress.map((entry) => entry.stageLabel)).toEqual(
+      expect.arrayContaining([
+        'Downloading archive',
+        'Extracting files',
+        'Reading CSV files',
+        'Importing foods and nutrients',
+        'Completed',
+      ]),
+    );
+    expect(progress[0]?.progressPercent).toBe(5);
+    expect(progress.at(-1)).toMatchObject({
+      phase: 'completed',
+      progressPercent: 100,
+      stageLabel: 'Completed',
+    });
+    for (const entry of progress) {
+      expect(entry.message).not.toContain('/tmp/');
+      expect(entry.stageLabel).not.toContain('/tmp/');
+      expect(entry.message).not.toMatch(/\d+\s*bytes/);
+      expect(entry.progressPercent).toBeGreaterThanOrEqual(0);
+      expect(entry.progressPercent).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it('preserves last progress and a clean error when acquire fails', async () => {
+    const fixtureZip = await writeFixtureZip();
+    const workDir = await mkdtemp(join(tmpdir(), 'vita-acquire-'));
+    created.push(workDir);
+    const progress: Array<{
+      phase: string;
+      progressPercent: number;
+      stageLabel: string;
+      message: string;
+    }> = [];
+    const service = new UsdaAcquireService(
+      {
+        importFromPath: async () => {
+          throw new Error(
+            `USDA import of ${workDir}/extracted failed: translation failed`,
+          );
+        },
+      } as never,
+      new FileUsdaDownloadFetcher({
+        'https://example.test/foundation.zip': fixtureZip,
+      }),
+    );
+
+    await expect(
+      service.acquire(
+        {
+          source: 'download',
+          datasetId: 'foundation',
+          datasetVersion: 'fixture',
+          downloadUrl: 'https://example.test/foundation.zip',
+          zipPath: null,
+          workDir,
+          includeBranded: false,
+          keepStaging: false,
+        },
+        {
+          onProgress: (entry) => {
+            progress.push(entry);
+          },
+        },
+      ),
+    ).rejects.toThrow(/translation failed/);
+
+    const failed = progress.at(-1);
+    expect(failed).toMatchObject({
+      phase: 'failed',
+      stageLabel: 'Failed',
+      message: 'translation failed',
+    });
+    expect(failed?.progressPercent).toBeGreaterThanOrEqual(30);
+    expect(failed?.message).not.toContain('/tmp/');
+    expect(failed?.message).not.toContain(workDir);
+  });
+
   it('cleans temp files after a failed import', async () => {
     const fixtureZip = await writeFixtureZip();
     const workDir = await mkdtemp(join(tmpdir(), 'vita-acquire-'));

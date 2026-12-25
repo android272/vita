@@ -13,6 +13,7 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
+  ProgressBar,
 } from '@vita/ui';
 import { Database, Upload } from 'lucide-react';
 import {
@@ -274,14 +275,7 @@ export function NutritionSettingsScreen(): ReactElement {
                       }}
                     />
                     {item === undefined ? null : (
-                      <p className="mt-2 text-sm">
-                        Status: {item.status}
-                        {item.message === null ? '' : ` — ${item.message}`}
-                      </p>
-                    )}
-                    {item?.error === null ||
-                    item?.error === undefined ? null : (
-                      <p className="mt-1 text-sm text-danger">{item.error}</p>
+                      <DatasetImportProgress item={item} />
                     )}
                     {item?.foodCount === null ||
                     item?.foodCount === undefined ? null : (
@@ -316,6 +310,7 @@ export function NutritionSettingsScreen(): ReactElement {
                   current={overview.batch.currentDatasetId}
                   queued={overview.batch.queuedDatasetIds}
                   items={overview.batch.items}
+                  active={overview.batch.active}
                 />
               )}
             </div>
@@ -350,6 +345,19 @@ export function NutritionSettingsScreen(): ReactElement {
             >
               Upload and import
             </Button>
+            {overview.batch?.items
+              .filter((item) => item.datasetId === 'upload')
+              .map((item) => (
+                <div key={item.jobId} className="mt-3">
+                  <DatasetImportProgress item={item} />
+                  {item.foodCount === null ? null : (
+                    <p className="mt-1 text-sm text-muted">
+                      {item.foodCount} foods, {item.nutrientCount} nutrients,{' '}
+                      {item.portionCount} portions
+                    </p>
+                  )}
+                </div>
+              ))}
           </Card>
 
           <Card title="Import history">
@@ -422,6 +430,29 @@ export function NutritionSettingsScreen(): ReactElement {
   );
 }
 
+function DatasetImportProgress({
+  item,
+}: {
+  item: NonNullable<UsdaNutritionOverview['batch']>['items'][number];
+}): ReactElement {
+  const stage = `${item.stageLabel} · ${item.progressPercent}%`;
+  return (
+    <div className="mt-3 flex flex-col gap-2">
+      <ProgressBar
+        value={item.progressPercent}
+        label={`${item.label} import progress`}
+      />
+      <p className="text-sm">
+        <span className="sr-only">Status: </span>
+        {stage}
+      </p>
+      {item.error === null ? null : (
+        <p className="text-sm text-danger">{item.error}</p>
+      )}
+    </div>
+  );
+}
+
 function StatusItem({
   label,
   value,
@@ -441,10 +472,12 @@ function BatchBanner({
   current,
   queued,
   items,
+  active,
 }: {
   current: string | null;
   queued: string[];
   items: Array<{ datasetId: string; label: string; status: UsdaUiStatus }>;
+  active: boolean;
 }): ReactElement {
   const currentLabel =
     items.find((item) => item.datasetId === current)?.label ?? current;
@@ -454,9 +487,9 @@ function BatchBanner({
   return (
     <div className="rounded-lg border border-line p-3 text-sm" role="status">
       <p>
-        An import is running
-        {currentLabel === null ? '' : `: ${currentLabel}`}. New imports stay
-        disabled until this batch finishes.
+        {active
+          ? `An import is running${currentLabel === null ? '' : `: ${currentLabel}`}. New imports stay disabled until this batch finishes.`
+          : 'The last import finished. You can start another import now.'}
       </p>
       {queuedLabels.length === 0 ? null : (
         <p className="mt-1 text-muted">

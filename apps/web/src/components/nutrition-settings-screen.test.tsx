@@ -145,8 +145,10 @@ describe('NutritionSettingsScreen', () => {
                 label: 'Foundation Foods',
                 jobId: '1',
                 status: 'Downloading',
-                message: 'Downloading USDA dataset foundation.',
+                message: 'Downloading archive',
                 error: null,
+                progressPercent: 15,
+                stageLabel: 'Downloading archive',
                 foodCount: null,
                 nutrientCount: null,
                 portionCount: null,
@@ -156,8 +158,10 @@ describe('NutritionSettingsScreen', () => {
                 label: 'SR Legacy',
                 jobId: '2',
                 status: 'Queued',
-                message: null,
+                message: 'Queued',
                 error: null,
+                progressPercent: 0,
+                stageLabel: 'Queued',
                 foodCount: null,
                 nutrientCount: null,
                 portionCount: null,
@@ -166,8 +170,18 @@ describe('NutritionSettingsScreen', () => {
           }),
       }),
     );
-    expect(await screen.findByText(/Status: Downloading/)).toBeTruthy();
-    expect(screen.getByText(/Status: Queued/)).toBeTruthy();
+    expect(await screen.findByText('Downloading archive · 15%')).toBeTruthy();
+    expect(screen.getByText('Queued · 0%')).toBeTruthy();
+    const bars = screen.getAllByRole('progressbar');
+    expect(bars).toHaveLength(2);
+    expect(bars[0]?.getAttribute('aria-valuenow')).toBe('15');
+    expect(bars[0]?.getAttribute('aria-valuemin')).toBe('0');
+    expect(bars[0]?.getAttribute('aria-valuemax')).toBe('100');
+    expect(bars[0]?.getAttribute('aria-label')).toBe(
+      'Foundation Foods import progress',
+    );
+    expect(bars[1]?.getAttribute('aria-valuenow')).toBe('0');
+    expect(screen.queryByText(/\/tmp\//)).toBeNull();
     expect(screen.getByText(/Queued next: SR Legacy/)).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Import selected' }),
@@ -202,5 +216,113 @@ describe('NutritionSettingsScreen', () => {
         'sr_legacy',
       ]);
     });
+  });
+
+  it('renders completed counts and a clean failure without raw log text', async () => {
+    renderScreen(
+      stubApiClient({
+        getUsdaNutritionOverview: async () =>
+          overview({
+            batchId: 'batch-3',
+            active: true,
+            canStartAnother: false,
+            currentDatasetId: 'sr_legacy',
+            queuedDatasetIds: [],
+            items: [
+              {
+                datasetId: 'foundation',
+                label: 'Foundation Foods',
+                jobId: '1',
+                status: 'Completed',
+                message: 'Completed',
+                error: null,
+                progressPercent: 100,
+                stageLabel: 'Completed',
+                foodCount: 424,
+                nutrientCount: 234,
+                portionCount: 123,
+              },
+              {
+                datasetId: 'sr_legacy',
+                label: 'SR Legacy',
+                jobId: '2',
+                status: 'Failed',
+                message: 'Failed',
+                error: 'translation failed',
+                progressPercent: 40,
+                stageLabel: 'Failed',
+                foodCount: null,
+                nutrientCount: null,
+                portionCount: null,
+              },
+            ],
+          }),
+      }),
+    );
+    expect(await screen.findByText('Completed · 100%')).toBeTruthy();
+    expect(screen.getByText('Failed · 40%')).toBeTruthy();
+    expect(
+      screen.getByText('424 foods, 234 nutrients, 123 portions'),
+    ).toBeTruthy();
+    expect(screen.getByText('translation failed')).toBeTruthy();
+    const completed = screen.getByRole('progressbar', {
+      name: 'Foundation Foods import progress',
+    });
+    const failed = screen.getByRole('progressbar', {
+      name: 'SR Legacy import progress',
+    });
+    expect(completed.getAttribute('aria-valuenow')).toBe('100');
+    expect(failed.getAttribute('aria-valuenow')).toBe('40');
+    expect(screen.queryByText(/\/tmp\//)).toBeNull();
+    expect(screen.queryByText(/bytes/)).toBeNull();
+    expect(screen.queryByText(/Read 6 USDA files/)).toBeNull();
+  });
+
+  it('keeps a finished batch visible and shows upload progress', async () => {
+    renderScreen(
+      stubApiClient({
+        getUsdaNutritionOverview: async () =>
+          overview({
+            batchId: 'batch-4',
+            active: false,
+            canStartAnother: true,
+            currentDatasetId: null,
+            queuedDatasetIds: [],
+            items: [
+              {
+                datasetId: 'upload',
+                label: 'Uploaded zip',
+                jobId: '9',
+                status: 'Failed',
+                message: 'Failed',
+                error:
+                  'The zip does not contain a USDA FoodData Central CSV dataset.',
+                progressPercent: 30,
+                stageLabel: 'Failed',
+                foodCount: null,
+                nutrientCount: null,
+                portionCount: null,
+              },
+            ],
+          }),
+      }),
+    );
+    expect(await screen.findByText('Failed · 30%')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'The zip does not contain a USDA FoodData Central CSV dataset.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('progressbar', { name: 'Uploaded zip import progress' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        'The last import finished. You can start another import now.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Import selected' }),
+    ).toHaveProperty('disabled', false);
   });
 });

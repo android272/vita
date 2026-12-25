@@ -225,6 +225,12 @@ function parseBatchItem(
     status: record.status as UsdaUiStatus,
     message: nullableString(record.message, url, status),
     error: nullableString(record.error, url, status),
+    progressPercent: requireProgressPercent(
+      record.progressPercent,
+      url,
+      status,
+    ),
+    stageLabel: requireStageLabel(record.stageLabel, url, status),
     foodCount: nullableCount(record.foodCount, url, status),
     nutrientCount: nullableCount(record.nutrientCount, url, status),
     portionCount: nullableCount(record.portionCount, url, status),
@@ -241,6 +247,37 @@ function requireRecord(
     throw fail(`${label} must be an object.`, url, status);
   }
   return value as Record<string, unknown>;
+}
+
+function requireProgressPercent(
+  value: unknown,
+  url: string,
+  status: number,
+): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > 100
+  ) {
+    throw fail(
+      'USDA progressPercent must be an integer from 0 to 100.',
+      url,
+      status,
+    );
+  }
+  return value;
+}
+
+function requireStageLabel(
+  value: unknown,
+  url: string,
+  status: number,
+): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw fail('USDA stageLabel must be a string.', url, status);
+  }
+  return value;
 }
 
 function requireCount(

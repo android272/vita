@@ -13,6 +13,11 @@ import {
   officialUsdaDataset,
   type UsdaDatasetId,
 } from './usda-datasets.js';
+import {
+  clampProgressPercent,
+  progressForUiStatus,
+  userFacingUsdaError,
+} from './usda-progress.js';
 
 export type UsdaUiStatus =
   | 'Queued'
@@ -36,6 +41,8 @@ export interface UsdaBatchItem {
   status: UsdaUiStatus;
   message: string | null;
   error: string | null;
+  progressPercent: number;
+  stageLabel: string;
   foodCount: number | null;
   nutrientCount: number | null;
   portionCount: number | null;
@@ -98,11 +105,11 @@ export function batchFromJobs(jobs: UsdaListedJob[]): UsdaActiveBatch | null {
     (job): job is UsdaListedJob & { data: UsdaAcquireJobData } =>
       job.name === USDA_ACQUIRE_JOB_NAME && isAcquireData(job.data),
   );
-  const active = acquire.filter((job) => isActiveState(job.state));
-  if (active.length === 0) {
+  const activeJobs = acquire.filter((job) => isActiveState(job.state));
+  const batchId = latestBatchId(activeJobs.length > 0 ? activeJobs : acquire);
+  if (batchId === null) {
     return null;
   }
-  const batchId = (active[0]?.data as UsdaAcquireJobData).batchId;
   const items = acquire
     .filter((job) => job.data.batchId === batchId)
     .sort((left, right) => left.data.datasetIndex - right.data.datasetIndex)
@@ -116,14 +123,27 @@ export function batchFromJobs(jobs: UsdaListedJob[]): UsdaActiveBatch | null {
   const queued = items
     .filter((item) => item.status === 'Queued')
     .map((item) => item.datasetId);
+  const active = activeJobs.some((job) => job.data.batchId === batchId);
   return {
     batchId,
-    active: true,
-    canStartAnother: false,
+    active,
+    canStartAnother: !active,
     currentDatasetId: current?.datasetId ?? queued[0] ?? null,
     queuedDatasetIds: queued,
     items,
   };
+}
+
+function latestBatchId(
+  jobs: Array<UsdaListedJob & { data: UsdaAcquireJobData }>,
+): string | null {
+  if (jobs.length === 0) {
+    return null;
+  }
+  const ranked = [...jobs].sort((left, right) =>
+    right.jobId.localeCompare(left.jobId, undefined, { numeric: true }),
+  );
+  return ranked[0]?.data.batchId ?? null;
 }
 
 function toBatchItem(
@@ -132,14 +152,31 @@ function toBatchItem(
   const dataset = safeDataset(job.data.datasetId);
   const progress = isAcquireProgress(job.progress) ? job.progress : null;
   const status = uiStatus(job.state, progress);
+  const fallback = progressForUiStatus(status);
   const counts = job.result?.datasets[0];
+  const progressPercent =
+    status === 'Completed'
+      ? 100
+      : clampProgressPercent(
+          progress?.progressPercent ?? fallback.progressPercent,
+        );
+  const stageLabel =
+    status === 'Failed'
+      ? 'Failed'
+      : status === 'Completed'
+        ? 'Completed'
+        : (progress?.stageLabel ?? fallback.stageLabel);
   return {
     datasetId: job.data.datasetId,
     label: dataset,
     jobId: job.jobId,
     status,
-    message: progress?.message ?? null,
-    error: job.error,
+    message: stageLabel,
+    error: userFacingUsdaError(
+      job.error ?? (status === 'Failed' ? (progress?.message ?? null) : null),
+    ),
+    progressPercent,
+    stageLabel,
     foodCount: counts?.foodCount ?? null,
     nutrientCount: counts?.nutrientCount ?? null,
     portionCount: counts?.portionCount ?? null,

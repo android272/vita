@@ -105,6 +105,8 @@ export { PageHeader } from './page-header.js';
 export type { PageHeaderProps } from './page-header.js';
 export { Placeholder } from './placeholder.js';
 export type { PlaceholderProps } from './placeholder.js';
+export { ProgressBar } from './progress-bar.js';
+export type { ProgressBarProps } from './progress-bar.js';
 export { RestrictedState } from './restricted-state.js';
 export type { RestrictedStateProps } from './restricted-state.js';
 export { SectionHeader } from './section-header.js';

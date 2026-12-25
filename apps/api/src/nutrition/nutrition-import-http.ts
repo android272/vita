@@ -16,6 +16,7 @@ import { NutritionImportForbiddenError } from './nutrition-import.authorizer.js'
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
 import { NutritionImportNotFoundError } from './usda-bulk-import.service.js';
 import { parseUsdaDatasetIds, type UsdaDatasetId } from './usda-datasets.js';
+import { userFacingUsdaError } from './usda-progress.js';
 
 const JOB_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const FIELDS = [
@@ -166,10 +167,12 @@ export function rethrowNutritionImport(error: unknown): never {
   if (error instanceof UsdaImportBusyError) {
     throw new ConflictException(error.message);
   }
-  if (
-    error instanceof NutritionIngestionError ||
-    error instanceof InvalidUsdaImportRequestError
-  ) {
+  if (error instanceof NutritionIngestionError) {
+    throw new BadRequestException(
+      userFacingUsdaError(error.message) ?? 'USDA import failed.',
+    );
+  }
+  if (error instanceof InvalidUsdaImportRequestError) {
     throw new BadRequestException(error.message);
   }
   throw error;

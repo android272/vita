@@ -5,6 +5,12 @@ import type {
   UsdaImportProgress,
   UsdaSkippedDataset,
 } from '../nutrition/usda-bulk-import.service.js';
+import {
+  acquirePhaseProgress,
+  importPhaseProgress,
+  readProgressPercent,
+  readStageLabel,
+} from '../nutrition/usda-progress.js';
 
 export const USDA_IMPORT_QUEUE_NAME = 'nutrition-import';
 export const USDA_IMPORT_JOB_NAME = 'usda-fdc';
@@ -62,6 +68,8 @@ export interface UsdaAcquireProgress {
   datasetIndex: number;
   datasetCount: number;
   importId: string | null;
+  progressPercent: number;
+  stageLabel: string;
 }
 
 export class UsdaImportJobNotFoundError extends Error {
@@ -207,25 +215,39 @@ export function parseUsdaImportProgress(
     return null;
   }
   if (PHASES.includes(phase as UsdaImportPhase)) {
+    const importPhase = phase as UsdaImportPhase;
+    const stage = importPhaseProgress(importPhase);
     return {
-      phase: phase as UsdaImportPhase,
-      message: record.message,
+      phase: importPhase,
+      message: readStageLabel(record.stageLabel) ?? stage.stageLabel,
       datasetIndex: record.datasetIndex,
       datasetCount: record.datasetCount,
       importId: record.importId,
+      progressPercent:
+        readProgressPercent(record.progressPercent) ?? stage.progressPercent,
+      stageLabel: readStageLabel(record.stageLabel) ?? stage.stageLabel,
     };
   }
   if (
     ACQUIRE_PHASES.includes(phase as UsdaAcquireProgress['phase']) &&
     typeof record.datasetId === 'string'
   ) {
+    const acquirePhase = phase as UsdaAcquireProgress['phase'];
+    const stage = acquirePhaseProgress(acquirePhase);
+    const stageLabel =
+      readStageLabel(record.stageLabel) ??
+      (acquirePhase === 'failed' ? 'Failed' : stage.stageLabel);
     return {
-      phase: phase as UsdaAcquireProgress['phase'],
-      message: record.message,
+      phase: acquirePhase,
+      message: stageLabel,
       datasetId: record.datasetId,
       datasetIndex: record.datasetIndex,
       datasetCount: record.datasetCount,
       importId: record.importId,
+      progressPercent:
+        readProgressPercent(record.progressPercent) ??
+        (acquirePhase === 'failed' ? 0 : stage.progressPercent),
+      stageLabel,
     };
   }
   return null;

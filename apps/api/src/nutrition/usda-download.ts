@@ -11,8 +11,17 @@ export const USDA_DOWNLOAD_FETCHER = 'USDA_DOWNLOAD_FETCHER';
 export const USDA_DOWNLOAD_MAX_ATTEMPTS = 5;
 export const USDA_DOWNLOAD_RETRY_DELAY_MS = 200;
 
+export interface UsdaDownloadByteProgress {
+  receivedBytes: number;
+  totalBytes: number | null;
+}
+
 export interface UsdaDownloadFetcher {
-  download(url: string, destination: string): Promise<void>;
+  download(
+    url: string,
+    destination: string,
+    onProgress?: (progress: UsdaDownloadByteProgress) => void | Promise<void>,
+  ): Promise<void>;
 }
 
 /**
@@ -20,7 +29,11 @@ export interface UsdaDownloadFetcher {
  * Tests replace this with a local fixture so CI never contacts USDA.
  */
 export class HttpUsdaDownloadFetcher implements UsdaDownloadFetcher {
-  async download(url: string, destination: string): Promise<void> {
+  async download(
+    url: string,
+    destination: string,
+    onProgress?: (progress: UsdaDownloadByteProgress) => void | Promise<void>,
+  ): Promise<void> {
     if (!url.startsWith('https://fdc.nal.usda.gov/fdc-datasets/')) {
       throw new NutritionIngestionError(
         'USDA download URL is not an official FoodData Central dataset.',
@@ -47,12 +60,16 @@ export class HttpUsdaDownloadFetcher implements UsdaDownloadFetcher {
       );
     }
     const declared = response.headers.get('content-length');
+    let totalBytes: number | null = null;
     if (declared !== null) {
       const size = Number(declared);
       if (Number.isFinite(size) && size > USDA_ZIP_MAX_COMPRESSED_BYTES) {
         throw new NutritionIngestionError(
           `USDA zip is larger than the ${USDA_ZIP_MAX_COMPRESSED_LABEL} limit.`,
         );
+      }
+      if (Number.isFinite(size) && size > 0) {
+        totalBytes = size;
       }
     }
     if (response.body === null) {
@@ -77,6 +94,7 @@ export class HttpUsdaDownloadFetcher implements UsdaDownloadFetcher {
           );
         }
         await writeChunk(file, Buffer.from(chunk.value));
+        await onProgress?.({ receivedBytes: received, totalBytes });
       }
     } finally {
       await closeStream(file);
@@ -93,7 +111,11 @@ export class HttpUsdaDownloadFetcher implements UsdaDownloadFetcher {
 export class FileUsdaDownloadFetcher implements UsdaDownloadFetcher {
   constructor(private readonly files: Readonly<Record<string, string>>) {}
 
-  async download(url: string, destination: string): Promise<void> {
+  async download(
+    url: string,
+    destination: string,
+    onProgress?: (progress: UsdaDownloadByteProgress) => void | Promise<void>,
+  ): Promise<void> {
     const source = this.files[url];
     if (source === undefined) {
       throw new NutritionIngestionError(
@@ -107,6 +129,10 @@ export class FileUsdaDownloadFetcher implements UsdaDownloadFetcher {
       );
     }
     await writeFile(destination, bytes);
+    await onProgress?.({
+      receivedBytes: bytes.length,
+      totalBytes: bytes.length,
+    });
   }
 }
 
@@ -125,6 +151,7 @@ export async function downloadCompleteUsdaZip(
   url: string,
   destination: string,
   options: UsdaDownloadRetryOptions = {},
+  onProgress?: (progress: UsdaDownloadByteProgress) => void | Promise<void>,
 ): Promise<void> {
   const maxAttempts = options.maxAttempts ?? USDA_DOWNLOAD_MAX_ATTEMPTS;
   const delayMs = options.delayMs ?? USDA_DOWNLOAD_RETRY_DELAY_MS;
@@ -132,7 +159,7 @@ export async function downloadCompleteUsdaZip(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     await rm(destination, { force: true });
-    await fetcher.download(url, destination);
+    await fetcher.download(url, destination, onProgress);
     try {
       const zipBytes = await readFile(destination);
       const missing = missingUsdaRequiredCsvFiles(zipBytes);

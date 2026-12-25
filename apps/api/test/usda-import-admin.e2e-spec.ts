@@ -189,7 +189,11 @@ describe('USDA admin download and upload', () => {
       .set('Cookie', adminCookie);
     expect(overview.status).toBe(200);
     expect(overview.body.catalog.foodCount).toBeGreaterThan(0);
-    expect(overview.body.batch).toBeNull();
+    expect(overview.body.batch.active).toBe(false);
+    expect(overview.body.batch.canStartAnother).toBe(true);
+    expect(overview.body.batch.items[0]?.progressPercent).toBe(100);
+    expect(overview.body.batch.items[0]?.stageLabel).toBe('Completed');
+    expect(JSON.stringify(overview.body.batch)).not.toContain('/tmp/');
     expect(overview.body.history.length).toBeGreaterThan(0);
 
     const audit = await prisma.auditEvent.findFirst({
