@@ -1,6 +1,6 @@
 # Vita Data Model and Persistence
 
-> **Status:** Accepted data specification, reconciled with the repository on 2026-12-21.
+> **Status:** Accepted data specification, reconciled with the repository on 2026-12-21 and with the locked Core v2 decisions on 2026-12-25. Core Foundation index: [core-foundation.md](core-foundation.md).
 > **Product shapes** for foods, recipes, pantry, shopping, and the food log are in [DESIGN.md](../DESIGN.md) sections 3, 7.1, and 7.2. This document owns ownership, schema layout, and access rules.
 > **Column conventions** already used by the API are in [data-conventions.md](data-conventions.md). Follow them for every new table.
 
@@ -19,14 +19,14 @@ Do not drop or rewrite existing tables without an approved migration. The tables
 
 Decided. Do not invent a second model.
 
-| Scope     | What lives there                                                                                                                      | `householdId`                                 |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Instance  | USDA staging and Vita food reference imports, `InstanceSetting`, `InstanceModule`, `ModuleSetting`, `User`                            | No                                            |
-| Household | Recipes, pantry, meal plans, shopping lists, the household `Food` catalog, `HouseholdSetting`, storage locations                      | Required                                      |
-| User      | `UserSetting`, `UserModulePrivacy`, `WorkspaceState`. Food log rows also store `userId` and, in Phase 1, are visible to the household | As specified on the table                     |
-| Session   | `Session.householdId` is the active household                                                                                         | Nullable only when the user has no membership |
+| Scope     | What lives there                                                                                                                                                                                                                           | `householdId`                                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Instance  | USDA staging and Vita food reference imports, `InstanceSetting`, `InstanceModule`, `ModuleSetting`, `User`                                                                                                                                 | No                                            |
+| Household | Recipes, pantry, meal plans, shopping lists, the household `Food` catalog, `HouseholdSetting`, storage locations                                                                                                                           | Required                                      |
+| User      | `UserSetting`, `UserModulePrivacy`, `WorkspaceState`. Food log rows also store `userId` and, in Phase 1, are visible to the household. Core v2 makes Food Log Personal by default; the migration choice for existing entries is still open | As specified on the table                     |
+| Session   | `Session.householdId` is the active household                                                                                                                                                                                              | Nullable only when the user has no membership |
 
-`User.role` is `ADMIN` or `MEMBER` for the instance (settings and module administration). `HouseholdMember.role` is the role inside one household. They are different columns.
+`User.role` is `ADMIN` or `MEMBER` for the instance (settings and module administration). `HouseholdMember.role` is the role inside one household. They are different columns. Household `ADMIN` role scope is still open. Server administration does not grant personal-data access.
 
 Phase 1 UI uses the one household created at setup. The schema still allows more households. Do not add a household switcher, invites, or cross-household sharing UI in Phase 1.
 
@@ -38,7 +38,7 @@ Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/pr
 
 | Model                     | Role                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `User`                    | Login. Argon2id `passwordHash`. No `deletedAt`. Deactivate with `active`.                                                                                                                                                                                                                                                                           |
+| `User`                    | User identity. Today the row also stores Argon2id `passwordHash` and `active`. Core v2 separates credentials and sessions from identity so a non-login identity can activate login later without losing records. No `deletedAt`. Deactivate with `active` until lifecycle states land. Schema comment fixes for `createdById` wait for Step 1.      |
 | `Household`               | Named household.                                                                                                                                                                                                                                                                                                                                    |
 | `HouseholdMember`         | `userId` + `householdId` unique. Household role.                                                                                                                                                                                                                                                                                                    |
 | `Session`                 | `tokenHash` (SHA-256). Raw token is only in the cookie. `revokedAt` on logout.                                                                                                                                                                                                                                                                      |
@@ -185,7 +185,8 @@ Owner: the food log module. Issue #38.
 - `nutritionSnapshot` is JSONB computed with `@vita/core` `calculateRecipeNutrition` when a recipe or food is logged. Free-text entries, and foods or recipe lines without usable nutrition, are stored as missing or partial and stay flagged on `GET /food-log/totals`.
 - Soft delete is `deletedAt`. Photos go through `FileAsset`. Domain rows store the asset id only.
 - Phase 1 shows every entry to the household, and any member may edit or delete any entry they can see, including another member's. That any-member edit and delete is temporary. Do not add food-log privacy or visibility columns in Phase 1.
-- Phase 2 adds food-log privacy: who can see an entry, and who can edit or delete it. Those columns and rules wait for that phase. Call sites stay on `AuthorizationService`. Shopping list visibility (section 5.4) is separate and is already Phase 1.
+- Core v2 makes Food Log Personal by default, with explicit sharing and management. Who can see, edit, or delete an entry follows that Personal default. Those columns and rules wait for Core v2. Call sites stay on `AuthorizationService`. Shopping list visibility (section 5.4) is separate and is already Phase 1.
+- Existing household-visible entries need a deliberate migration policy. Whether they keep their current access or transition to Personal is still open. Do not invent that choice here.
 
 ### 5.6 Historical snapshots
 
@@ -205,7 +206,7 @@ Owner: the meal-planning module. Issue #32.
 ## 6. Identifiers and relationships
 
 - Primary keys are UUIDs from PostgreSQL. Do not use display names as ids.
-- State `onDelete`: restrict, cascade, or set null. Deleting a household member does not cascade-delete content that should keep a `createdById`.
+- State `onDelete`: restrict, cascade, or set null. Deleting a household member does not cascade-delete content that should keep a `createdById`. `createdById` is attribution (who created the row), not ownership.
 - A foreign key across module boundaries stores a stable id. Reading the target still goes through the owner's service and a permission check. Holding a recipe id on a meal plan does not grant recipe access.
 
 ## 7. FileAsset
@@ -220,7 +221,7 @@ The service provides create-upload, complete, authorize-download, and delete. A 
 - Owner scope: `householdId` and, when the file is personal, `userId`.
 - `storageKey` on the self-hosted volume, plus optional `thumbnailKey`. Both are server-generated. No required cloud bucket. Bytes are not stored in the row.
 - MIME type, byte size, and SHA-256 `checksum` of the stored original bytes. These are null while `status` is `PENDING` and set when `status` is `READY`.
-- `createdById`, timestamps, `deletedAt` for user content.
+- `createdById` (attribution, not ownership), timestamps, `deletedAt` for user content.
 
 Allowed uploads are JPEG, PNG, and WebP. The service checks the file header and decodes the image. A declared Content-Type that does not match the bytes is rejected. The maximum size is 10 MiB. A thumbnail is a WebP no wider or taller than 512 pixels.
 
@@ -255,9 +256,11 @@ Every query:
 - Checks the declared permission.
 - For `shopping-item`, delegates visibility to the shopping service.
 
-Phase 1 policy: an active member of the active household is allowed permissions declared by enabled kitchen modules, except shopping items their visibility excludes. Phase 2 swaps in grant and deny without new call sites. Tests MUST cover another user and another household.
+Phase 1 policy: an active member of the active household is allowed permissions declared by enabled kitchen modules, except shopping items their visibility excludes. Core v2 swaps in ownership, sharing, access profiles, and delegated management without new call sites. Internal `<module>:read` / `<module>:write` primitives remain. Tests MUST cover another user and another household.
 
-Disabled modules are not queried for principals they are disabled for. Hidden and Locked are per-user privacy (Phase 3) and filter that user's widgets, search, and commands. They are not columns that delete or hide rows from other members. See [ARCHITECTURE.md](ARCHITECTURE.md).
+There are two ownership scopes: Personal and Household. Recipes, Pantry, Meal Planning, and Shopping Lists are household-owned. A private household record stays household-owned and has a privacy controller. Household administration cannot override an individual's privacy restrictions. `createdById` is attribution.
+
+Disabled modules are not queried for principals they are disabled for. Hidden and Locked are per-user device-level UI privacy (Phase 3) on top of authorization, and filter that user's widgets, search, and commands. They are not columns that delete or hide rows from other members. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 9. Settings and WorkspaceState
 
@@ -305,7 +308,7 @@ Search indexes and widget caches drop rows when access is revoked. A stale cache
 - Reference imports (USDA): no `deletedAt`. Replace catalog rows by re-running that source's translator. The pair `(source, sourceId)` is the identity. `USDA_FDC` uses `fdc_id`.
 - Staging for a reference import is a workbench. Purge its raw rows by default as soon as translation succeeds. Keep the import audit row (`source`, dataset version, timestamps, catalog row counts, and `stagingPurgedAt`). An explicit keep flag retains staging for debugging. A manual prune deletes staging left by that flag or by a failed translation. Prune does not delete the audit row or the catalog. This is the standing rule for later reference-data importers (workouts, supplements, essential oils, herbs), not only USDA. Disk expectations for generic versus branded USDA files are in [nutrition-ingestion.md](nutrition-ingestion.md).
 
-Do not invent a single retention period for health data. Export formats are still open.
+Do not invent a single retention period for health data. Export formats are still open. Lifecycle policies for suspension and deactivation, deletion and recovery, household departure and dissolution, household retention, personal retention, audit retention, and backups and restoration are still open. Household data stays household-owned when a member leaves, with attribution preserved.
 
 ## 12. Indexing
 

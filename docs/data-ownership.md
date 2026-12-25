@@ -6,26 +6,37 @@ Vita must distinguish whose information a record represents, which scope
 owns it, and who performed actions on it.
 
 Ownership must never be inferred from the logged-in user, record
-creator, or person who last modified the record.
+creator, or person who last modified the record. `createdById` is
+attribution: who created the row. It is not ownership.
 
 ## 2. Ownership scopes
 
-Vita supports three foundational ownership scopes.
+Vita supports two foundational ownership scopes: Personal and Household.
+
+Collaborative participation is an interaction and attribution layer. It
+is not a third ownership type. Participants and contributors are tracked
+separately from ownership. Collaboration does not imply that every
+participant has identical permissions.
 
 ### 2.1 Personal data
 
-Personal data belongs to an individual User.
+Personal data belongs to an individual User identity.
 
 Examples include:
 
--   A person's private food log.
--   Their medical records and appointments.
--   Personal documents.
--   Personal recipes or collections, when the module supports personal
-    ownership.
+- A person's food log. Food Log is Personal by default.
+- Their medical records and appointments.
+- Personal documents.
 
 The owner controls sharing through the authorization system, subject to
-legitimate account-management arrangements and applicable restrictions.
+legitimate management arrangements and applicable restrictions.
+Login-capable adults solely control management access to their personal
+data.
+
+Existing Food Log entries that Phase 1 currently shows to the household
+need a deliberate migration policy. Whether those entries keep their
+current access or transition to Personal is still open. See
+[open-questions.md](open-questions.md).
 
 ### 2.2 Household data
 
@@ -33,42 +44,49 @@ Household data belongs to a household rather than an individual member.
 
 Examples include:
 
--   A shared pantry.
--   Household shopping lists.
--   Shared household resources.
--   A family meal plan, where the module defines it as household-owned.
+- Recipes, Pantry, Meal Planning, and Shopping Lists. These Kitchen
+  modules are household-oriented by default.
+- Shared household resources.
+- The household `Food` catalog.
 
 Household data must not accidentally become the personal property of
-whichever member created it.
+whichever member created it. When a member leaves, household data stays
+household-owned, and contributions and attribution are preserved.
 
-### 2.3 Collaborative data
+Individual records in a household-oriented module may be made private
+without making the whole module private. A private record stays
+household-owned.
 
-Collaborative data supports multiple participants contributing to or
-maintaining a resource.
+## 3. Privacy controller
 
-A collaborative record must have an explicit ownership model or owning
-scope. Participants and contributors are tracked separately from
-ownership.
+A private record inside a household module stays household-owned and has
+a separate privacy controller. The controller is initially the creator
+unless explicitly designated otherwise.
 
-The exact model may vary by module. Collaboration does not imply that
-every participant has identical permissions.
+Only that controller, or an explicitly authorized delegate, can change
+the record's visibility. Household administration cannot automatically
+override an individual's privacy restrictions.
 
-## 3. Ownership, subject, creator, and modifier
+## 4. Ownership, subject, creator, and modifier
 
 These are distinct attributes and should not be collapsed into one
 generic user reference.
 
 Conceptually, records may need to identify:
 
--   **Owner / owning scope:** The User, household, or collaborative
-    scope to which the record belongs.
--   **Subject:** The person the information is about, where applicable.
--   **Created by:** The User or system process that created the record.
--   **Last modified by:** The actor responsible for the latest change.
--   **Participants / contributors:** Other people associated with the
-    record.
--   **Access context:** The authority under which an actor performed the
-    operation, where useful for audit and provenance.
+- **Owner / owning scope:** The User identity or household to which
+  the record belongs.
+- **Subject:** The person the information is about, where applicable.
+- **Created by (`createdById`):** The User identity or system process
+  that created the record. This is attribution.
+- **Last modified by (`updatedById`):** The actor responsible for the
+  latest change. This is attribution.
+- **Privacy controller:** For a private household record, the person
+  who may change its visibility.
+- **Participants / contributors:** Other people associated with the
+  record through collaboration.
+- **Access context:** The authority under which an actor performed the
+  operation, where useful for audit and provenance.
 
 Not every record needs every field, but the data model must preserve the
 distinctions.
@@ -76,7 +94,7 @@ distinctions.
 For example, an appointment created by Andrew for Carla is Carla's
 appointment. Andrew is its creator, not its owner.
 
-## 4. Authorization follows ownership and scope
+## 5. Authorization follows ownership and scope
 
 Access is evaluated against the record's owner or owning scope, not
 merely the actor who created it.
@@ -89,50 +107,60 @@ Similarly, removing a household member must not automatically transfer
 household-owned resources to that member or to another member without an
 explicit lifecycle operation.
 
-## 5. Module-defined ownership defaults
+## 6. Module-defined ownership defaults
 
 Each module must define its intended ownership patterns and sensible
 defaults.
 
-Examples:
+Decided Kitchen defaults:
 
--   Pantry: normally household-owned.
--   Shopping Lists: normally household-owned or collaborative.
--   Recipes: may be personal or household-owned.
--   Meal Planning: may support household and collaborative plans.
--   Food Log: normally personal, with deliberate sharing.
--   Care: normally personal to the patient/subject, even when another
-    person manages appointments or records.
+- Recipes: household-oriented by default, with optional per-record
+  privacy.
+- Pantry: household-oriented by default, with optional per-record
+  privacy.
+- Meal Planning: household-owned, with collaboration as the normal
+  experience and optional per-record privacy.
+- Shopping Lists: household-owned, with collaboration as the normal
+  experience. Phase 1 already enforces per-item visibility
+  (`HOUSEHOLD`, `PRIVATE`, `SELECTED_USERS`).
+- Food Log: Personal by default, with explicit sharing and management.
+  The migration choice for existing entries is still open.
+- Care: normally personal to the patient or subject, even when another
+  person manages appointments or records.
 
-These are illustrative defaults, not hard-coded universal rules. A
-module may support more than one ownership scope.
+A module may support more than one of the two ownership scopes. It must
+not introduce a third ownership type for collaboration.
 
-## 6. Data transfer, copying, and references
+## 7. Data transfer, copying, and references
 
 Copying, transferring, or linking records between ownership scopes must
 be explicit.
 
 The system should distinguish:
 
--   Moving a record to a different owner or scope.
--   Creating a copy under another owner or scope.
--   Linking to a record without changing ownership.
--   Adding or removing a participant.
+- Moving a record to a different owner or scope.
+- Creating a copy under another owner or scope.
+- Linking to a record without changing ownership.
+- Adding or removing a participant or contributor.
 
 These operations have different consequences for permissions, audit
 history, and data lifecycle. They must not be treated as
 interchangeable.
 
-## 7. Open lifecycle cases
+## 8. Open lifecycle cases
 
 The architecture must accommodate explicit policies for:
 
--   A user leaving a household.
--   A household being dissolved.
--   A collaborative resource losing a participant.
--   A personal account being deleted.
--   Household-owned records needing continued stewardship.
--   Records that refer to another person's information.
+- A person leaving a household.
+- A household being dissolved.
+- A collaborative participant being removed from a household-owned
+  resource.
+- A personal identity being deleted.
+- Household-owned records needing continued stewardship.
+- Records that refer to another person's information.
+- Private household records left behind by a departed member.
 
-Detailed behavior can be defined as the product and modules mature, but
-ownership scope must be explicit enough to support it.
+Household data stays household-owned when a member leaves, and
+attribution is preserved. The detailed departure, dissolution,
+retention, recovery, and backup policies are still open and must be
+defined before those features ship.
