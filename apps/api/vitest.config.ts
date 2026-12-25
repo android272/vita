@@ -41,6 +41,7 @@ export default defineConfig({
       'test/authorization-v2.e2e-spec.ts',
       'test/kitchen-ownership.e2e-spec.ts',
       'test/record-sensitivity.e2e-spec.ts',
+      'test/notifications.e2e-spec.ts',
     ],
   },
 });

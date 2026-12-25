@@ -11,6 +11,7 @@ import { FilesModule } from './files/files.module.js';
 import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
 import { JobsModule } from './jobs/jobs.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { NutritionImportModule } from './nutrition/nutrition-import.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { FoodLogModule } from './modules/food-log/food-log.module.js';
@@ -54,6 +55,7 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
     UnitSystemModule,
     SearchModule,
     SensitivityModule,
+    NotificationsModule,
     ExportsModule,
     SettingsModule,
     WidgetsModule,

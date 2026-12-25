@@ -35,6 +35,7 @@ describe('parseModuleManifest v1 defaults', () => {
       searchProviders: [],
       settings: [],
       events: { publishes: [], subscribes: [] },
+      notifications: { events: [] },
     });
     expect(MODULE_MANIFEST_DEFAULTS).toEqual({
       platformVersion: '1',
@@ -114,7 +115,23 @@ describe('parseModuleManifest v2 fields', () => {
       ...fullManifest(),
       defaultSensitivity: 'STANDARD',
       mandatorySensitivity: 'STANDARD',
+      notifications: { events: [] },
     });
+  });
+
+  it('parses declared notification events and defaults preview to identifiers-only', () => {
+    const parsed = parseModuleManifest(
+      {
+        ...v1,
+        notifications: {
+          events: [{ name: 'sample.note.saved' }],
+        },
+      },
+      source,
+    );
+    expect(parsed.notifications.events).toEqual([
+      { name: 'sample.note.saved', preview: 'identifiers-only' },
+    ]);
   });
 
   it('lets a module subscribe to another module event', () => {

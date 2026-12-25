@@ -114,6 +114,7 @@ model User {
   subjectRestrictions    SubjectRestriction[]
   guardianshipsHeld      GuardianshipArrangement[] @relation("GuardianUser")
   guardianshipsAsSubject GuardianshipArrangement[] @relation("GuardianshipSubject")
+  notifications          Notification[]
 }
 
 /// Authentication secret for one User. Separate from identity so a
@@ -150,6 +151,7 @@ model Household {
   files              FileAsset[]
   accessGrants       AccessGrant[]
   privacyControllers RecordPrivacyController[]
+  notifications      Notification[]
 }
 
 /// Links a user to a household. userId plus householdId is unique.
@@ -324,6 +326,45 @@ model UserModulePrivacy {
   @@unique([userId, householdId, moduleId])
   @@index([householdId])
   @@index([userId])
+}
+
+enum NotificationStatus {
+  QUEUED
+  DELIVERED
+  DROPPED
+}
+
+enum NotificationDeliveryKind {
+  FULL
+  DISCREET
+}
+
+/// Queued Core notification for one recipient.
+/// Stores identifiers only. Titles, notes, and preview text are rebuilt at
+/// delivery after a fresh authorization check. A queued row is not a grant.
+model Notification {
+  id              String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipientUserId String                     @db.Uuid
+  householdId     String                     @db.Uuid
+  moduleId        String
+  permission      String
+  eventName       String
+  eventId         String
+  resourceType    String?
+  resourceId      String?
+  status          NotificationStatus         @default(QUEUED)
+  deliveryKind    NotificationDeliveryKind?
+  createdAt       DateTime                   @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime                   @updatedAt @db.Timestamptz(6)
+  deletedAt       DateTime?                  @db.Timestamptz(6)
+  deliveredAt     DateTime?                  @db.Timestamptz(6)
+  recipient       User                       @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+  household       Household                  @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([recipientUserId, eventId])
+  @@index([recipientUserId, createdAt])
+  @@index([householdId])
+  @@index([deletedAt])
 }
 
 /// UI state for one user and one module.

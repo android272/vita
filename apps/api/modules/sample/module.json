@@ -122,5 +122,13 @@
         "idempotency": "eventId"
       }
     ]
+  },
+  "notifications": {
+    "events": [
+      {
+        "name": "sample.note.saved",
+        "preview": "standard-title"
+      }
+    ]
   }
 }
