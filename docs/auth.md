@@ -2,7 +2,9 @@
 
 Password login is built into the API. SuperTokens is not required. Two-factor authentication is not part of Phase 1. Login runs through a list of `LoginFactor`s in `apps/api/src/auth/login-factor.ts`. Password is the only factor. A later TOTP factor implements the same interface and is added to that list. A session is created only after every required factor accepts the attempt.
 
-A fresh database has no login. `POST /setup` creates the first admin. After that, an instance admin creates the other accounts. This document covers setup, user management, signing in, the session cookie, and the admin check.
+A fresh database has no login. `POST /setup` creates the first admin. After that, an instance admin creates the other identities. This document covers setup, identity management, signing in, the session cookie, and the admin check.
+
+Core v2 treats every person represented in Vita as a User identity, whether or not they can log in. Credentials and sessions are separate from that identity. A non-login identity can activate login later without losing records or changing the user id. Password hashes live on `AuthCredential`. `User.passwordHash` remains a nullable deprecated copy, and `User.active` remains the Phase 1 account flag alongside `accountState`. Server administrators do not receive personal-data access and cannot grant it.
 
 ## Passwords
 
@@ -50,7 +52,9 @@ The response does not sign the admin in. They use `POST /auth/login`.
 
 ## Managing users
 
-These routes need a session whose instance role is `ADMIN`. `AuthGuard` and `AdminGuard` both run. A household admin who is an instance member is forbidden. No session is `401` with `Authentication is required.` An instance member is `403` with `Admin role is required.`
+These routes need a session whose instance role is `ADMIN`. `AuthGuard` and `AdminGuard` both run. A household admin who is an instance member is forbidden. No session is `401` with `Authentication is required.` An instance member is `403` with `Admin role is required.` Household `ADMIN` role scope is still open.
+
+Creating or resetting a login is identity administration. It is not a grant of personal-data access. An instance admin cannot grant themselves or others access to personal records.
 
 `GET /users` lists every account, including inactive ones, earliest first. The list is `UserAccount` objects. It has no password and no password hash.
 
@@ -156,7 +160,7 @@ Enabling or disabling a module is instance administration. `AdminGuard` on `PATC
 - Instance `MEMBER`: `403` `Admin role is required.` A household admin who is an instance member is still forbidden. The same guard protects user management.
 - Instance `ADMIN`: allowed, including when their household role is `MEMBER`.
 
-`GET /modules` stays available without a session so the shell can list modules. This route does not evaluate manifest permissions. Module actions call `AuthorizationService` ([MODULES.md](MODULES.md) section 8). Phase 1 allows an active member of the active household to use a permission an enabled module declares, and denies a shopping item that member cannot see.
+`GET /modules` stays available without a session so the shell can list modules. This route does not evaluate manifest permissions. Module actions call `AuthorizationService` ([MODULES.md](MODULES.md) section 8). Phase 1 allows an active member of the active household to use a permission an enabled module declares, and denies a shopping item that member cannot see. Instance administration is not personal-data access.
 
 ## Rate limit
 

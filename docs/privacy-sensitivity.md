@@ -12,14 +12,19 @@ Privacy, ownership, and intended sharing are separate concepts.
 
 ### Ownership
 
-Identifies whether information belongs to an individual, household, or
-collaborative scope.
+Identifies whether information belongs to a person or a household. There
+are two ownership scopes: Personal and Household. Collaboration is
+participation, not a third ownership scope.
 
 ### Intended sharing
 
 Describes the expected sharing context, such as private to an
 individual, shared within a household, or shared with selected
 participants.
+
+A private record in a household-oriented module stays household-owned
+and has a privacy controller. Only that controller, or an explicitly
+authorized delegate, changes its visibility.
 
 ### Sensitivity
 
@@ -30,81 +35,89 @@ None of these dimensions should be inferred automatically from another.
 
 Examples:
 
--   A personal recipe may be private but not sensitive.
--   A household shopping list is shared and ordinarily not sensitive.
--   A food log may be personal and deserve privacy controls because it
-    can reveal habits or personal circumstances.
--   A private medical consultation note may be personal and sensitive.
+- A personal recipe may be private but not sensitive.
+- A household shopping list is shared and ordinarily not sensitive.
+- A food log is Personal by default and may deserve privacy controls
+  because it can reveal habits or personal circumstances.
+- A private medical consultation note may be personal and Sensitive.
 
 ## 3. Sensitivity classifications
 
-Core should support a small, extensible classification mechanism. An
-initial conceptual set is:
+Initial sensitivity levels are **Standard** and **Sensitive**.
 
--   **Standard:** Subject to ordinary module and resource permissions.
--   **Sensitive:** Requires additional explicit authorization.
--   **Restricted:** Requires stronger protection and may be subject to
-    additional consent or legal restrictions.
+- **Standard:** Subject to ordinary module and resource permissions.
+- **Sensitive:** Requires additional explicit authorization.
 
-The exact enforcement behavior and whether modules need all
-classifications should be defined in the shared policy contract.
+Sensitivity is record-level first. Field-level sensitivity is a future
+capability, not an initial requirement.
+
+Modules define their default and mandatory sensitivity. Users may raise
+sensitivity. They cannot lower mandatory module protections.
+
+The classification mechanism should stay small. A later field-level
+capability can extend enforcement without changing the two initial
+levels.
 
 ## 4. Module-defined sensitivity
 
-Modules identify which record types, fields, attachments, or events may
-contain sensitive information.
+Modules identify which record types, attachments, or events may contain
+Sensitive information.
 
 Examples:
 
--   Care: consultation notes, selected medical documents, or other
-    private clinical details.
--   Food Log: eating patterns, notes, or other potentially revealing
-    personal details.
--   Pantry: ordinarily standard household inventory.
--   Shopping Lists: ordinarily standard collaborative information.
--   Recipes: ordinarily standard, though a user may choose private
-    ownership or sharing.
+- Care: consultation notes, selected medical documents, or other
+  private clinical details.
+- Food Log: eating patterns, notes, or other potentially revealing
+  personal details.
+- Pantry: ordinarily Standard household inventory.
+- Shopping Lists: ordinarily Standard household information.
+- Recipes: ordinarily Standard, though a record may be made private.
 
 These examples are not universal classifications. Modules must assess
 their own data and use appropriate defaults.
 
-## 5. Field-level protection
+## 5. Record-level protection first
 
-A record can contain both standard and sensitive information.
+The initial requirement is that a Sensitive or private record is
+protected as a whole. Unauthorized callers must not receive the record
+through API payloads, search, notifications, exports, widgets, files, or
+cross-module events.
 
-For example, an appointment may expose its date, time, provider, and
-location to an authorized viewer while withholding private notes.
+Field-level protection, such as showing an appointment's date and
+provider while withholding private notes, is a later capability. Module
+designs may note fields that will eventually need that treatment. They
+must not treat field-level enforcement as already required.
 
-The system must enforce field-level restrictions on the server.
-Unauthorized values must not leak through API payloads, search snippets,
-notifications, exports, logs, widgets, or document previews.
-
-The user interface should communicate when information is withheld
-without revealing the withheld content.
+Until field-level enforcement exists, a record that contains Sensitive
+content should be classified Sensitive at record level when the module's
+mandatory protections require it.
 
 ## 6. User control and defaults
 
 Modules should provide sensible defaults based on their purpose and
-real-world use. Users may be able to change sharing or sensitivity
-settings where the module supports it.
+real-world use. Users may change sharing or raise sensitivity where the
+module supports it. Users cannot lower a mandatory module protection.
 
-The architecture should avoid requiring users to configure every field
-manually. Module designers should identify likely sensitive data during
+The architecture should avoid requiring users to configure every record
+manually. Module designers should identify likely Sensitive data during
 design and mark it appropriately by default.
+
+Household administration cannot automatically override an individual's
+privacy restrictions.
 
 ## 7. Privacy scenarios in module design
 
 Every module design should consider:
 
--   Whether another person might legitimately manage the user's data.
--   Whether a household member may have access to the module.
--   Which information should remain private even when the record itself
-    is shared.
--   Whether sensitive fields could be overlooked in a new feature.
--   Whether a notification or preview could disclose sensitive
-    information.
--   Whether exports, search, and background processes respect the same
-    restrictions.
+- Whether another person might legitimately manage the user's data.
+- Whether a household member may have access to the module.
+- Which records should remain private even when the module is
+  household-oriented.
+- Whether Sensitive records could be overlooked in a new feature.
+- Whether a notification or preview could disclose Sensitive
+  information, or name a Hidden module.
+- Whether exports, search, files, widgets, and background processes
+  respect the same restrictions.
 
 ## 8. Server administrator limitation
 
@@ -112,6 +125,9 @@ Application-level privacy controls protect information from other Vita
 users according to the authorization model. They cannot guarantee
 secrecy from a technically privileged server administrator who can
 access underlying storage, databases, application files, or backups.
+
+Server administrators do not receive ordinary in-app access to personal
+records, and they cannot grant themselves or others that access.
 
 This limitation must be disclosed clearly to users. Stronger protection
 against the server operator is a separate architectural choice with
