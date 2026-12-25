@@ -1,7 +1,7 @@
 {
   "id": "food-log",
   "name": "Food log",
-  "description": "Record what each household member eats. Entries are visible to the household.",
+  "description": "Record what you eat. Another member's day is shown only when shared or managed.",
   "version": "0.1.0",
   "platformVersion": "1",
   "icon": "utensils",

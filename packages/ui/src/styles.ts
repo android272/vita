@@ -57,4 +57,4 @@ export const sheetBackdropClassName =
   'fixed inset-0 z-50 flex justify-end bg-foreground/40';
 
 export const sheetPanelClassName =
-  'flex h-dvh w-full max-w-full flex-col overflow-y-auto border-l border-line bg-surface p-4 text-foreground md:max-w-md';
+  'flex h-dvh w-full max-w-full flex-col overflow-hidden border-l border-line bg-surface p-4 text-foreground md:max-w-md';

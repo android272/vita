@@ -57,6 +57,11 @@ import type {
   UpdateMealSlotRequest,
   AuditHistoryResponse,
   AuditNavigationDescriptor,
+  FoodLogEntryResponse,
+  FoodLogListResponse,
+  FoodLogTotalsResponse,
+  FoodLogUpdateInput,
+  FoodLogWriteInput,
 } from '@vita/types';
 import {
   parseCreatedUser,
@@ -83,6 +88,11 @@ import {
   type PantryLocationUpdateInput,
 } from './pantry-client.js';
 import { createMealPlanClient } from './meal-plan-client.js';
+import {
+  createFoodLogClient,
+  type FoodLogListQuery,
+  type FoodLogTotalsQuery,
+} from './food-log-client.js';
 import { createHouseholdClient } from './household-client.js';
 import {
   createShoppingClient,
@@ -372,6 +382,38 @@ export interface ApiClient {
   listHouseholdMembers(
     signal?: AbortSignal,
   ): Promise<HouseholdMemberListResponse>;
+  listFoodLog(
+    query?: FoodLogListQuery,
+    signal?: AbortSignal,
+  ): Promise<FoodLogListResponse>;
+  getFoodLogTotals(
+    query: FoodLogTotalsQuery,
+    signal?: AbortSignal,
+  ): Promise<FoodLogTotalsResponse>;
+  getFoodLogEntry(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<FoodLogEntryResponse>;
+  createFoodLogEntry(
+    input: FoodLogWriteInput,
+    signal?: AbortSignal,
+  ): Promise<FoodLogEntryResponse>;
+  updateFoodLogEntry(
+    id: string,
+    input: FoodLogUpdateInput,
+    signal?: AbortSignal,
+  ): Promise<FoodLogEntryResponse>;
+  deleteFoodLogEntry(id: string, signal?: AbortSignal): Promise<void>;
+  /** Multipart field `file`. JPEG, PNG, or WebP. Replaces any current photo. */
+  attachFoodLogPhoto(
+    id: string,
+    file: Blob,
+    signal?: AbortSignal,
+  ): Promise<FoodLogEntryResponse>;
+  removeFoodLogPhoto(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<FoodLogEntryResponse>;
   listShoppingLists(
     signal?: AbortSignal,
   ): Promise<ShoppingListCollectionResponse>;
@@ -1267,6 +1309,7 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
     ...createMealPlanClient({ baseUrl, fetchImpl }),
     ...createShoppingClient({ baseUrl, fetchImpl }),
     ...createHouseholdClient({ baseUrl, fetchImpl }),
+    ...createFoodLogClient({ baseUrl, fetchImpl }),
   };
 }
 
