@@ -336,6 +336,53 @@ describe('change ownership', () => {
     expect(violations).toEqual([]);
   });
 
+  it('accepts a Core platform change that also adds attribution columns on module tables', () => {
+    const violations = lintChange({
+      changedPaths: [
+        'apps/api/src/repository/user.repository.ts',
+        'apps/api/prisma/schema/core.prisma',
+        'apps/api/prisma/schema/recipes.prisma',
+        'apps/api/prisma/migrations/20260102000000_attribution/migration.sql',
+      ],
+      schemaFiles: [
+        {
+          path: 'apps/api/prisma/schema/core.prisma',
+          before: coreFile(),
+          after: coreFile('displayName String'),
+        },
+        {
+          path: 'apps/api/prisma/schema/recipes.prisma',
+          before: 'model Recipe {\n  id String @id\n}\n',
+          after: 'model Recipe {\n  id String @id\n  updatedById String?\n}\n',
+        },
+      ],
+    });
+    expect(violations).toEqual([]);
+  });
+
+  it('rejects a Core schema change plus a module schema change without Core platform code', () => {
+    const violations = lintChange({
+      changedPaths: [
+        'apps/api/modules/recipes/module.json',
+        'apps/api/prisma/schema/core.prisma',
+        'apps/api/prisma/schema/recipes.prisma',
+      ],
+      schemaFiles: [
+        {
+          path: 'apps/api/prisma/schema/core.prisma',
+          before: coreFile(),
+          after: coreFile('displayName String'),
+        },
+        {
+          path: 'apps/api/prisma/schema/recipes.prisma',
+          before: 'model Recipe {\n  id String @id\n}\n',
+          after: 'model Recipe {\n  id String @id\n  updatedById String?\n}\n',
+        },
+      ],
+    });
+    expectViolation(violations, 'unowned-schema-edit', 'core, recipes');
+  });
+
   it('accepts a module change to its own file, a migration, and API wiring', () => {
     const before = 'model Recipe {\n  id String @id\n}\n';
     const after = 'model Recipe {\n  id String @id\n  title String\n}\n';
@@ -431,27 +478,27 @@ describe('change ownership', () => {
     expectViolation(violations, 'unowned-schema-edit', 'shopping');
   });
 
-  it('rejects a change that edits two owners', () => {
+  it('rejects a change that edits two module owners', () => {
     const violations = lintChange({
       changedPaths: [
         'apps/api/src/app.module.ts',
-        'apps/api/prisma/schema/core.prisma',
         'apps/api/prisma/schema/recipes.prisma',
+        'apps/api/prisma/schema/pantry.prisma',
       ],
       schemaFiles: [
         {
-          path: 'apps/api/prisma/schema/core.prisma',
-          before: coreFile(),
-          after: coreFile('displayName String'),
+          path: 'apps/api/prisma/schema/recipes.prisma',
+          before: 'model Recipe {\n  id String @id\n}\n',
+          after: 'model Recipe {\n  id String @id\n  title String\n}\n',
         },
         {
-          path: 'apps/api/prisma/schema/recipes.prisma',
-          before: null,
-          after: 'model Recipe {\n  id String @id\n}\n',
+          path: 'apps/api/prisma/schema/pantry.prisma',
+          before: 'model PantryItem {\n  id String @id\n}\n',
+          after: 'model PantryItem {\n  id String @id\n  @@index([id])\n}\n',
         },
       ],
     });
-    expectViolation(violations, 'unowned-schema-edit', 'core');
+    expectViolation(violations, 'unowned-schema-edit', 'pantry');
     expectViolation(violations, 'unowned-schema-edit', 'recipes');
   });
 

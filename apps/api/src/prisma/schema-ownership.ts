@@ -362,21 +362,6 @@ export function lintChange(change: SchemaChange): OwnershipViolation[] {
   if (owners.size === 0) {
     return violations;
   }
-  if (owners.size > 1) {
-    const names = [...owners].sort((left, right) => left.localeCompare(right));
-    violations.push({
-      code: 'unowned-schema-edit',
-      message: `A change may edit models, fields, enums, or indexes for only one schema owner. This change edits ${names.join(', ')}.`,
-    });
-    return violations;
-  }
-
-  const owner = [...owners][0];
-  if (owner === undefined) {
-    throw new Error(
-      'schema-ownership: expected one schema owner after the size check.',
-    );
-  }
 
   const touchedModules = new Set<string>();
   let corePlatform = false;
@@ -389,6 +374,24 @@ export function lintChange(change: SchemaChange): OwnershipViolation[] {
     if (isCorePlatformPath(path)) {
       corePlatform = true;
     }
+  }
+
+  if (owners.size > 1) {
+    const names = [...owners].sort((left, right) => left.localeCompare(right));
+    if (!(owners.has(CORE_OWNER) && corePlatform)) {
+      violations.push({
+        code: 'unowned-schema-edit',
+        message: `A change may edit models, fields, enums, or indexes for only one schema owner. This change edits ${names.join(', ')}.`,
+      });
+      return violations;
+    }
+  }
+
+  const owner = owners.has(CORE_OWNER) ? CORE_OWNER : [...owners][0];
+  if (owner === undefined) {
+    throw new Error(
+      'schema-ownership: expected one schema owner after the size check.',
+    );
   }
 
   if (owner === CORE_OWNER) {
