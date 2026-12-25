@@ -51,7 +51,7 @@ Imported reference data, including USDA FoodData Central rows, is not user data.
 
 ## Accounts
 
-`User` is a User identity. It has no `householdId`. Membership in a household is `HouseholdMember`. Today the same row also stores login credentials (`passwordHash`) and `active`. Core v2 separates credentials and sessions from identity, so a non-login identity can exist and later activate login without losing records or changing the user id.
+`User` is a User identity. Login is optional. It has no `householdId`. Membership in a household is `HouseholdMember`. Credentials live on `AuthCredential`, not on the identity row. A non-login identity can exist and later activate login without losing records or changing the user id.
 
 | Column         | Meaning                                                                                                                                                                                                                         |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,9 +60,10 @@ Imported reference data, including USDA FoodData Central rows, is not user data.
 | `displayName`  | Name shown to people. Required.                                                                                                                                                                                                 |
 | `role`         | Instance role, `ADMIN` or `MEMBER`. It covers instance settings and module administration. It is not the role inside a household. Module action checks are `AuthorizationService` in [MODULES.md](MODULES.md), not this column. |
 | `active`       | `true` until the identity is deactivated. The row stays so later food log entries can reference it. Lifecycle states beyond this flag wait for the still-open lifecycle policies.                                               |
-| `passwordHash` | Stored hash on the identity row today. The auth layer writes an argon2id hash. This table does not hash passwords. Core v2 moves credentials off the identity row; until that lands, login still reads this column.             |
+| `accountState` | `IDENTITY_ONLY`, `LOGIN_ENABLED`, `LOGIN_SUSPENDED`, `DEACTIVATED`, or `PENDING_DELETION`. Existing `active` checks stay. Deactivate sets `DEACTIVATED`.                                                                        |
+| `passwordHash` | Deprecated copy of the password hash. Nullable. The auth layer writes an argon2id hash to `AuthCredential` and keeps this copy in sync. This table does not hash passwords. Login reads the credential first.                   |
 
-At least one of `email` or `username` is required for a login-capable identity today. The user repository rejects a row with neither. PostgreSQL unique indexes allow many nulls, so several members can omit email, or omit username, as long as the other identity is unique. Core v2 allows a User identity with login disabled; that later work may relax the login-identifier requirement without changing the identity id.
+A login-capable identity needs at least one of `email` or `username`. An `IDENTITY_ONLY` identity may omit both. The user repository rejects a login row with neither. PostgreSQL unique indexes allow many nulls, so several members can omit email, or omit username, as long as the other identity is unique.
 
 Accounts are not soft-deleted. Deactivate sets `active` to false, and reactivate sets it back to true. That matches member management, which turns a member off and on again. Content tables still use `deletedAt`. The repository does not enforce last-admin protection. That belongs to the admin service.
 
@@ -102,9 +103,11 @@ createdById String? @db.Uuid
 createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: Restrict)
 ```
 
-`createdById` is an optional foreign key to `User`. It is attribution: who created the row. It is not ownership. `ON DELETE RESTRICT` keeps the identity while a row still points at them. Deactivation does not delete the identity, so rows keep their creator. Core v2 also records `updatedById` as modifier attribution. Schema comment fixes wait for Step 1 so this docs-only change does not edit Prisma files.
+`createdById` is an optional foreign key to `User` on Core tables, or a scalar user id on module tables. It is attribution: who created the row. It is not ownership. `ON DELETE RESTRICT` keeps the identity while a Core row still points at them. Deactivation does not delete the identity, so rows keep their creator.
 
-There are two ownership scopes: Personal and Household. Shared kitchen records belong to a household. Give them a required `householdId`. `createdById` on those rows does not make the creator the owner. Do not put `userId` on those rows to scope them. Food log entries carry `userId`. A private household record stays household-owned and has a privacy controller.
+`updatedById` records who last changed the row. Services set it from the acting user on mutations.
+
+There are two ownership scopes: Personal and Household. Shared kitchen records belong to a household. Give them a required `householdId`. `createdById` on those rows does not make the creator the owner. Do not put `userId` on those rows to scope them. Food log entries carry `userId` for the person who ate, plus `createdById` for the person who logged the entry. `ShoppingItem` still stores its creator in `createdBy`. A private household record stays household-owned and has a privacy controller.
 
 ## Metadata
 

@@ -52,18 +52,28 @@ export class MealPlanService {
     householdId: string,
     id: string,
     update: MealSlotUpdate,
+    updatedById: string,
   ): Promise<MealSlotRecord> {
     await this.plans.ensureDefaultSlots(householdId);
-    const slot = await this.plans.updateSlot(householdId, id, update);
+    const slot = await this.plans.updateSlot(
+      householdId,
+      id,
+      update,
+      updatedById,
+    );
     if (slot === null) {
       throw new MealSlotNotFoundError();
     }
     return slot;
   }
 
-  async deleteSlot(householdId: string, id: string): Promise<void> {
+  async deleteSlot(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<void> {
     await this.plans.ensureDefaultSlots(householdId);
-    const removed = await this.plans.deleteSlot(householdId, id);
+    const removed = await this.plans.deleteSlot(householdId, id, updatedById);
     if (!removed) {
       throw new MealSlotNotFoundError();
     }
@@ -100,6 +110,7 @@ export class MealPlanService {
     householdId: string,
     id: string,
     update: MealPlanEntryUpdate,
+    updatedById: string,
   ): Promise<MealPlanEntryRecord> {
     await this.plans.ensureDefaultSlots(householdId);
     const existing = await this.plans.findEntry(householdId, id);
@@ -116,7 +127,12 @@ export class MealPlanService {
     if (update.recipeId !== undefined && update.recipeId !== null) {
       await this.requireRecipe(householdId, update.recipeId);
     }
-    const saved = await this.plans.updateEntry(householdId, id, update);
+    const saved = await this.plans.updateEntry(
+      householdId,
+      id,
+      update,
+      updatedById,
+    );
     if (saved === null) {
       throw new MealPlanEntryNotFoundError();
     }
@@ -127,6 +143,7 @@ export class MealPlanService {
     householdId: string,
     id: string,
     move: MealPlanEntryMove,
+    updatedById: string,
   ): Promise<MealPlanEntryRecord> {
     const update: MealPlanEntryUpdate = {};
     if (move.date !== undefined) {
@@ -135,11 +152,15 @@ export class MealPlanService {
     if (move.slotId !== undefined) {
       update.slotId = move.slotId;
     }
-    return this.updateEntry(householdId, id, update);
+    return this.updateEntry(householdId, id, update, updatedById);
   }
 
-  async deleteEntry(householdId: string, id: string): Promise<void> {
-    const removed = await this.plans.deleteEntry(householdId, id);
+  async deleteEntry(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<void> {
+    const removed = await this.plans.deleteEntry(householdId, id, updatedById);
     if (!removed) {
       throw new MealPlanEntryNotFoundError();
     }

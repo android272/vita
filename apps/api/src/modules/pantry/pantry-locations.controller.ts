@@ -132,6 +132,7 @@ export class PantryLocationsController {
         actor.householdId,
         locationId,
         parsed.update,
+        actor.userId,
       );
       return toLocationResponse(location);
     } catch (error: unknown) {
@@ -160,6 +161,7 @@ export class PantryLocationsController {
         actor.householdId,
         locationId,
         parsed.moveToLocationId,
+        actor.userId,
       );
     } catch (error: unknown) {
       rethrowPantry(error);

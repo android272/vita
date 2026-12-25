@@ -36,6 +36,13 @@ export interface NewUserInput {
   passwordHash: string;
 }
 
+export interface NewIdentityInput {
+  email?: string | null;
+  username?: string | null;
+  displayName: string;
+  role: UserRole;
+}
+
 export interface AccountIdentityInput {
   email?: string | null;
   username?: string | null;
@@ -54,6 +61,13 @@ export interface NormalizedNewUser {
   displayName: string;
   role: UserRole;
   passwordHash: string;
+}
+
+export interface NormalizedNewIdentity {
+  email: string | null;
+  username: string | null;
+  displayName: string;
+  role: UserRole;
 }
 
 const UUID_PATTERN =
@@ -93,6 +107,34 @@ export function normalizeNewUser(input: NewUserInput): NormalizedNewUser {
     role: normalizeInstanceRole(input.role),
     passwordHash: normalizePasswordHash(input.passwordHash),
   };
+}
+
+/**
+ * Normalizes a non-login identity. Email and username are optional.
+ * Display name is required. No password is accepted here.
+ */
+export function normalizeNewIdentity(
+  input: NewIdentityInput,
+): NormalizedNewIdentity {
+  return {
+    email: normalizeEmail(input.email),
+    username: normalizeUsername(input.username),
+    displayName: normalizeDisplayName(input.displayName),
+    role: normalizeInstanceRole(input.role),
+  };
+}
+
+/** Login activation needs an email or a username, matching password login. */
+export function requireLoginIdentity(input: {
+  email: string | null;
+  username: string | null;
+}): void {
+  if (input.email === null && input.username === null) {
+    throw new InvalidUserInputError(
+      'identity',
+      'A user needs an email or a username.',
+    );
+  }
 }
 
 /** Lookup key for findByEmail. Blank input is rejected. Format is not. */
@@ -139,7 +181,9 @@ export function requireUserId(id: string): string {
   return trimmed;
 }
 
-function normalizeEmail(email: string | null | undefined): string | null {
+export function normalizeEmail(
+  email: string | null | undefined,
+): string | null {
   if (email === undefined || email === null) {
     return null;
   }
@@ -156,7 +200,9 @@ function normalizeEmail(email: string | null | undefined): string | null {
   return normalized;
 }
 
-function normalizeUsername(username: string | null | undefined): string | null {
+export function normalizeUsername(
+  username: string | null | undefined,
+): string | null {
   if (username === undefined || username === null) {
     return null;
   }
@@ -209,7 +255,7 @@ export function normalizeInstanceRole(role: UserRole): UserRole {
   return role;
 }
 
-function normalizePasswordHash(passwordHash: string): string {
+export function normalizePasswordHash(passwordHash: string): string {
   if (passwordHash.trim() === '' || passwordHash !== passwordHash.trim()) {
     throw new InvalidUserInputError(
       'passwordHash',

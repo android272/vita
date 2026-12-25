@@ -104,9 +104,14 @@ describe('RecipeService', () => {
     await expect(
       service.create({ householdId: 'home' }, invalid, 'user'),
     ).rejects.toThrow(/units package/);
-    await service.update({ householdId: 'home' }, 'recipe-1', {
-      title: 'Stew',
-    });
+    await service.update(
+      { householdId: 'home' },
+      'recipe-1',
+      {
+        title: 'Stew',
+      },
+      'user',
+    );
 
     expect(catalog.reads).toEqual([]);
     expect(store.updates).toEqual([{ moduleId: 'recipes', title: 'Stew' }]);
@@ -117,17 +122,22 @@ describe('RecipeService', () => {
     const catalog = foods();
     const service = new RecipeService(store.repo, catalog.service, idleFiles());
 
-    await service.update({ householdId: 'home', moduleId: 'cleaning' }, 'id', {
-      ingredients: [
-        {
-          quantity: '1',
-          unit: 'g',
-          foodId: '22222222-2222-4222-8222-222222222222',
-          name: 'soda',
-          note: null,
-        },
-      ],
-    });
+    await service.update(
+      { householdId: 'home', moduleId: 'cleaning' },
+      'id',
+      {
+        ingredients: [
+          {
+            quantity: '1',
+            unit: 'g',
+            foodId: '22222222-2222-4222-8222-222222222222',
+            name: 'soda',
+            note: null,
+          },
+        ],
+      },
+      'user',
+    );
 
     expect(catalog.reads).toEqual([
       ['home', '22222222-2222-4222-8222-222222222222'],

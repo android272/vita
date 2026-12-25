@@ -23,6 +23,7 @@ export interface PantryRestockPurchase {
 export interface PantryRestockReversal {
   eventId: string;
   householdId: string;
+  actorUserId: string;
   shoppingItemId: string;
 }
 

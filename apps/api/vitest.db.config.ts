@@ -30,6 +30,7 @@ export default defineConfig({
       'test/nutrition-ingestion.e2e-spec.ts',
       'test/usda-import.e2e-spec.ts',
       'test/usda-import-http.e2e-spec.ts',
+      'test/identity-credentials.e2e-spec.ts',
     ],
     fileParallelism: false,
     hookTimeout: 30_000,

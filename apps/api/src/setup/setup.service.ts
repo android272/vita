@@ -3,6 +3,7 @@ import type { SetupResult, SetupStatus } from '@vita/types';
 import { PasswordHasher } from '../auth/password-hasher.js';
 import { resolveNewPassword } from '../auth/password-policy.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { upsertPasswordCredential } from '../repository/auth-credential.js';
 import { requireHouseholdName } from '../repository/household-name.js';
 import {
   toHouseholdMembership,
@@ -62,7 +63,14 @@ export class SetupService {
           throw new SetupAlreadyCompleteError();
         }
 
-        const user = await tx.user.create({ data });
+        const user = await tx.user.create({
+          data: {
+            ...data,
+            accountState: 'LOGIN_ENABLED',
+            active: true,
+          },
+        });
+        await upsertPasswordCredential(tx, user.id, data.passwordHash);
         let household = await tx.household.findFirst({
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         });

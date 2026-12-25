@@ -125,9 +125,9 @@ describe('password authentication', () => {
     const stored = await prisma.user.findUniqueOrThrow({
       where: { id: ada.id },
     });
-    expect(stored.passwordHash.startsWith('$argon2id$')).toBe(true);
+    expect(stored.passwordHash?.startsWith('$argon2id$')).toBe(true);
     expect(stored.passwordHash).toContain('m=19456,t=2,p=1');
-    expect(serialized).not.toContain(stored.passwordHash);
+    expect(serialized).not.toContain(stored.passwordHash ?? '');
 
     const header = cookieHeader(login.headers['set-cookie']);
     expect(header).toMatch(/HttpOnly/i);

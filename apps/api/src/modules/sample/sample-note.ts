@@ -49,7 +49,11 @@ export async function removeSampleNote(
 ): Promise<JsonObject> {
   const noteId = noteIdOf(context);
   const householdId = requireHousehold(context.principal);
-  const removed = await directory.remove(householdId, noteId);
+  const actorUserId = context.principal.userId;
+  if (actorUserId === null || actorUserId.trim() === '') {
+    throw new Error('Sample note removal requires a signed-in user.');
+  }
+  const removed = await directory.remove(householdId, noteId, actorUserId);
   return { removed, noteId };
 }
 

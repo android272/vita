@@ -14,12 +14,15 @@ model MealSlot {
   name        String
   sortOrder   Int
   createdById String?         @db.Uuid
+  /// User who last changed the slot. Attribution, not ownership.
+  updatedById String?         @db.Uuid
   createdAt   DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime        @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime?       @db.Timestamptz(6)
   entries     MealPlanEntry[]
 
   @@index([householdId])
+  @@index([updatedById])
 }
 
 /// One planned meal on a calendar date.
@@ -38,6 +41,8 @@ model MealPlanEntry {
   servings    Decimal   @db.Decimal(16, 6)
   note        String?
   createdById String?   @db.Uuid
+  /// User who last changed the entry. Attribution, not ownership.
+  updatedById String?   @db.Uuid
   createdAt   DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime? @db.Timestamptz(6)
@@ -46,4 +51,5 @@ model MealPlanEntry {
   @@index([householdId, date])
   @@index([slotId])
   @@index([recipeId])
+  @@index([updatedById])
 }

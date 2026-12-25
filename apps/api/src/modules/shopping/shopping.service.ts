@@ -84,8 +84,14 @@ export class ShoppingService {
     householdId: string,
     id: string,
     update: ShoppingListUpdate,
+    updatedById: string,
   ): Promise<ShoppingListRecord> {
-    const list = await this.shopping.updateList(householdId, id, update);
+    const list = await this.shopping.updateList(
+      householdId,
+      id,
+      update,
+      updatedById,
+    );
     if (list === null) {
       throw new ShoppingListNotFoundError();
     }
@@ -106,10 +112,10 @@ export class ShoppingService {
     const visibleIds = items
       .filter((item) => canSeeShoppingItem(item, userId))
       .map((item) => item.id);
-    await this.shopping.deleteItems(visibleIds);
+    await this.shopping.deleteItems(visibleIds, userId);
     const remaining = await this.shopping.listItems(householdId, id);
     if (remaining.length === 0) {
-      await this.shopping.deleteList(householdId, id);
+      await this.shopping.deleteList(householdId, id, userId);
     }
   }
 
@@ -289,7 +295,12 @@ export class ShoppingService {
     ) {
       patched.visibleUserIds = current.visibleUserIds;
     }
-    const saved = await this.shopping.updateItem(householdId, id, patched);
+    const saved = await this.shopping.updateItem(
+      householdId,
+      id,
+      patched,
+      userId,
+    );
     if (saved === null) {
       throw new ShoppingItemNotFoundError();
     }
@@ -375,7 +386,7 @@ export class ShoppingService {
       await this.shopping.listItems(householdId, listId)
     ).filter((item) => item.checked && canSeeShoppingItem(item, userId));
     const ids = visibleChecked.map((item) => item.id);
-    await this.shopping.deleteItems(ids);
+    await this.shopping.deleteItems(ids, userId);
     return ids;
   }
 
@@ -385,7 +396,7 @@ export class ShoppingService {
     userId: string,
   ): Promise<void> {
     await this.getItem(householdId, id, userId);
-    const removed = await this.shopping.deleteItem(householdId, id);
+    const removed = await this.shopping.deleteItem(householdId, id, userId);
     if (!removed) {
       throw new ShoppingItemNotFoundError();
     }

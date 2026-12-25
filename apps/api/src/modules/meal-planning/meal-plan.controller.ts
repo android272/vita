@@ -160,6 +160,7 @@ export class MealPlanController {
         actor.householdId,
         slotId,
         parsed.update,
+        actor.userId,
       );
       return toSlotResponse(slot);
     } catch (error: unknown) {
@@ -182,7 +183,7 @@ export class MealPlanController {
         'meal_plan:write',
         claimFromQuery(householdId),
       );
-      await this.plans.deleteSlot(actor.householdId, slotId);
+      await this.plans.deleteSlot(actor.householdId, slotId, actor.userId);
     } catch (error: unknown) {
       rethrowMealPlan(error);
     }
@@ -232,6 +233,7 @@ export class MealPlanController {
         actor.householdId,
         entryId,
         parsed.update,
+        actor.userId,
       );
       return this.respond(actor.householdId, entry);
     } catch (error: unknown) {
@@ -259,6 +261,7 @@ export class MealPlanController {
         actor.householdId,
         entryId,
         parsed.move,
+        actor.userId,
       );
       return this.respond(actor.householdId, entry);
     } catch (error: unknown) {
@@ -281,7 +284,7 @@ export class MealPlanController {
         'meal_plan:write',
         claimFromQuery(householdId),
       );
-      await this.plans.deleteEntry(actor.householdId, entryId);
+      await this.plans.deleteEntry(actor.householdId, entryId, actor.userId);
     } catch (error: unknown) {
       rethrowMealPlan(error);
     }

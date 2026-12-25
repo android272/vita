@@ -86,7 +86,8 @@ export class SampleNotesController {
     try {
       const noteId = parseNoteId(id);
       const householdId = await this.allow(request, 'sample:write');
-      const removed = await this.notes.remove(householdId, noteId);
+      const user = requireAuthenticatedUser(request);
+      const removed = await this.notes.remove(householdId, noteId, user.id);
       if (!removed) {
         noteNotFound();
       }

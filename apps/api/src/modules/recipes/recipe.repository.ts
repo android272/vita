@@ -77,6 +77,7 @@ export class RecipeRepository {
         unitSystem: draft.unitSystem,
         tags: [...draft.tags],
         createdById,
+        updatedById: createdById,
         ingredients: {
           create: draft.ingredients.map((ingredient, position) =>
             ingredientData(ingredient, position),
@@ -95,6 +96,7 @@ export class RecipeRepository {
     scope: RecipeScope,
     id: string,
     update: RecipeUpdate,
+    updatedById: string,
   ): Promise<RecipeRecord | null> {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.recipe.findFirst({
@@ -116,7 +118,7 @@ export class RecipeRepository {
       }
       await tx.recipe.update({
         where: { id: existing.id },
-        data: { ...scalarUpdate(update), updatedAt: now },
+        data: { ...scalarUpdate(update), updatedAt: now, updatedById },
       });
       const loaded = await tx.recipe.findFirst({
         where: { id: existing.id },
@@ -133,6 +135,7 @@ export class RecipeRepository {
     scope: RecipeScope,
     id: string,
     photoFileAssetId: string | null,
+    updatedById: string,
   ): Promise<RecipeRecord | null> {
     const existing = await this.prisma.recipe.findFirst({
       where: whereNotDeleted({
@@ -146,13 +149,17 @@ export class RecipeRepository {
     }
     const row = await this.prisma.recipe.update({
       where: { id: existing.id },
-      data: { photoFileAssetId },
+      data: { photoFileAssetId, updatedById },
       include: recipeInclude,
     });
     return toRecord(row);
   }
 
-  async remove(scope: RecipeScope, id: string): Promise<boolean> {
+  async remove(
+    scope: RecipeScope,
+    id: string,
+    updatedById: string,
+  ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.recipe.findFirst({
         where: whereNotDeleted({
@@ -167,7 +174,7 @@ export class RecipeRepository {
       const now = new Date();
       await tx.recipe.update({
         where: { id: existing.id },
-        data: { deletedAt: now },
+        data: { deletedAt: now, updatedById },
       });
       await tx.recipeIngredient.updateMany({
         where: { recipeId: existing.id, deletedAt: null },

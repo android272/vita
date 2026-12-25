@@ -51,6 +51,7 @@ export class ShoppingRepository {
         householdId,
         name: draft.name,
         createdById,
+        updatedById: createdById,
       },
     });
     return toList(row);
@@ -60,6 +61,7 @@ export class ShoppingRepository {
     householdId: string,
     id: string,
     update: ShoppingListUpdate,
+    updatedById: string,
   ): Promise<ShoppingListRecord | null> {
     const existing = await this.findList(householdId, id);
     if (existing === null) {
@@ -69,19 +71,24 @@ export class ShoppingRepository {
       where: { id },
       data: {
         ...(update.name === undefined ? {} : { name: update.name }),
+        updatedById,
       },
     });
     return toList(row);
   }
 
-  async deleteList(householdId: string, id: string): Promise<boolean> {
+  async deleteList(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<boolean> {
     const existing = await this.findList(householdId, id);
     if (existing === null) {
       return false;
     }
     await this.prisma.shoppingList.update({
       where: { id },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), updatedById },
     });
     return true;
   }
@@ -129,6 +136,7 @@ export class ShoppingRepository {
         category: draft.category,
         visibility: draft.visibility,
         createdBy,
+        updatedById: createdBy,
         generationStart:
           draft.generationStart === undefined || draft.generationStart === null
             ? null
@@ -150,6 +158,7 @@ export class ShoppingRepository {
     householdId: string,
     id: string,
     update: ShoppingItemUpdate,
+    updatedById: string,
   ): Promise<ShoppingItemRecord | null> {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.shoppingItem.findFirst({
@@ -171,7 +180,7 @@ export class ShoppingRepository {
       }
       const row = await tx.shoppingItem.update({
         where: { id },
-        data: itemUpdateData(update),
+        data: { ...itemUpdateData(update), updatedById },
         include: itemInclude,
       });
       return toItem(row);
@@ -191,32 +200,49 @@ export class ShoppingRepository {
     const row = await this.prisma.shoppingItem.update({
       where: { id },
       data: checked
-        ? { checked: true, checkedBy: userId, checkedAt: new Date() }
-        : { checked: false, checkedBy: null, checkedAt: null },
+        ? {
+            checked: true,
+            checkedBy: userId,
+            checkedAt: new Date(),
+            updatedById: userId,
+          }
+        : {
+            checked: false,
+            checkedBy: null,
+            checkedAt: null,
+            updatedById: userId,
+          },
       include: itemInclude,
     });
     return toItem(row);
   }
 
-  async deleteItem(householdId: string, id: string): Promise<boolean> {
+  async deleteItem(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<boolean> {
     const existing = await this.findItem(householdId, id);
     if (existing === null) {
       return false;
     }
     await this.prisma.shoppingItem.update({
       where: { id },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), updatedById },
     });
     return true;
   }
 
-  async deleteItems(ids: readonly string[]): Promise<void> {
+  async deleteItems(
+    ids: readonly string[],
+    updatedById: string,
+  ): Promise<void> {
     if (ids.length === 0) {
       return;
     }
     await this.prisma.shoppingItem.updateMany({
       where: { id: { in: [...ids] }, deletedAt: null },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), updatedById },
     });
   }
 

@@ -12,6 +12,7 @@ import {
   toHouseholdSummary,
   toUserAccount,
 } from '../repository/user-account.js';
+import { canSignIn } from '../repository/account-state.js';
 import { SessionRepository } from '../repository/session.repository.js';
 import { UserRepository } from '../repository/user.repository.js';
 import {
@@ -67,10 +68,10 @@ export class AuthService {
     this.rateLimit.assertAllowed(key);
 
     const account = await this.users.findByIdentifier(parsed.identifier);
+    const storedHash =
+      account === null ? null : await this.users.passwordHashForLogin(account);
     const passwordHash =
-      account === null
-        ? await this.passwords.dummyHash()
-        : account.passwordHash;
+      storedHash === null ? await this.passwords.dummyHash() : storedHash;
 
     try {
       await verifyLoginFactors(
@@ -85,7 +86,7 @@ export class AuthService {
       throw error;
     }
 
-    if (account === null || !account.active) {
+    if (account === null || !canSignIn(account)) {
       this.rateLimit.recordFailure(key);
       throw new InvalidCredentialsError();
     }
@@ -131,7 +132,7 @@ export class AuthService {
     now = new Date(),
   ): Promise<AuthenticatedUser | undefined> {
     const session = await this.findSession(signedToken, now);
-    if (session === undefined || !session.user.active) {
+    if (session === undefined || !canSignIn(session.user)) {
       return undefined;
     }
     const { candidates, memberships } = await this.membershipsFor(
@@ -200,6 +201,9 @@ export class AuthService {
   ): AuthenticatedUser {
     const user = toUserAccount(account);
     if (!user.active) {
+      throw new InvalidCredentialsError();
+    }
+    if (!canSignIn(account)) {
       throw new InvalidCredentialsError();
     }
     return {

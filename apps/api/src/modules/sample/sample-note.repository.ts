@@ -39,19 +39,24 @@ export class SampleNoteRepository {
         title,
         fileAssetId: draft.fileAssetId,
         createdById: draft.createdById,
+        updatedById: draft.createdById,
       },
     });
     return toNote(row);
   }
 
-  async remove(householdId: string, id: string): Promise<boolean> {
+  async remove(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<boolean> {
     const existing = await this.find(householdId, id);
     if (existing === null) {
       return false;
     }
     await this.prisma.sampleNote.update({
       where: { id: existing.id },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), updatedById },
     });
     return true;
   }

@@ -3,7 +3,8 @@
 // is documented in docs/DATA_MODEL.md sections 4, 4.1, and 4.2.
 // Conventions for every later table live in /docs/data-conventions.md.
 // User data uses a UUID id, createdAt, updatedAt, and soft delete via deletedAt.
-// createdById is present when a household member owns the row.
+// createdById records who created the row. updatedById records who last changed it.
+// Those columns are attribution. They are not ownership.
 // metadata is optional JSONB for fields that are not modeled yet.
 
 generator client {
@@ -26,6 +27,26 @@ enum UserRole {
   MEMBER
 }
 
+/// Account state of a User identity. Login credentials live on AuthCredential.
+/// IDENTITY_ONLY is a person represented in Vita who cannot sign in.
+/// LOGIN_ENABLED can sign in. LOGIN_SUSPENDED, DEACTIVATED, and
+/// PENDING_DELETION cannot. User.active stays the Phase 1 on/off flag:
+/// false matches DEACTIVATED. Lifecycle workflows for the other states
+/// are later work.
+enum UserAccountState {
+  IDENTITY_ONLY
+  LOGIN_ENABLED
+  LOGIN_SUSPENDED
+  DEACTIVATED
+  PENDING_DELETION
+}
+
+/// Kind of authentication secret stored for a User. Password is the only
+/// type in this step. A later factor adds another value.
+enum AuthCredentialType {
+  PASSWORD
+}
+
 /// Display system for quantities. IMPERIAL is US customary.
 /// Instance defaults are the InstanceSetting keys unitSystem, volumeUnitSystem,
 /// weightUnitSystem, and lengthUnitSystem.
@@ -42,34 +63,64 @@ enum HouseholdRole {
   MEMBER
 }
 
-/// Login account for the instance. Deactivation sets active to false.
-/// The row stays, because food log entries will reference the member.
+/// A person represented on this instance. Login is optional.
+/// Deactivation sets active to false and accountState to DEACTIVATED.
+/// The row stays, because food log entries and attribution reference the person.
 /// This is not content, so there is no deletedAt.
 /// Membership in a household is HouseholdMember, not a householdId on this row.
 model User {
-  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  /// Login identity. At least one of email or username is required.
-  /// The repository stores both trimmed and lowercased.
-  email        String?  @unique
-  username     String?  @unique
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Login identity. A login-capable user needs an email or a username.
+  /// An IDENTITY_ONLY user may omit both. Stored trimmed and lowercased.
+  email        String?          @unique
+  username     String?          @unique
   displayName  String
   /// Instance administration. Household administration is HouseholdMember.role.
   role         UserRole
-  active       Boolean  @default(true)
-  /// Argon2id hash, written by the auth layer. This model only stores it.
-  passwordHash String
-  createdAt    DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+  /// Phase 1 on/off flag. false means the person cannot sign in.
+  /// Kept in sync with accountState DEACTIVATED. Not dropped in this step.
+  active       Boolean          @default(true)
+  accountState UserAccountState @default(LOGIN_ENABLED)
+  /// Deprecated copy of the password hash. AuthCredential is the source of
+  /// truth. Kept nullable so existing logins and tests keep working.
+  /// Null when the identity has no password.
+  passwordHash String?
+  /// Placeholder for the initial management relationship recorded when a
+  /// non-login identity is provisioned. The management model is a later step.
+  metadata     Json?            @db.JsonB
+  createdAt    DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime         @updatedAt @db.Timestamptz(6)
 
   memberships       HouseholdMember[]
-  createdRecords    UserDataRecord[]
+  credentials       AuthCredential[]
+  createdRecords    UserDataRecord[]    @relation("UserDataRecordCreator")
+  updatedRecords    UserDataRecord[]    @relation("UserDataRecordUpdater")
   sessions          Session[]
-  createdFoods      Food[]
+  createdFoods      Food[]              @relation("FoodCreator")
+  updatedFoods      Food[]              @relation("FoodUpdater")
   userSettings      UserSetting[]
   modulePrivacy     UserModulePrivacy[]
   workspaceStates   WorkspaceState[]
-  ownedFiles        FileAsset[]       @relation("FileAssetOwner")
-  createdFiles      FileAsset[]       @relation("FileAssetCreator")
+  ownedFiles        FileAsset[]         @relation("FileAssetOwner")
+  createdFiles      FileAsset[]         @relation("FileAssetCreator")
+  updatedFiles      FileAsset[]         @relation("FileAssetUpdater")
+}
+
+/// Authentication secret for one User. Separate from identity so a
+/// non-login User can receive credentials later without changing userId.
+/// Not user content, so there is no deletedAt.
+model AuthCredential {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String             @db.Uuid
+  type         AuthCredentialType
+  /// Argon2id hash for type PASSWORD. Written by the auth layer.
+  passwordHash String
+  createdAt    DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @db.Timestamptz(6)
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@index([userId])
 }
 
 /// A household on this instance. Phase 1 setup creates one default household.
@@ -150,15 +201,20 @@ model UserDataRecord {
   createdAt   DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime? @db.Timestamptz(6)
-  /// Household member who owns the row. Optional. Restrict keeps the member row
-  /// while a record still points at it. Deactivation does not delete the member.
+  /// User who created the row. Attribution, not ownership. Optional.
+  /// Restrict keeps the user row while a record still points at it.
+  /// Deactivation does not delete the user.
   createdById String?   @db.Uuid
-  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdBy   User?     @relation("UserDataRecordCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  /// User who last changed the row. Attribution, not ownership.
+  updatedById String?   @db.Uuid
+  updatedBy   User?     @relation("UserDataRecordUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
   metadata    Json?     @db.JsonB
   label       String
 
   @@index([deletedAt])
   @@index([createdById])
+  @@index([updatedById])
 }
 
 /// Whether a registered module is enabled on this instance.
@@ -308,17 +364,20 @@ model FileAsset {
   checksum     String?
   status       FileAssetStatus @default(PENDING)
   createdById  String?         @db.Uuid
+  updatedById  String?         @db.Uuid
   createdAt    DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime        @updatedAt @db.Timestamptz(6)
   deletedAt    DateTime?       @db.Timestamptz(6)
   household    Household       @relation(fields: [householdId], references: [id], onDelete: Restrict)
   owner        User?           @relation("FileAssetOwner", fields: [userId], references: [id], onDelete: Restrict)
   createdBy    User?           @relation("FileAssetCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy    User?           @relation("FileAssetUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
 
   @@index([householdId])
   @@index([userId])
   @@index([deletedAt])
   @@index([createdById])
+  @@index([updatedById])
 }
 
 /// Where a catalog row came from.
@@ -357,8 +416,10 @@ model Food {
   updatedAt   DateTime   @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime?  @db.Timestamptz(6)
   createdById String?    @db.Uuid
+  updatedById String?    @db.Uuid
   household   Household? @relation(fields: [householdId], references: [id], onDelete: Restrict)
-  createdBy   User?      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdBy   User?      @relation("FoodCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy   User?      @relation("FoodUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
   nutrients   FoodNutrient[]
   portions    FoodPortion[]
 
@@ -366,6 +427,7 @@ model Food {
   @@index([householdId])
   @@index([deletedAt])
   @@index([createdById])
+  @@index([updatedById])
   @@index([source])
   @@index([name(ops: raw("gin_trgm_ops"))], map: "Food_name_trgm_idx", type: Gin)
   @@index([searchVector], map: "Food_searchVector_idx", type: Gin)

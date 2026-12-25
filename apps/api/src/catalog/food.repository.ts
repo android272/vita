@@ -121,6 +121,7 @@ export class FoodRepository {
           data: {
             householdId: input.householdId,
             createdById: input.createdById,
+            updatedById: input.createdById,
             name: input.name,
             description: input.description,
             source: 'USER',
@@ -202,6 +203,7 @@ export class FoodRepository {
     id: string,
     householdId: string,
     input: UpdateFoodDraft,
+    updatedById: string,
   ): Promise<FoodWithDetails> {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.food.findFirst({
@@ -219,6 +221,7 @@ export class FoodRepository {
         where: { id: existing.id },
         data: {
           ...scalarUpdate(input),
+          updatedBy: { connect: { id: updatedById } },
           ...(input.nutrients === undefined
             ? {}
             : {
@@ -246,7 +249,11 @@ export class FoodRepository {
     });
   }
 
-  async softDelete(id: string, householdId: string): Promise<FoodWithDetails> {
+  async softDelete(
+    id: string,
+    householdId: string,
+    updatedById: string,
+  ): Promise<FoodWithDetails> {
     const existing = await this.findVisible(id, householdId);
     if (existing === null) {
       throw new FoodNotFoundError(id);
@@ -254,7 +261,10 @@ export class FoodRepository {
     assertCustomFood(existing.source, 'delete');
     await this.prisma.food.update({
       where: { id: existing.id },
-      data: { deletedAt: new Date() },
+      data: {
+        deletedAt: new Date(),
+        updatedBy: { connect: { id: updatedById } },
+      },
     });
     return existing;
   }

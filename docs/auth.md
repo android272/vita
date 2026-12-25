@@ -4,11 +4,11 @@ Password login is built into the API. SuperTokens is not required. Two-factor au
 
 A fresh database has no login. `POST /setup` creates the first admin. After that, an instance admin creates the other identities. This document covers setup, identity management, signing in, the session cookie, and the admin check.
 
-Core v2 treats every person represented in Vita as a User identity, whether or not they can log in. Credentials and sessions are separate from that identity. A non-login identity can activate login later without losing records or changing the user id. The code on `main` still stores `passwordHash` on `User` and uses `active` as the account flag. Step 1 of Core v2 separates those concerns. This document describes the login behavior that ships today, and the identity rule that later work implements. Server administrators do not receive personal-data access and cannot grant it.
+Core v2 treats every person represented in Vita as a User identity, whether or not they can log in. Credentials and sessions are separate from that identity. A non-login identity can activate login later without losing records or changing the user id. Password hashes live on `AuthCredential`. `User.passwordHash` remains a nullable deprecated copy, and `User.active` remains the Phase 1 account flag alongside `accountState`. Server administrators do not receive personal-data access and cannot grant it.
 
 ## Passwords
 
-Passwords are hashed with Argon2id (19 MiB of memory, 2 passes, 1 lane) by `PasswordHasher`. The hash is stored on `User.passwordHash`. The API never returns it and does not write the password or the hash to logs. A failed login says `Invalid credentials.` for a wrong password, an unknown identifier, and an inactive account.
+Passwords are hashed with Argon2id (19 MiB of memory, 2 passes, 1 lane) by `PasswordHasher`. The hash is stored on `AuthCredential` (`type` `PASSWORD`). `User.passwordHash` remains a nullable deprecated copy so existing logins keep working. Login reads the credential first and falls back to that copy. The API never returns the hash and does not write the password or the hash to logs. A failed login says `Invalid credentials.` for a wrong password, an unknown identifier, an inactive account, and an identity that cannot sign in.
 
 An identifier that contains `@` is the email. Anything else is the username. Both are trimmed and lowercased before lookup.
 

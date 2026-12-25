@@ -66,6 +66,7 @@ export function pantryEventSubscribers(): readonly EventSubscribeRegistration[] 
         await requirePantry().reversePurchaseRestock({
           eventId: requiredString(payload.eventId, 'eventId'),
           householdId: requiredString(payload.householdId, 'householdId'),
+          actorUserId: requiredString(payload.actorUserId, 'actorUserId'),
           shoppingItemId: requiredString(
             payload.shoppingItemId,
             'shoppingItemId',

@@ -11,9 +11,12 @@ model SampleNote {
   /// Public id of a Core FileAsset. Read and write go through FileAssetService.
   fileAssetId String?   @db.Uuid
   createdById String?   @db.Uuid
+  /// User who last changed the note. Attribution, not ownership.
+  updatedById String?   @db.Uuid
   createdAt   DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime? @db.Timestamptz(6)
 
   @@index([householdId])
+  @@index([updatedById])
 }

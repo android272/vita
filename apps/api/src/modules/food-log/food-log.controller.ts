@@ -159,6 +159,7 @@ export class FoodLogController {
         actor.householdId,
         entryId,
         parsed.update,
+        actor.userId,
       );
       return this.respond(actor, entry);
     } catch (error: unknown) {

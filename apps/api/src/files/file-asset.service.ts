@@ -111,12 +111,16 @@ export class FileAssetService {
       thumbnail,
     );
     try {
-      const completed = await this.assets.complete(row.id, {
-        mimeType: inspected.mimeType,
-        byteSize: bytes.length,
-        checksum,
-        thumbnailKey,
-      });
+      const completed = await this.assets.complete(
+        row.id,
+        {
+          mimeType: inspected.mimeType,
+          byteSize: bytes.length,
+          checksum,
+          thumbnailKey,
+        },
+        actor.userId,
+      );
       return toRecord(completed);
     } catch (error: unknown) {
       if (!(error instanceof FileAssetStateError)) {
@@ -139,7 +143,7 @@ export class FileAssetService {
     try {
       return await this.completeUpload(actor, created.id, bytes, options);
     } catch (error: unknown) {
-      return await this.discardFailedUpload(created.id, error);
+      return await this.discardFailedUpload(created.id, actor.userId, error);
     }
   }
 
@@ -219,7 +223,7 @@ export class FileAssetService {
     for (const key of keys) {
       await this.storage.delete(key);
     }
-    const deleted = await this.assets.softDelete(row.id);
+    const deleted = await this.assets.softDelete(row.id, actor.userId);
     return toRecord(deleted);
   }
 
@@ -302,10 +306,11 @@ export class FileAssetService {
 
   private async discardFailedUpload(
     id: string,
+    updatedById: string,
     error: unknown,
   ): Promise<never> {
     try {
-      await this.assets.discardPending(id);
+      await this.assets.discardPending(id, updatedById);
     } catch (cleanup: unknown) {
       const reason = error instanceof Error ? error.message : 'Upload failed.';
       const extra =

@@ -26,6 +26,8 @@ model Recipe {
   /// There is no relation to FileAsset. Read and write go through FileAssetService.
   photoFileAssetId String?        @db.Uuid
   createdById  String?            @db.Uuid
+  /// User who last changed the recipe. Attribution, not ownership.
+  updatedById  String?            @db.Uuid
   createdAt    DateTime           @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime           @updatedAt @db.Timestamptz(6)
   deletedAt    DateTime?          @db.Timestamptz(6)
@@ -33,6 +35,7 @@ model Recipe {
   steps        RecipeStep[]
 
   @@index([householdId, moduleId])
+  @@index([updatedById])
 }
 
 /// One ingredient line. Position is the order within the recipe.

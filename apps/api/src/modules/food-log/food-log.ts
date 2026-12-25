@@ -13,6 +13,7 @@ export interface FoodLogEntryDraft {
   quantity: string | null;
   unit: string | null;
   note: string | null;
+  createdById: string;
 }
 
 export interface FoodLogEntryUpdate {

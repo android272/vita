@@ -81,6 +81,21 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('"role" "UserRole" NOT NULL');
     expect(sql).toContain('"active" BOOLEAN NOT NULL DEFAULT true');
     expect(sql).toContain('"passwordHash" TEXT NOT NULL');
+    const identity = readFileSync(
+      join(
+        migrationsDir,
+        '20261225050000_identity_credentials_and_attribution',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(identity).toContain('CREATE TABLE "AuthCredential"');
+    expect(identity).toContain('INSERT INTO "AuthCredential"');
+    expect(identity).toContain('ALTER COLUMN "passwordHash" DROP NOT NULL');
+    expect(identity).toContain('"accountState"');
+    expect(identity).toContain(
+      'UPDATE "FoodLogEntry" SET "createdById" = "userId"',
+    );
     expect(sql).toContain('CREATE UNIQUE INDEX "User_email_key"');
     expect(sql).toContain('CREATE UNIQUE INDEX "User_username_key"');
     expect(sql).toContain('CREATE TABLE "Household"');

@@ -136,6 +136,7 @@ export class ShoppingListsController {
           actor.householdId,
           listId,
           parsed.update,
+          actor.userId,
         ),
       );
     } catch (error: unknown) {

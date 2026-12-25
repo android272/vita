@@ -4,7 +4,9 @@
 // Read recipes through RecipeService, foods through FoodService, and photos
 // through FileAssetService. There is no relation to Recipe, Food, FileAsset,
 // Household, or User.
-// Phase 1 has no privacy or visibility columns. Phase 2 adds those choices.
+// Phase 1 still shows every household entry to every member. Personal
+// ownership, sharing, and a deliberate migration of existing access are
+// later Core v2 work. This file does not add those columns.
 
 /// One food log line.
 /// recipeId, foodId, and title may be combined. The service requires at least
@@ -30,6 +32,11 @@ model FoodLogEntry {
   photoAssetId       String?   @db.Uuid
   note               String?
   nutritionSnapshot  Json      @db.JsonB
+  /// User who created the entry. Attribution, not ownership. Backfilled
+  /// from userId for rows that existed before this column.
+  createdById        String?   @db.Uuid
+  /// User who last changed the entry. Attribution, not ownership.
+  updatedById        String?   @db.Uuid
   createdAt          DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt          DateTime? @db.Timestamptz(6)
@@ -39,4 +46,6 @@ model FoodLogEntry {
   @@index([recipeId])
   @@index([foodId])
   @@index([photoAssetId])
+  @@index([createdById])
+  @@index([updatedById])
 }

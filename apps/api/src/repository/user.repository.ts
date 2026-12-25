@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import type { User } from '../generated/prisma/client.js';
+import type { Prisma, User } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { deactivatedState, reactivatedState } from './account-state.js';
+import { upsertPasswordCredential } from './auth-credential.js';
 import {
   isUniqueConstraintError,
   uniqueConstraintFields,
@@ -8,9 +10,11 @@ import {
 import {
   normalizeEmailLookup,
   normalizeLoginIdentifier,
+  normalizeNewIdentity,
   normalizeNewUser,
   normalizeUsernameLookup,
   requireUserId,
+  type NewIdentityInput,
   type NewUserInput,
 } from './user-input.js';
 
@@ -52,7 +56,45 @@ export class UserRepository {
   async create(input: NewUserInput): Promise<User> {
     const data = normalizeNewUser(input);
     try {
-      return await this.prisma.user.create({ data });
+      return await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            ...data,
+            accountState: 'LOGIN_ENABLED',
+            active: true,
+          },
+        });
+        await upsertPasswordCredential(tx, user.id, data.passwordHash);
+        return user;
+      });
+    } catch (error: unknown) {
+      const field = identityField(error);
+      if (field !== undefined || isUniqueConstraintError(error)) {
+        throw new UserAlreadyExistsError(field);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Creates a person who cannot sign in. No password is stored.
+   * `metadata` is the provisioning placeholder for a later management model.
+   */
+  async createIdentity(
+    input: NewIdentityInput,
+    metadata?: Prisma.InputJsonValue,
+  ): Promise<User> {
+    const data = normalizeNewIdentity(input);
+    try {
+      return await this.prisma.user.create({
+        data: {
+          ...data,
+          passwordHash: null,
+          accountState: 'IDENTITY_ONLY',
+          active: true,
+          ...(metadata === undefined ? {} : { metadata }),
+        },
+      });
     } catch (error: unknown) {
       const field = identityField(error);
       if (field !== undefined || isUniqueConstraintError(error)) {
@@ -99,6 +141,32 @@ export class UserRepository {
     return this.findByUsername(login.value);
   }
 
+  /**
+   * Password hash used at login. Prefers AuthCredential, then the deprecated
+   * User.passwordHash copy so rows written before this step still sign in.
+   */
+  async passwordHashForLogin(user: User): Promise<string | null> {
+    const credential = await this.prisma.authCredential.findUnique({
+      where: { userId_type: { userId: user.id, type: 'PASSWORD' } },
+    });
+    if (credential !== null) {
+      return credential.passwordHash;
+    }
+    return user.passwordHash;
+  }
+
+  async hasPasswordCredential(userId: string): Promise<boolean> {
+    const id = requireUserId(userId);
+    const credential = await this.prisma.authCredential.findUnique({
+      where: { userId_type: { userId: id, type: 'PASSWORD' } },
+    });
+    if (credential !== null) {
+      return true;
+    }
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    return user?.passwordHash !== null && user?.passwordHash !== undefined;
+  }
+
   /** Sets active to false. Succeeds when the member is already inactive. */
   async deactivate(id: string): Promise<User> {
     return this.setActive(id, false);
@@ -120,9 +188,16 @@ export class UserRepository {
     if (existing.active === active) {
       return existing;
     }
+    if (!active) {
+      return this.prisma.user.update({
+        where: { id: userId },
+        data: deactivatedState(),
+      });
+    }
+    const hasPassword = await this.hasPasswordCredential(userId);
     return this.prisma.user.update({
       where: { id: userId },
-      data: { active },
+      data: reactivatedState(hasPassword),
     });
   }
 }

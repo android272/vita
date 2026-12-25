@@ -31,7 +31,8 @@ export class SampleNotesService implements OnModuleInit {
       list: (householdId) => this.notes.list(householdId),
       find: (householdId, id) => this.notes.find(householdId, id),
       create: (draft) => this.create(draft),
-      remove: (householdId, id) => this.notes.remove(householdId, id),
+      remove: (householdId, id, updatedById) =>
+        this.notes.remove(householdId, id, updatedById),
       moduleEnabled: (moduleId) => this.moduleEnabled(moduleId),
     });
   }
@@ -78,8 +79,12 @@ export class SampleNotesService implements OnModuleInit {
     return note;
   }
 
-  remove(householdId: string, id: string): Promise<boolean> {
-    return this.notes.remove(householdId, id);
+  remove(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<boolean> {
+    return this.notes.remove(householdId, id, updatedById);
   }
 
   private async moduleEnabled(moduleId: string): Promise<boolean> {

@@ -108,9 +108,15 @@ export class PantryService {
     householdId: string,
     id: string,
     update: PantryLocationUpdate,
+    updatedById: string,
   ): Promise<PantryLocationRecord> {
     await this.pantry.ensureDefaultLocations(householdId);
-    const location = await this.pantry.updateLocation(householdId, id, update);
+    const location = await this.pantry.updateLocation(
+      householdId,
+      id,
+      update,
+      updatedById,
+    );
     if (location === null) {
       throw new PantryLocationNotFoundError();
     }
@@ -121,12 +127,14 @@ export class PantryService {
     householdId: string,
     id: string,
     moveToLocationId: string | null,
+    updatedById: string,
   ): Promise<void> {
     await this.pantry.ensureDefaultLocations(householdId);
     const removed = await this.pantry.deleteLocation(
       householdId,
       id,
       moveToLocationId,
+      updatedById,
     );
     if (!removed) {
       throw new PantryLocationNotFoundError();
@@ -184,21 +192,31 @@ export class PantryService {
     householdId: string,
     id: string,
     update: PantryItemUpdate,
+    updatedById: string,
   ): Promise<PantryItemRecord> {
     const existing = await this.getItem(householdId, id);
     if (update.foodId !== undefined) {
       await this.requireFood(householdId, update.foodId);
     }
     const next = convertUnitChange(existing, update);
-    const item = await this.pantry.updateItem(householdId, id, next);
+    const item = await this.pantry.updateItem(
+      householdId,
+      id,
+      next,
+      updatedById,
+    );
     if (item === null) {
       throw new PantryNotFoundError();
     }
     return item;
   }
 
-  async removeItem(householdId: string, id: string): Promise<void> {
-    const removed = await this.pantry.removeItem(householdId, id);
+  async removeItem(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<void> {
+    const removed = await this.pantry.removeItem(householdId, id, updatedById);
     if (!removed) {
       throw new PantryNotFoundError();
     }
@@ -208,10 +226,15 @@ export class PantryService {
     householdId: string,
     id: string,
     request: PantryConsumeRequest,
+    updatedById: string,
   ): Promise<PantryConsumeResult> {
     const item = await this.getItem(householdId, id);
     const drawn = planConsumption([stockLine(item)], request);
-    const items = await this.pantry.applyConsumption(householdId, drawn);
+    const items = await this.pantry.applyConsumption(
+      householdId,
+      drawn,
+      updatedById,
+    );
     return consumeResult(item, request, drawn, items);
   }
 
@@ -223,6 +246,7 @@ export class PantryService {
     householdId: string,
     target: { foodId: string } | { name: string },
     request: PantryConsumeRequest,
+    updatedById: string,
   ): Promise<PantryConsumeResult> {
     const all = await this.pantry.listItems(householdId);
     const matched =
@@ -238,7 +262,11 @@ export class PantryService {
       throw new PantryNotFoundError();
     }
     const drawn = planConsumption(matched.map(stockLine), request);
-    const items = await this.pantry.applyConsumption(householdId, drawn);
+    const items = await this.pantry.applyConsumption(
+      householdId,
+      drawn,
+      updatedById,
+    );
     return consumeResult(first, request, drawn, items);
   }
 
@@ -324,6 +352,7 @@ export class PantryService {
       householdId: reversal.householdId,
       eventId: reversal.eventId,
       shoppingItemId: reversal.shoppingItemId,
+      actorUserId: reversal.actorUserId,
     });
   }
 

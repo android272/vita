@@ -188,6 +188,7 @@ function setup(factors: readonly LoginFactor[] = [passwordFactor()]): {
       }
       return Promise.resolve(null);
     },
+    passwordHashForLogin: (user: User) => Promise.resolve(user.passwordHash),
   } as unknown as UserRepository;
 
   const sessionRepo = {
@@ -296,7 +297,9 @@ function fakeUser(): User {
     displayName: 'Ada',
     role: 'ADMIN',
     active: true,
+    accountState: 'LOGIN_ENABLED',
     passwordHash: 'hash:secret',
+    metadata: null,
     createdAt: new Date(0),
     updatedAt: new Date(0),
   };

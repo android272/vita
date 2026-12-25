@@ -4,6 +4,7 @@ import {
   InvalidUserInputError,
   normalizeEmailLookup,
   normalizeLoginIdentifier,
+  normalizeNewIdentity,
   normalizeNewUser,
   normalizeUsernameLookup,
   PASSWORD_HASH_MAX_LENGTH,
@@ -147,6 +148,22 @@ describe('normalizeNewUser', () => {
 
     expect(normalized.passwordHash).toBe(passwordHash);
     expect(normalized.displayName).toBe('Café');
+  });
+});
+
+describe('normalizeNewIdentity', () => {
+  it('allows a display name with no email, username, or password', () => {
+    expect(
+      normalizeNewIdentity({
+        displayName: '  Sam  ',
+        role: 'MEMBER',
+      }),
+    ).toEqual({
+      email: null,
+      username: null,
+      displayName: 'Sam',
+      role: 'MEMBER',
+    });
   });
 });
 

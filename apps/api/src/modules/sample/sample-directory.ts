@@ -22,7 +22,11 @@ export interface SampleNoteDirectory {
   list(householdId: string): Promise<readonly SampleNote[]>;
   find(householdId: string, id: string): Promise<SampleNote | null>;
   create(draft: SampleNoteDraft): Promise<SampleNote>;
-  remove(householdId: string, id: string): Promise<boolean>;
+  remove(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<boolean>;
   moduleEnabled(moduleId: string): Promise<boolean>;
 }
 
