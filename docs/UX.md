@@ -1,6 +1,6 @@
 # Vita User Experience
 
-> **Status:** Accepted UX specification, reconciled on 2026-12-21.
+> **Status:** Accepted UX specification, reconciled on 2026-12-21 and with the locked Core v2 decisions on 2026-12-25. Core Foundation index: [core-foundation.md](core-foundation.md).
 > **Visual tokens and components:** [UI.md](UI.md) and [COMPONENTS.md](COMPONENTS.md).
 > **Contracts:** [MODULES.md](MODULES.md). **Product scope:** [DESIGN.md](../DESIGN.md).
 
@@ -76,21 +76,21 @@ Use these words only in these meanings. [ARCHITECTURE.md](ARCHITECTURE.md) and [
 
 ### Disabled
 
-An administrator turns the module off for the whole household, or (Phase 2) for specific people.
+An administrator turns the module off for the whole household. Later per-person availability, if it is added, stays distinct from Locked and Hidden. Household `ADMIN` role scope is still open.
 
 A disabled module is not available. It has no route that returns data, no nav entry, no drawer row, no switcher entry, no command, no widget, and no search hit for the people it is disabled for. The stored rows remain.
 
-Phase 1 ships the household-wide form: Settings → Modules, backed by `InstanceModule.enabled`, for instance admins. While the product has one household, that switch is the household switch. Per-person admin disable waits for Phase 2. Do not imitate it by hiding a nav link in the client.
+Phase 1 ships the household-wide form: Settings → Modules, backed by `InstanceModule.enabled`, for instance admins. While the product has one household, that switch is the household switch. Do not imitate a later per-person control by hiding a nav link in the client.
 
 ### Locked
 
-A personal privacy setting, Phase 3. The user sets a PIN or password. Opening the module requires that secret again, even when the device and the Vita session are already unlocked. The point is a sensitive app left open on a shared screen.
+Device-level UI privacy, Phase 3, layered on top of authorization. The user sets a PIN or password. Opening the module requires that secret again, even when the device and the Vita session are already unlocked. The point is a sensitive app left open on a shared screen.
 
 Unlock lasts for the session or for a time the user sets. Unlock does not grant rights `AuthorizationService` would deny, and it does not change other members' view of the module. Until unlock, that user's widgets, search, commands, and summaries omit the module's records.
 
 ### Hidden
 
-A personal privacy setting, Phase 3. The user tucks the module away. It is not shown in main nav, the app drawer, the switcher, or default lists. The user reaches it through a tucked-away private area, not by guessing a URL that renders it in the normal shell. Hidden can be combined with Locked: the private area still asks for the PIN or password.
+Device-level UI privacy, Phase 3, layered on top of authorization. The user tucks the module away. It is not shown in main nav, the app drawer, the switcher, or default lists. The user reaches it through a tucked-away private area, not by guessing a URL that renders it in the normal shell. Hidden can be combined with Locked: the private area still asks for the PIN or password. Discreet notifications never name a Hidden module.
 
 Other household members who have not hidden it still see it in their drawer. Hidden is not Disabled.
 
@@ -132,7 +132,7 @@ Every major screen and widget defines a first-use empty state with a next step, 
 
 ## 13. Notifications
 
-Not part of the first shell. When they exist they carry a permission check, avoid private detail on a locked screen, and deep-link through the same authorization as a normal open. Delivery channels are still an open product choice.
+Not part of the first shell. When they exist they carry a permission check, avoid private detail on a locked screen, and deep-link through the same authorization as a normal open. Delivery re-checks authorization. Discreet notifications never name a Hidden module. Delivery channels are still an open product choice.
 
 ## 14. Acceptance scenarios
 

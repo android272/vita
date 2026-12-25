@@ -1,8 +1,8 @@
 # Vita Architecture
 
-> **Status:** Accepted platform specification, reconciled with the repository on 2026-12-21.
+> **Status:** Accepted platform specification, reconciled with the repository on 2026-12-21 and with the locked Core v2 decisions on 2026-12-25.
 > **Audience:** Vita maintainers and Grok Build.
-> **Product vision and phase scope:** [DESIGN.md](../DESIGN.md). This document owns platform mechanics. [DATA_MODEL.md](DATA_MODEL.md), [MODULES.md](MODULES.md), [UX.md](UX.md), [UI.md](UI.md), and [COMPONENTS.md](COMPONENTS.md) own their slices of the same decisions.
+> **Product vision and phase scope:** [DESIGN.md](../DESIGN.md). This document owns platform mechanics. [core-foundation.md](core-foundation.md) indexes the Core Foundation documents. [DATA_MODEL.md](DATA_MODEL.md), [MODULES.md](MODULES.md), [UX.md](UX.md), [UI.md](UI.md), and [COMPONENTS.md](COMPONENTS.md) own their slices of the same decisions.
 
 Normative words: **MUST**, **MUST NOT**, **SHOULD**, and **MAY**.
 
@@ -44,9 +44,9 @@ The household `Food` catalog, recipes, pantry, meal planning, shopping, and the 
 
 Core owns mechanisms. It stays domain-neutral except for the shared household services named in [DATA_MODEL.md](DATA_MODEL.md).
 
-- Authentication and the current user.
+- User identity, separate from authentication credentials and sessions.
 - Active household on the session.
-- `AuthorizationService` and the Permission contract.
+- `AuthorizationService` and the Permission contract. Core v2 adds ownership, sharing, access profiles, and delegated management on this service. Internal `<module>:read` / `<module>:write` primitives remain.
 - Module discovery, registration, enablement, and lifecycle.
 - Application shell, navigation, and `WorkspaceState`.
 - Command, widget, and search registries.
@@ -55,6 +55,8 @@ Core owns mechanisms. It stays domain-neutral except for the shared household se
 - Shared API errors, validation, and request ids.
 - One Prisma migration runner.
 - `FileAsset` for uploads and photos.
+- Mandatory audit logging. The access-history interface may be hidden; logging cannot be disabled.
+- Record-level sensitivity (Standard and Sensitive). Field-level sensitivity is later.
 
 ### 3.2 Modules
 
@@ -123,15 +125,15 @@ The manifest fields and the nine contracts are in [MODULES.md](MODULES.md). The 
 
 These are three different states. Do not treat them as one flag.
 
-| State        | Who sets it                  | Effect                                                                                                                                                                     |
-| ------------ | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Disabled** | An administrator             | The module is not available. No route, nav entry, drawer row, switcher entry, search hit, command, widget, job, or data API for the people it is disabled for. Data stays. |
-| **Locked**   | The signed-in user (Phase 3) | Opening the module requires that user's PIN or password, including on a device that is already unlocked.                                                                   |
-| **Hidden**   | The signed-in user (Phase 3) | The module is not shown in main nav, the app drawer, the switcher, or default lists. The user opens it only from a tucked-away private area. It can also be Locked.        |
+| State        | Who sets it                  | Effect                                                                                                                                                                                                                                                                  |
+| ------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Disabled** | An administrator             | The module is not available. No route, nav entry, drawer row, switcher entry, search hit, command, widget, job, or data API for the people it is disabled for. Data stays.                                                                                              |
+| **Locked**   | The signed-in user (Phase 3) | Device-level UI privacy on top of authorization. Opening the module requires that user's PIN or password, including on a device that is already unlocked.                                                                                                               |
+| **Hidden**   | The signed-in user (Phase 3) | Device-level UI privacy on top of authorization. The module is not shown in main nav, the app drawer, the switcher, or default lists. The user opens it only from a tucked-away private area. It can also be Locked. Discreet notifications never name a Hidden module. |
 
-**Disabled** is availability. Phase 1's switch is instance-wide `InstanceModule.enabled`, which covers the single Phase 1 household. Phase 2 adds an admin disable for specific people (granular RBAC). A module disabled for one person is unavailable to that person. It is not merely tucked away.
+**Disabled** is availability. Phase 1's switch is instance-wide `InstanceModule.enabled`, which covers the single Phase 1 household. Later per-person availability, if it is added, stays distinct from Locked and Hidden. Household `ADMIN` role scope is still open.
 
-**Locked** and **Hidden** are that user's privacy. They do not change what other household members see. They do not grant access `AuthorizationService` would deny. Until the user unlocks a locked module, and while a module is hidden, that user's widgets, search, commands, and summaries omit its records. Another member who has not hidden or locked it is unaffected.
+**Locked** and **Hidden** are that user's device-level UI privacy, layered on top of authorization. They do not change what other household members see. They do not grant access `AuthorizationService` would deny. Until the user unlocks a locked module, and while a module is hidden, that user's widgets, search, commands, and summaries omit its records. Another member who has not hidden or locked it is unaffected. Discreet notifications never name a Hidden module.
 
 Phase 3 is when Locked and Hidden behavior is built. Phase 1 already stores them apart from Disabled: `InstanceModule.enabled` is Disabled, and `UserModulePrivacy.locked` and `UserModulePrivacy.hidden` belong to that user. The distinction is normative so Phase 1 enablement is not implemented as a privacy lock.
 
@@ -174,13 +176,13 @@ Every module, command, widget, API route, search provider, and background job de
 - Resource is a shopping item the caller cannot see (`HOUSEHOLD`, `PRIVATE`, `SELECTED_USERS`): deny. The shopping service is the authority for that rule.
 - Otherwise, a permission declared by an enabled module is allowed for that household member.
 
-**Phase 2** replaces the open allow with admin grant and deny, per-user module access, audit logging, and food-log privacy. Call sites stay on `AuthorizationService`.
+**Core v2** replaces the open allow with Personal and Household ownership, sharing, access profiles, and delegated management. Food Log becomes Personal by default. Mandatory audit is a Core service. Server admins get no automatic personal-data access and cannot grant it. Call sites stay on `AuthorizationService`. Internal `<module>:read` / `<module>:write` primitives remain beneath user-facing profiles. The Food Log migration choice for existing household-visible entries is still open.
 
-**Phase 3** adds Locked and Hidden. Those checks are additional. They are not the first time a permission is evaluated.
+**Phase 3** adds Locked and Hidden as device-level UI privacy on top of authorization. Those checks are additional. They are not the first time a permission is evaluated.
 
 The service is `AuthorizationService` in the API. `OpenHouseholdPolicy` decides Phase 1. `ShoppingItemVisibility` is the shopping-item hook. HTTP handlers call `authorizeHandler` and keep `@RequireModule` as the enablement gate. Commands, widgets, search providers, event subscribers, jobs, and file downloads call the helpers on the same service. How those calls look is in [MODULES.md](MODULES.md) section 8.
 
-Food-log privacy columns are Phase 2. Do not add them in Phase 1.
+Food-log privacy columns wait for Core v2. Do not add them in Phase 1.
 
 ## 11. API conventions
 
@@ -234,7 +236,7 @@ A module tests its domain logic against mocked Core ports and, where it touches 
 
 ## 16. Build waves
 
-Waves order Vita Core. They do not move product phases in [DESIGN.md](../DESIGN.md). Phase 2 is still granular admin RBAC. Phase 3 is still Locked and Hidden.
+Waves order Vita Core. They do not move product phases in [DESIGN.md](../DESIGN.md). Core v2 is the identity, ownership, authorization, audit, and privacy evolution indexed in [core-foundation.md](core-foundation.md). Phase 3 is still Locked and Hidden, layered on authorization.
 
 | Wave | Lands                                                                                                                                               | Unblocks                                                      |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -254,21 +256,21 @@ Waves order Vita Core. They do not move product phases in [DESIGN.md](../DESIGN.
 
 Recorded on 2026-12-21. Do not reopen them inside a module PR.
 
-| Topic               | Decision                                                                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Tenancy             | Multi-household data. Phase 1 UI is one default household. `User.role` is the instance role. `HouseholdMember.role` is the household role. |
-| Auth                | Built-in passwords and server sessions. OIDC and SuperTokens stay optional later (#61).                                                    |
-| Permissions         | `AuthorizationService` in Phase 1. Open household policy, plus shopping visibility. Granular RBAC in Phase 2. Locks in Phase 3.            |
-| Module availability | Disabled, Locked, and Hidden are separate. Section 7.                                                                                      |
-| Schema              | Prisma 7 multi-file folder, one migration runner, ownership lint.                                                                          |
-| Shared rows         | Catalog, locations, recipes, shopping, and `FileAsset` have the owners in section 3.3.                                                     |
-| Restock             | Event `shopping.item.purchased`. Households can turn it off.                                                                               |
-| Workspace           | Server `WorkspaceState`. Drafts in `sessionStorage` only.                                                                                  |
-| Visual system       | Stone/sand tokens, light/dark/system, Lucide.                                                                                              |
-| Registration        | Manifest `defaultEnabled`. No hardcoded module-id list in Core.                                                                            |
-| Plugins             | Build-time modules until Phase 5.                                                                                                          |
+| Topic               | Decision                                                                                                                                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Tenancy             | Multi-household data. Phase 1 UI is one default household. `User.role` is the instance role. `HouseholdMember.role` is the household role.                                                                                                                   |
+| Auth                | Built-in passwords and server sessions. OIDC and SuperTokens stay optional later (#61).                                                                                                                                                                      |
+| Permissions         | `AuthorizationService` in Phase 1. Open household policy, plus shopping visibility. Core v2 adds ownership, sharing, access profiles, and delegated management. Internal `:read` / `:write` primitives remain. Locks in Phase 3 sit on top of authorization. |
+| Module availability | Disabled, Locked, and Hidden are separate. Section 7.                                                                                                                                                                                                        |
+| Schema              | Prisma 7 multi-file folder, one migration runner, ownership lint.                                                                                                                                                                                            |
+| Shared rows         | Catalog, locations, recipes, shopping, and `FileAsset` have the owners in section 3.3.                                                                                                                                                                       |
+| Restock             | Event `shopping.item.purchased`. Households can turn it off.                                                                                                                                                                                                 |
+| Workspace           | Server `WorkspaceState`. Drafts in `sessionStorage` only.                                                                                                                                                                                                    |
+| Visual system       | Stone/sand tokens, light/dark/system, Lucide.                                                                                                                                                                                                                |
+| Registration        | Manifest `defaultEnabled`. No hardcoded module-id list in Core.                                                                                                                                                                                              |
+| Plugins             | Build-time modules until Phase 5.                                                                                                                                                                                                                            |
 
-Still open, and still listed in [DESIGN.md](../DESIGN.md): recipe import legality, calendar sync, export formats, backup and restore procedure, and offline shopping conflict handling.
+Still open, and still listed in [DESIGN.md](../DESIGN.md) and [open-questions.md](open-questions.md): recipe import legality, calendar sync, export formats, backup and restore procedure, offline shopping conflict handling, guardianship versus subject-restriction precedence, household audit visibility, household `ADMIN` role scope, lifecycle retention/recovery/departure policies, and the Food Log migration choice.
 
 ## 18. Ready for production modules when
 
@@ -287,5 +289,6 @@ Still open, and still listed in [DESIGN.md](../DESIGN.md): recipe import legalit
 - [UI.md](UI.md) — tokens, theme, icons.
 - [COMPONENTS.md](COMPONENTS.md) — shared interface components.
 - [DESIGN.md](../DESIGN.md) — product scope and phases.
+- [core-foundation.md](core-foundation.md) — Core Foundation index and locked Core v2 decisions.
 - [nutrition-data.md](nutrition-data.md) — food catalog, sources, and custom foods.
 - [nutrition-ingestion.md](nutrition-ingestion.md) — staging, translation, and Vita's food tables.

@@ -1,6 +1,6 @@
 # Vita Module Contract
 
-> **Status:** Accepted module specification, reconciled with the repository on 2026-12-21.
+> **Status:** Accepted module specification, reconciled with the repository on 2026-12-21 and with the locked Core v2 decisions on 2026-12-25. Core Foundation index: [core-foundation.md](core-foundation.md).
 > **Shipped behavior** is section 2. **Target contracts** are sections 3 through 14. Where they differ, section 2 is what the code does today and the later sections are what new platform work implements.
 > Platform context: [ARCHITECTURE.md](ARCHITECTURE.md). Data ownership: [DATA_MODEL.md](DATA_MODEL.md). Product behavior: [DESIGN.md](../DESIGN.md).
 
@@ -312,7 +312,7 @@ interface AuthorizationRequest {
 }
 ```
 
-`PermissionContract` and `AuthorizationRequest` are exported from `@vita/contracts`. `AuthorizationService` in the API is the only check. `OpenHouseholdPolicy` is the Phase 1 decision. Phase 2 replaces that class. Call sites stay on the service.
+`PermissionContract` and `AuthorizationRequest` are exported from `@vita/contracts`. `AuthorizationService` in the API is the only check. `OpenHouseholdPolicy` is the Phase 1 decision. Core v2 replaces that class with ownership, sharing, access profiles, and delegated management. Internal `<module>:read` / `<module>:write` primitives remain beneath those profiles. Call sites stay on the service.
 
 `AuthorizationService.authorize` takes an `AuthorizationRequest` whose `userId` and `householdId` come from the server session, plus the session's active household. A client `householdId` that differs is rejected. Do not copy a client household id into the request.
 
@@ -324,13 +324,13 @@ interface AuthorizationRequest {
 - `resource.type === 'shopping-item'` and the shopping visibility hook says the caller cannot see it: deny.
 - Otherwise, if `permission` is declared by that enabled module: allow.
 
-That open allow is the Kitchen default. It is not "skip the service". Phase 2 replaces the allow with admin grant and deny, per-user module access, audit logging, and food-log privacy. Phase 3 adds Locked and Hidden on top. Call sites do not change.
+That open allow is the Kitchen default. It is not "skip the service". Core v2 replaces the allow with Personal and Household ownership, sharing, access profiles, delegated management, and mandatory audit. Food Log becomes Personal by default; the migration choice for existing entries is still open. Server admins get no automatic personal-data access and cannot grant it. Phase 3 adds Locked and Hidden on top as device-level UI privacy. Call sites do not change.
 
 Shopping visibility (`HOUSEHOLD`, `PRIVATE`, `SELECTED_USERS`) is Phase 1 and is enforced on every shopping read, write, and check-off. The shopping service owns the rule through `ShoppingItemVisibility` (`SHOPPING_VISIBILITY`). The default binding denies every shopping item until that module replaces it. Other modules do not reimplement the join.
 
-Do not add grant screens, per-user module admin, audit log UI, food-log privacy columns, or lock UI in Phase 1. Do not invent a module-local checker.
+Do not add Core v2 sharing screens, audit-log UI, food-log privacy columns, or lock UI in Phase 1. Do not invent a module-local checker.
 
-Food log Phase 1: every household member can read, edit, and delete every household entry. That any-member write is temporary. Phase 2 adds food-log privacy on `AuthorizationService`. Phase 1 does not add privacy columns to `FoodLogEntry`.
+Food log Phase 1: every household member can read, edit, and delete every household entry. That any-member write is temporary. Core v2 makes Food Log Personal by default on `AuthorizationService`, with explicit sharing and management. The migration choice for existing household-visible entries is still open. Phase 1 does not add privacy columns to `FoodLogEntry`.
 
 ### Calling the service
 
@@ -461,12 +461,12 @@ A module MAY store another module's public id. It MUST NOT add columns to the ot
 
 ## 13. Disabled, locked, and hidden
 
-| State                      | Who                                          | Available?                                      | Shown in nav, drawer, switcher, default lists?                                                                                 |
-| -------------------------- | -------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Disabled for the household | Admin. Phase 1 uses `InstanceModule.enabled` | No. Not for anyone in that household            | No                                                                                                                             |
-| Disabled for one person    | Admin. Phase 2 RBAC                          | No for that person. Unchanged for everyone else | No for that person                                                                                                             |
-| Locked                     | That user. Phase 3. PIN or password          | Only after that user unlocks it this session    | The product may show a locked entry where [UX.md](UX.md) says so. Data stays out of widgets, search, and commands until unlock |
-| Hidden                     | That user. Phase 3                           | Yes, only through the tucked-away private area  | No. Can be combined with Locked                                                                                                |
+| State                      | Who                                                                                  | Available?                                      | Shown in nav, drawer, switcher, default lists?                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Disabled for the household | Admin. Phase 1 uses `InstanceModule.enabled`                                         | No. Not for anyone in that household            | No                                                                                                                             |
+| Disabled for one person    | Later availability control, if added. Household `ADMIN` role scope is still open     | No for that person. Unchanged for everyone else | No for that person                                                                                                             |
+| Locked                     | That user. Phase 3. PIN or password. Device-level UI privacy on top of authorization | Only after that user unlocks it this session    | The product may show a locked entry where [UX.md](UX.md) says so. Data stays out of widgets, search, and commands until unlock |
+| Hidden                     | That user. Phase 3. Device-level UI privacy on top of authorization                  | Yes, only through the tucked-away private area  | No. Can be combined with Locked. Discreet notifications never name a Hidden module                                             |
 
 Disabled keeps data. Hidden is not a household-wide off switch. Locked is not admin disable. A module that is hidden for one person is still a normal module for everyone else.
 

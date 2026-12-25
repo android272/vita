@@ -4,21 +4,22 @@
 
 Vita is a self-hosted personal kitchen and health platform (myvita.dev). It centers on recipes, pantry inventory, meal planning, shopping lists, and food logging, with optional wellness modules. All data stays under the user’s control. The architecture is designed so new modules (and eventually plugins) can be added while sharing a single central database.
 
-The data model is multi-household ready. Phase 1 UI stays single-household. Phase 1 is the web app plus an installable PWA. Product scope is [DESIGN.md](DESIGN.md). Platform contracts are the six docs and the skills indexed below. Read those before starting feature work.
+The data model is multi-household ready. Phase 1 UI stays single-household. Phase 1 is the web app plus an installable PWA. Product scope is [DESIGN.md](DESIGN.md). Core Foundation decisions are indexed in [docs/core-foundation.md](docs/core-foundation.md). Platform contracts are the six docs and the skills indexed below. Read those before starting feature work.
 
 ## Read this before feature work
 
 [DESIGN.md](DESIGN.md) is the product vision, the kitchen and future-module overview, and the roadmap. These files are the platform specs:
 
-| Read                                         | For                                                                      |
-| -------------------------------------------- | ------------------------------------------------------------------------ |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, services, registration, and build waves                          |
-| [docs/DATA_MODEL.md](docs/DATA_MODEL.md)     | Ownership, Prisma layout, shared entities, `FileAsset`, `WorkspaceState` |
-| [docs/MODULES.md](docs/MODULES.md)           | The nine module contracts and the registry that ships today              |
-| [docs/UX.md](docs/UX.md)                     | Navigation, workspaces, and disabled / locked / hidden                   |
-| [docs/UI.md](docs/UI.md)                     | Stone/sand tokens, light / dark / system theme, Lucide icons             |
-| [docs/COMPONENTS.md](docs/COMPONENTS.md)     | Shared UI in `@vita/ui`                                                  |
-| [.cursor/skills/](.cursor/skills/)           | Task rules for Grok Build                                                |
+| Read                                               | For                                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------------------- |
+| [docs/core-foundation.md](docs/core-foundation.md) | Core Foundation index, locked Core v2 decisions, and still-open questions |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)       | Layers, services, registration, and build waves                           |
+| [docs/DATA_MODEL.md](docs/DATA_MODEL.md)           | Ownership, Prisma layout, shared entities, `FileAsset`, `WorkspaceState`  |
+| [docs/MODULES.md](docs/MODULES.md)                 | The nine module contracts and the registry that ships today               |
+| [docs/UX.md](docs/UX.md)                           | Navigation, workspaces, and disabled / locked / hidden                    |
+| [docs/UI.md](docs/UI.md)                           | Stone/sand tokens, light / dark / system theme, Lucide icons              |
+| [docs/COMPONENTS.md](docs/COMPONENTS.md)           | Shared UI in `@vita/ui`                                                   |
+| [.cursor/skills/](.cursor/skills/)                 | Task rules for Grok Build                                                 |
 
 Skills:
 
@@ -33,7 +34,7 @@ Skills:
 
 Operational guides for the code on `main`: [docs/auth.md](docs/auth.md), [docs/data-conventions.md](docs/data-conventions.md), [docs/jobs.md](docs/jobs.md), [docs/production.md](docs/production.md).
 
-When a skill and a spec disagree, the spec wins. When DESIGN.md and a spec disagree about a platform mechanic, the spec wins. When they disagree about product scope or which phase a behavior belongs to, DESIGN.md wins. They were aligned on 2026-12-21.
+When a skill and a spec disagree, the spec wins. When DESIGN.md and a spec disagree about a platform mechanic, the spec wins. When they disagree about product scope or which phase a behavior belongs to, DESIGN.md wins. They were aligned on 2026-12-21 and reconciled with the locked Core v2 decisions on 2026-12-25.
 
 ## Vita Core platform-first rule
 
@@ -42,13 +43,13 @@ Do not implement module-specific infrastructure when an equivalent Vita Core cap
 ## Phase 1 decisions
 
 - **Clients:** Phase 1 is web + PWA. Flutter is deferred and is not part of Phase 1. Do not create `/apps/mobile`.
-- **Household:** The database is multi-household ready. Instance-wide tables (USDA nutrition data, `InstanceSetting`, `InstanceModule`) have no `householdId`. Household-scoped tables (recipes, pantry, meal plans, shopping lists, the household `Food` catalog) carry a required `householdId`, and API queries scope them by the signed-in user's active household. Personal tables (food logs) carry `userId` and are visible to that household in Phase 1. `WorkspaceState` is per user. Phase 1 UI stays single-household: first-run setup creates one default household, new members join it, and a household switcher, invites, and cross-household sharing stay later work. `User.role` is the instance role (instance settings and modules). `HouseholdMember.role` is the role inside one household.
-- **Auth:** Password login is built into Vita (admin and member roles). Sessions are rows in PostgreSQL. The browser gets an httpOnly cookie signed with `SESSION_SECRET`. `User.role` is the instance role and is what module administration checks. `HouseholdMember.role` is the role in the active household stored on the session. SuperTokens is optional and is not required. 2FA is optional later; login factors are the extension point.
+- **Household:** The database is multi-household ready. Instance-wide tables (USDA nutrition data, `InstanceSetting`, `InstanceModule`) have no `householdId`. Household-scoped tables (recipes, pantry, meal plans, shopping lists, the household `Food` catalog) carry a required `householdId`, and API queries scope them by the signed-in user's active household. There are two ownership scopes: Personal and Household. Personal tables carry `userId`. Food logs carry `userId` and are visible to that household in Phase 1. Core v2 makes Food Log Personal by default; the migration choice for existing entries is still open. `createdById` is attribution, not ownership. `WorkspaceState` is per user. Phase 1 UI stays single-household: first-run setup creates one default household, new members join it, and a household switcher, invites, and cross-household sharing stay later work. `User.role` is the instance role (instance settings and modules). `HouseholdMember.role` is the role inside one household. Household `ADMIN` role scope is still open.
+- **Auth:** Password login is built into Vita (admin and member roles). Sessions are rows in PostgreSQL. The browser gets an httpOnly cookie signed with `SESSION_SECRET`. Every person represented in Vita has a User identity, whether or not they can log in. Credentials and sessions are separate from that identity, so a non-login user can activate login later without losing records. `User.role` is the instance role and is what module administration checks. `HouseholdMember.role` is the role in the active household stored on the session. SuperTokens is optional and is not required. 2FA is optional later; login factors are the extension point. Server admins do not receive personal-data access and cannot grant it.
 - **Nutrition:** USDA FoodData Central is the first nutrition source. Import it into PostgreSQL from the bulk download. Do not call USDA, or any nutrition API, at runtime. Custom foods are allowed. Imports use three layers: staging in the source’s own shape, one plain-code translator per source, and Vita’s own food tables (DESIGN.md section 7.1). Recipes, the pantry, and the food log read those tables. Do not build a general-purpose mapping engine or a configuration language for translations. Backend nutrition issues #21–#24 and #52 may start after Wave 1 in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Units:** All units are supported, with a default system (imperial or metric) and overrides at module and recipe level. There is no per-user unit preference in Phase 1.
-- **Permissions:** Build Vita Core `AuthorizationService` and the Permission contract in Phase 1 (Wave 2). Every module, command, widget, API route, search provider, and background job declares permissions and calls that service. Phase 1's Kitchen policy is open: an active member of the active household is allowed the declared actions of enabled modules. The Phase 1 exception is per-item shopping visibility: `HOUSEHOLD` (default), `PRIVATE` (creator only), or `SELECTED_USERS` (a join table of household members), enforced on every shopping read, write, and check-off (DESIGN.md sections 3.4, 6, and 12.1). Phase 2 adds granular admin RBAC (per-user module access, grant and deny), audit logging, and food-log privacy. Phase 3 adds Locked and Hidden. Do not add a second permission system inside a module. Until `AuthorizationService` exists in code, implement that Core service instead of a module-local checker.
-- **Disabled, locked, and hidden:** These are different. **Disabled** is admin-controlled: the module is not available for the whole household (Phase 1 `InstanceModule.enabled`) or, in Phase 2, for specific people. **Locked** is that user's privacy setting (Phase 3): their PIN or password is required to open the module, including on an already unlocked device. **Hidden** is that user's privacy setting (Phase 3): the module is not shown in main nav, the app drawer, the switcher, or default lists, and is reached only through a tucked-away private area. Hidden can be combined with Locked. Do not build Locked or Hidden in Phase 1. Do not treat a user's hidden module as disabled for the household.
-- **Editing:** Everyone in the household can edit and delete shared items they are allowed to see, including other members’ food log entries. A shopping item set to `PRIVATE` or `SELECTED_USERS` is editable only by the members that visibility allows (DESIGN.md 3.4).
+- **Permissions:** Build Vita Core `AuthorizationService` and the Permission contract in Phase 1 (Wave 2). Every module, command, widget, API route, search provider, and background job declares permissions and calls that service. Phase 1's Kitchen policy is open: an active member of the active household is allowed the declared actions of enabled modules. The Phase 1 exception is per-item shopping visibility: `HOUSEHOLD` (default), `PRIVATE` (creator only), or `SELECTED_USERS` (a join table of household members), enforced on every shopping read, write, and check-off (DESIGN.md sections 3.4, 6, and 12.1). Core v2 replaces that open policy with Personal and Household ownership, sharing, access profiles, and delegated management, plus mandatory audit. Internal `<module>:read` / `<module>:write` primitives remain beneath user-facing profiles. Food Log becomes Personal by default. Server admins cannot grant personal-data access. Phase 3 adds Locked and Hidden as device-level UI privacy on top of authorization. Do not add a second permission system inside a module. Until `AuthorizationService` exists in code, implement that Core service instead of a module-local checker. Do not invent answers to the open questions in [docs/open-questions.md](docs/open-questions.md).
+- **Disabled, locked, and hidden:** These are different. **Disabled** is admin-controlled: the module is not available for the whole household (Phase 1 `InstanceModule.enabled`). **Locked** is that user's device-level UI privacy (Phase 3), layered on authorization: their PIN or password is required to open the module, including on an already unlocked device. **Hidden** is that user's device-level UI privacy (Phase 3), layered on authorization: the module is not shown in main nav, the app drawer, the switcher, or default lists, and is reached only through a tucked-away private area. Hidden can be combined with Locked. Discreet notifications never name a Hidden module. Do not build Locked or Hidden in Phase 1. Do not treat a user's hidden module as disabled for the household.
+- **Editing:** In Phase 1, everyone in the household can edit and delete shared items they are allowed to see, including other members’ food log entries. A shopping item set to `PRIVATE` or `SELECTED_USERS` is editable only by the members that visibility allows (DESIGN.md 3.4). Core v2 makes Food Log Personal by default, with explicit sharing and management. A private household record stays household-owned; only its privacy controller or an explicitly authorized delegate changes visibility.
 - **Shopping → pantry:** Bought shopping items are added to the pantry by default via the versioned event `shopping.item.purchased`. Shopping does not import Pantry or write pantry tables. A household setting toggles restock off. The default is on. A shopper can skip one item.
 - **Workspace:** Core stores `WorkspaceState` per user (open tabs, filters, selected records, scroll and view). Short-lived non-sensitive unsaved form drafts may use `sessionStorage`. Never `localStorage`.
 - **Files:** Uploads and photos go through the Core `FileAsset` service. Modules do not build their own upload stack.
@@ -60,7 +61,7 @@ Do not implement module-specific infrastructure when an equivalent Vita Core cap
 - User owns and controls all data.
 - Scope data for multiple households now. Keep Phase 1 UI on one default household. Do not add a household switcher, invites, or cross-household privacy UI in Phase 1.
 - Modules access shared data through a clear service layer (no data silos). Bought shopping items restock the pantry by default through `shopping.item.purchased`.
-- Phase 1 calls `AuthorizationService` with an open household-member policy and enforces shopping-item visibility. Phase 1 does not add food-log privacy columns, grant screens, or Locked / Hidden UI. Phase 2 adds granular admin RBAC, audit logging, and food-log privacy. Phase 3 adds Locked and Hidden.
+- Phase 1 calls `AuthorizationService` with an open household-member policy and enforces shopping-item visibility. Phase 1 does not add food-log privacy columns, Core v2 sharing screens, or Locked / Hidden UI. Core v2 adds ownership, sharing, access profiles, delegated management, mandatory audit, and Food Log as Personal by default. Phase 3 adds Locked and Hidden as device-level UI privacy on top of authorization.
 - Self-hosted first. No required cloud account or external service.
 - Kitchen features must remain useful even if every health module is disabled.
 
@@ -96,7 +97,7 @@ Do not implement module-specific infrastructure when an equivalent Vita Core cap
 - Feature flags control which modules are enabled for the household. Disabled, Locked, and Hidden are not the same flag.
 - Prefer extending shared entities over creating private data stores.
 - Design new modules so they could later be extracted as plugins.
-- Instance-wide tables have no `householdId`. Household-scoped tables carry a required `householdId` and are queried for the signed-in user's active household. Personal tables such as food log entries carry `userId` and are visible to that household in Phase 1. Do not scope shared kitchen records by user. Shopping list rows stay household-scoped; Phase 1 also filters them by per-item visibility (`HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`) on every read, write, and check-off.
+- Instance-wide tables have no `householdId`. Household-scoped tables carry a required `householdId` and are queried for the signed-in user's active household. Personal tables carry `userId`. Food log entries carry `userId` and are visible to that household in Phase 1; Core v2 makes Food Log Personal by default. `createdById` is attribution, not ownership. Do not scope shared kitchen records by user. Shopping list rows stay household-scoped; Phase 1 also filters them by per-item visibility (`HOUSEHOLD`, `PRIVATE`, or `SELECTED_USERS`) on every read, write, and check-off.
 - A module may change only its own `prisma/schema/<moduleId>.prisma`. Core owns `core.prisma` and the single migration runner. Modules do not write each other's tables.
 - Bought shopping items publish `shopping.item.purchased`. Households can turn restock off. The default is on.
 
@@ -112,10 +113,11 @@ Do not implement module-specific infrastructure when an equivalent Vita Core cap
 ## Privacy & Permissions
 
 - Phase 1 builds `AuthorizationService` and calls it from every module, command, widget, API route, search provider, and background job. The Phase 1 policy allows active household members to use enabled kitchen modules. Shopping items the member cannot see are excluded.
-- Phase 1 does not add grant/deny screens, per-user module admin, audit logging, food-log privacy columns, Locked modules, or Hidden modules.
-- Phase 2 adds granular admin RBAC, audit logging of sensitive actions, and privacy options for the food log. Per-person admin disable is this phase.
-- Phase 3 adds Locked modules (that user's PIN or password) and Hidden modules (tucked away, combinable with Locked).
+- Phase 1 does not add Core v2 sharing screens, audit logging, food-log privacy columns, Locked modules, or Hidden modules.
+- Core v2 adds Personal and Household ownership, sharing, access profiles, delegated management, mandatory audit, Standard / Sensitive record-level sensitivity, and Food Log as Personal by default. Server admins get no automatic personal-data access and cannot grant it. Users may hide the audit-history interface without disabling logging.
+- Phase 3 adds Locked modules (that user's PIN or password) and Hidden modules (tucked away, combinable with Locked) as device-level UI privacy on top of authorization. Discreet notifications never name a Hidden module.
 - Once those controls exist, do not bypass them.
+- Still open, and not to be invented: guardianship versus subject-restriction precedence, household audit visibility, household `ADMIN` role scope, lifecycle retention/recovery/departure policies, and the Food Log migration choice.
 
 ## Testing
 
@@ -136,7 +138,7 @@ Do not implement module-specific infrastructure when an equivalent Vita Core cap
 - Do not require a cloud account or external service for core functionality.
 - Do not call USDA or any other nutrition service at runtime. Import nutrition data into PostgreSQL.
 - Do not create data silos between modules.
-- Do not skip `AuthorizationService` at a module boundary, and do not add a module-local permission system. Do not add Phase 2 grant screens, food-log privacy, or Phase 3 locks in Phase 1. Do not bypass shopping visibility.
+- Do not skip `AuthorizationService` at a module boundary, and do not add a module-local permission system. Do not add Core v2 sharing screens, food-log privacy, or Phase 3 locks in Phase 1. Do not bypass shopping visibility. Do not invent product policy for the open Core v2 questions.
 - Do not add Flutter or create `/apps/mobile` in Phase 1.
 - Do not require SuperTokens for login.
 - Do not add voting or ratings in Phase 1.
