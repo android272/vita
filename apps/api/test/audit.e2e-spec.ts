@@ -412,6 +412,54 @@ describe('mandatory audit and access history', () => {
           event.resourceType === 'recipe' && event.actorUserId === memberId,
       ),
     ).toBe(false);
+    expect(
+      events.some(
+        (event) =>
+          event.resourceType === 'user' &&
+          event.ownerUserId === cookId &&
+          event.actorUserId !== cookId,
+      ),
+    ).toBe(true);
+  });
+
+  it('shows an admin password reset in the affected user access history', async () => {
+    const resetRows = await prisma.auditEvent.findMany({
+      where: {
+        resourceId: cookId,
+        action: 'ADMIN_ACTION',
+        ownerUserId: cookId,
+      },
+    });
+    const resetRow = resetRows.find(
+      (row) =>
+        row.metadata !== null &&
+        typeof row.metadata === 'object' &&
+        !Array.isArray(row.metadata) &&
+        row.metadata.adminAction === 'password_reset',
+    );
+    expect(resetRow?.actorUserId).toBe(adminId);
+    expect(resetRow?.metadata).toMatchObject({ adminAction: 'password_reset' });
+
+    const history = await request(app.getHttpServer())
+      .get('/audit/history')
+      .set('Cookie', cookCookie);
+    expect(history.status).toBe(200);
+    const events = history.body.events as Array<{
+      id: string;
+      actorUserId: string | null;
+      ownerUserId: string | null;
+      resourceId: string | null;
+      action: string;
+    }>;
+    expect(
+      events.some(
+        (event) =>
+          event.id === resetRow?.id &&
+          event.actorUserId === adminId &&
+          event.ownerUserId === cookId &&
+          event.action === 'ADMIN_ACTION',
+      ),
+    ).toBe(true);
   });
 
   it('re-checks authorization when navigating from an audit entry', async () => {

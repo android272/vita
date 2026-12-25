@@ -4,7 +4,12 @@ import type { EventContract } from './event.js';
  * `shopping.item.purchased` version 1 (docs/MODULES.md section 9.1).
  * `foodId`, `locationId`, and `expiryDate` are nullable. Every other field is
  * required. `expiryDate` is an optional `YYYY-MM-DD` restock hint from check-off.
+ *
+ * PRIVATE and SELECTED_USERS purchases keep this schema. Shopping writes
+ * `name` as `SHOPPING_PRIVATE_EVENT_NAME`, clears item details, and sets
+ * `restockRequested` to false so pantry never stores the hidden name.
  */
+export const SHOPPING_PRIVATE_EVENT_NAME = 'private-item';
 export const SHOPPING_ITEM_PURCHASED_FIELDS = [
   'eventId',
   'householdId',

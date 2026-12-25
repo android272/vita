@@ -105,6 +105,7 @@ export class UsersService {
               resourceId: user.id,
               moduleId: 'core',
               householdId: household.id,
+              ownerUserId: user.id,
               context: 'ADMIN',
               metadata: { adminAction: 'create_user', role: user.role },
             },
@@ -185,6 +186,7 @@ export class UsersService {
             resourceType: 'user',
             resourceId: updated.id,
             moduleId: 'core',
+            ownerUserId: updated.id,
             context: 'ADMIN',
             metadata: { adminAction: 'update_user', role: updated.role },
           },
@@ -238,6 +240,7 @@ export class UsersService {
             resourceType: 'user',
             resourceId: updated.id,
             moduleId: 'core',
+            ownerUserId: updated.id,
             context: 'ADMIN',
             metadata: { adminAction: 'deactivate_user' },
           },
@@ -258,6 +261,7 @@ export class UsersService {
         resourceType: 'user',
         resourceId: user.id,
         moduleId: 'core',
+        ownerUserId: user.id,
         context: 'ADMIN',
         metadata: { adminAction: 'reactivate_user' },
       });
@@ -283,6 +287,14 @@ export class UsersService {
       displayName: existing.displayName,
     });
     const passwordHash = await this.passwords.hash(resolved.password);
+    if (this.audit === undefined) {
+      throw new Error('Password reset requires AuditService.');
+    }
+    if (actorUserId === undefined || actorUserId.trim() === '') {
+      throw new Error('Password reset requires an acting admin.');
+    }
+    const audit = this.audit;
+    const actorId = actorUserId;
 
     await this.prisma.$transaction(async (tx) => {
       const current = await tx.user.findUnique({ where: { id: userId } });
@@ -298,20 +310,19 @@ export class UsersService {
         where: { userId, revokedAt: null },
         data: { revokedAt: now },
       });
-      if (this.audit !== undefined && actorUserId !== undefined) {
-        await this.audit.record(
-          {
-            actor: { userId: actorUserId, kind: 'USER' },
-            action: 'ADMIN_ACTION',
-            resourceType: 'user',
-            resourceId: userId,
-            moduleId: 'core',
-            context: 'ADMIN',
-            metadata: { adminAction: 'password_reset' },
-          },
-          tx,
-        );
-      }
+      await audit.record(
+        {
+          actor: { userId: actorId, kind: 'USER' },
+          action: 'ADMIN_ACTION',
+          resourceType: 'user',
+          resourceId: userId,
+          moduleId: 'core',
+          ownerUserId: userId,
+          context: 'ADMIN',
+          metadata: { adminAction: 'password_reset' },
+        },
+        tx,
+      );
     });
 
     const result: PasswordResetResult = { user: toUserAccount(existing) };

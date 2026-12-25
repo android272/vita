@@ -30,6 +30,7 @@ export {
 export {
   SHOPPING_ITEM_PURCHASED_EVENT,
   SHOPPING_ITEM_PURCHASED_FIELDS,
+  SHOPPING_PRIVATE_EVENT_NAME,
   type ShoppingItemPurchasedPayload,
 } from './shopping-item-purchased.js';
 export {

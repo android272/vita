@@ -350,6 +350,21 @@ describe('Prisma migrations', () => {
     expect(sql).not.toContain('"updatedAt"');
     expect(sql).not.toContain('"deletedAt"');
   });
+
+  it('makes existing food log photos personal to the entry user', () => {
+    const sql = readFileSync(
+      join(
+        migrationsDir,
+        '20261225120000_food_log_photos_personal',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain('UPDATE "FileAsset"');
+    expect(sql).toContain('FROM "FoodLogEntry"');
+    expect(sql).toContain('entry."photoAssetId" = asset.id');
+    expect(sql).toContain('entry."userId"');
+  });
 });
 
 function modelBlock(schema: string, name: string): string {
