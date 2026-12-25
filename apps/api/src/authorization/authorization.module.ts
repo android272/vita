@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { AuthModule } from '../auth/auth.module.js';
 import { ShoppingItemVisibilityService } from '../modules/shopping/shopping-item-visibility.service.js';
 import { ShoppingVisibilityModule } from '../modules/shopping/shopping-visibility.module.js';
 import { RegistryModule } from '../registry/registry.module.js';
@@ -30,9 +29,11 @@ import { SHOPPING_VISIBILITY } from './shopping-visibility.js';
  * Core v2 policy evaluates ownership, sharing, and management from the
  * database on every request. Kitchen call sites that omit ownership keep
  * the collaborative household default.
+ * This module does not import `AuthModule`. Job and worker contexts load
+ * authorization without `SESSION_SECRET`. Session cookies stay on `AuthModule`.
  */
 @Module({
-  imports: [AuthModule, RegistryModule, ShoppingVisibilityModule],
+  imports: [RegistryModule, ShoppingVisibilityModule],
   controllers: [AuthorizationController],
   providers: [
     RegistryModuleAccess,
