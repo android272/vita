@@ -57,6 +57,7 @@ Core owns mechanisms. It stays domain-neutral except for the shared household se
 - `FileAsset` for uploads and photos.
 - Mandatory audit logging. The access-history interface may be hidden; logging cannot be disabled.
 - Record-level sensitivity (Standard and Sensitive). Field-level sensitivity is later.
+- Privacy notifications. Delivery re-authorizes every notification and keeps discreet previews free of private or Sensitive content.
 
 ### 3.2 Modules
 
@@ -90,20 +91,21 @@ Details and the no-cross-write rule are in [DATA_MODEL.md](DATA_MODEL.md).
 
 ## 5. Platform services
 
-| Service                  | Core responsibility                        | Module integration                          |
-| ------------------------ | ------------------------------------------ | ------------------------------------------- |
-| Identity                 | Principal and active household             | Read the trusted request context            |
-| Authorization            | Evaluate the Permission contract           | Declare permissions and call the service    |
-| Module registry          | Discover manifests and enablement          | Ship a manifest. Do not edit a Core id list |
-| Navigation and workspace | Shell and `WorkspaceState`                 | Register routes and a workspace serializer  |
-| Commands                 | Discover, authorize, dispatch              | Register definitions and handlers           |
-| Widgets                  | Placement and access-aware rendering       | Register definitions and data providers     |
-| Search                   | Match and rank across providers            | Register providers that pre-filter          |
-| Settings                 | Resolve instance, household, module, user  | Declare keys, types, defaults               |
-| Events                   | Route versioned events                     | Publish and subscribe by contract           |
-| Jobs                     | BullMQ queues, retries, idempotency        | Register processors with an auth rule       |
-| Files                    | `FileAsset` upload and download            | Store asset ids only                        |
-| Observability            | Logs and request ids. No product telemetry | Do not log health content or secrets        |
+| Service                  | Core responsibility                        | Module integration                           |
+| ------------------------ | ------------------------------------------ | -------------------------------------------- |
+| Identity                 | Principal and active household             | Read the trusted request context             |
+| Authorization            | Evaluate the Permission contract           | Declare permissions and call the service     |
+| Module registry          | Discover manifests and enablement          | Ship a manifest. Do not edit a Core id list  |
+| Navigation and workspace | Shell and `WorkspaceState`                 | Register routes and a workspace serializer   |
+| Commands                 | Discover, authorize, dispatch              | Register definitions and handlers            |
+| Widgets                  | Placement and access-aware rendering       | Register definitions and data providers      |
+| Search                   | Match and rank across providers            | Register providers that pre-filter           |
+| Settings                 | Resolve instance, household, module, user  | Declare keys, types, defaults                |
+| Events                   | Route versioned events                     | Publish and subscribe by contract            |
+| Jobs                     | BullMQ queues, retries, idempotency        | Register processors with an auth rule        |
+| Files                    | `FileAsset` upload and download            | Store asset ids only                         |
+| Notifications            | Re-authorize and deliver discreet previews | Declare eligible events and call the service |
+| Observability            | Logs and request ids. No product telemetry | Do not log health content or secrets         |
 
 An in-process event dispatch plus BullMQ is enough. Do not add a broker.
 

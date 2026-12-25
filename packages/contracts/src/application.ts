@@ -1,5 +1,6 @@
 import type { CommandContract } from './command.js';
 import type { ModuleEventDeclarations } from './event.js';
+import type { ModuleNotificationDeclarations } from './notification.js';
 import type { SearchContract } from './search.js';
 import type { RecordSensitivity } from './sensitivity.js';
 import type { SettingsContract } from './settings.js';
@@ -108,6 +109,11 @@ export interface ApplicationContract {
   searchProviders: readonly SearchContract[];
   settings: readonly SettingsContract[];
   events: ModuleEventDeclarations;
+  /**
+   * Events this module considers eligible for notification.
+   * Empty means the module has not declared any. Core does not invent defaults.
+   */
+  notifications: ModuleNotificationDeclarations;
 }
 
 /** Parsed `module.json`. The same shape as `ApplicationContract`. */

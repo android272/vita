@@ -79,6 +79,13 @@ export {
   sensitivityRank,
   type RecordSensitivity,
 } from './sensitivity.js';
+export {
+  NOTIFICATION_PREVIEW_KINDS,
+  isNotificationPreviewKind,
+  type ModuleNotificationDeclarations,
+  type NotificationEventDeclaration,
+  type NotificationPreviewKind,
+} from './notification.js';
 export { type PersistenceContract } from './persistence.js';
 export { type SearchContract } from './search.js';
 export {

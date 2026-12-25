@@ -309,5 +309,6 @@ function manifest(
     searchProviders: [],
     settings: [setting],
     events: { publishes: [], subscribes: [] },
+    notifications: { events: [] },
   };
 }

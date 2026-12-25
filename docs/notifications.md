@@ -121,3 +121,29 @@ Each module should declare:
 
 Core owns delivery preferences and delivery mechanisms; modules define
 domain relevance.
+
+## 10. Shipped Core service
+
+`NotificationService` is the Core delivery path. A module declares
+eligible events on `notifications.events` in `module.json`. An omitted
+list is empty. Core does not invent per-module notification defaults,
+digest policy, or preference screens.
+
+Enqueue stores identifiers only: recipient, household, module,
+permission, event name, event id, and optional resource type and id.
+Preview titles and record bodies are not stored.
+
+`GET /notifications` is in-app delivery. Each row is re-authorized
+against current `AuthorizationService` facts, including ownership,
+sharing, privacy-controller rules, and record-level sensitivity. If the
+recipient can no longer open the module or record, the notification is
+dropped and protected content is not returned.
+
+Discreet previews use the generic title `Vita` and never include private
+or Sensitive record content. A Hidden module is never named. Locked
+modules stay discreet until that user unlocks them. Disabled modules
+drop. Locked and Hidden remain that user's device-level UI privacy on
+top of authorization.
+
+The event bus is unchanged. Modules call `NotificationService` when they
+choose to queue a declared event.

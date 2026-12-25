@@ -38,6 +38,7 @@ describe('parseModuleManifest', () => {
       searchProviders: [],
       settings: [],
       events: { publishes: [], subscribes: [] },
+      notifications: { events: [] },
     });
   });
 

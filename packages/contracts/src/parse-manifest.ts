@@ -37,6 +37,11 @@ import {
   type JsonValue,
 } from './json.js';
 import { ModuleManifestParseError } from './manifest-error.js';
+import {
+  NOTIFICATION_PREVIEW_KINDS,
+  type ModuleNotificationDeclarations,
+  type NotificationEventDeclaration,
+} from './notification.js';
 import type { SearchContract } from './search.js';
 import {
   RECORD_SENSITIVITIES,
@@ -74,7 +79,11 @@ const MANIFEST_FIELDS = new Set([
   'searchProviders',
   'settings',
   'events',
+  'notifications',
 ]);
+
+const NOTIFICATION_OBJECT_FIELDS = new Set(['events']);
+const NOTIFICATION_EVENT_FIELDS = new Set(['name', 'preview']);
 
 const ROUTE_FIELDS = new Set([
   'id',
@@ -221,6 +230,11 @@ export function parseModuleManifest(
       declared,
     ),
     events: parseEvents(optionalValue(record, 'events'), source, id),
+    notifications: parseNotifications(
+      optionalValue(record, 'notifications'),
+      source,
+      id,
+    ),
   };
 }
 
@@ -1028,6 +1042,58 @@ function parseEventList(
     });
   }
   return events;
+}
+
+function parseNotifications(
+  value: unknown,
+  source: string,
+  moduleId: string,
+): ModuleNotificationDeclarations {
+  if (value === undefined) {
+    return { events: [] };
+  }
+  const record = parseRecord(
+    value,
+    source,
+    'notifications must be an object with events.',
+  );
+  rejectUnknown(record, NOTIFICATION_OBJECT_FIELDS, source, 'notifications');
+  const records = parseRecordArray(
+    requireKey(record, 'events', source, 'notifications'),
+    source,
+    'notifications.events',
+  );
+  const events: NotificationEventDeclaration[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < records.length; index += 1) {
+    const item = requireItem(records, index, source, 'notifications.events');
+    const where = `notifications.events[${index}]`;
+    rejectUnknown(item, NOTIFICATION_EVENT_FIELDS, source, where);
+    const name = requireKey(item, 'name', source, where);
+    if (typeof name !== 'string' || !isEventNameForModule(moduleId, name)) {
+      throw new ModuleManifestParseError(
+        source,
+        `${where}.name ${JSON.stringify(name)} must be a dotted name starting with "${moduleId}.".`,
+      );
+    }
+    if (seen.has(name)) {
+      throw new ModuleManifestParseError(
+        source,
+        `${where}.name "${name}" is listed more than once.`,
+      );
+    }
+    seen.add(name);
+    const preview = hasOwn(item, 'preview')
+      ? parseEnum(
+          item.preview,
+          NOTIFICATION_PREVIEW_KINDS,
+          source,
+          `${where}.preview`,
+        )
+      : 'identifiers-only';
+    events.push({ name, preview });
+  }
+  return { events };
 }
 
 function parseOptionalParent(

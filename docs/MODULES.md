@@ -32,28 +32,29 @@ This is the Phase 1 registry on `main`. It is not a plugin loader. External pack
 
 `ModuleManifest` is `ApplicationContract` in `@vita/contracts` (`packages/contracts`). `parseModuleManifest` reads it. `GET /modules` returns `ModuleSummary` from `@vita/types`, including `icon`, `categories`, `aliases`, route summaries, and setting summaries. It does not return command, widget, or search contracts. Those stay on their own routes.
 
-| Field                  | Required | When omitted                            | Meaning                                                                                             |
-| ---------------------- | -------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `id`                   | yes      |                                         | Stable id. Lowercase kebab-case, at most 64 characters. Used in URLs and `InstanceModule.moduleId`. |
-| `name`                 | yes      |                                         | Name shown to people.                                                                               |
-| `description`          | yes      |                                         | What the module is for.                                                                             |
-| `version`              | yes      |                                         | `major.minor.patch`.                                                                                |
-| `platformVersion`      | no       | `"1"`                                   | Vita Core contract version. Any other value fails startup.                                          |
-| `icon`                 | no       | `"box"`                                 | Lucide icon name in kebab-case, such as `book-open`.                                                |
-| `defaultEnabled`       | no       | `false`                                 | Initial `InstanceModule.enabled` when that row does not exist yet.                                  |
-| `categories`           | no       | `[]`                                    | Discovery categories, lowercase kebab-case.                                                         |
-| `aliases`              | no       | `[]`                                    | Alternate names and phrases used in search.                                                         |
-| `permissions`          | no       | `[]`                                    | Internal primitives such as `food_log:read` or `camera`. Duplicates are rejected.                   |
-| `defaultSensitivity`   | no       | `"STANDARD"`                            | Sensitivity applied to new records. Must be at least `mandatorySensitivity`.                        |
-| `mandatorySensitivity` | no       | `"STANDARD"`                            | Lowest sensitivity a user may set. Users may raise a record; they cannot go below this level.       |
-| `capabilities`         | no       | `[]`                                    | Optional user-facing actions mapped onto declared permission primitives.                            |
-| `accessProfiles`       | no       | `[]`                                    | Optional user-facing profiles mapped onto `capabilities`.                                           |
-| `routes`               | no       | `[]`                                    | Route declarations. See section 3.                                                                  |
-| `commands`             | no       | `[]`                                    | Command declarations. See section 6.                                                                |
-| `widgets`              | no       | `[]`                                    | Widget declarations. See section 7.                                                                 |
-| `searchProviders`      | no       | `[]`                                    | Search providers. See section 10.                                                                   |
-| `settings`             | no       | `[]`                                    | Setting declarations. See section 11.                                                               |
-| `events`               | no       | `{ "publishes": [], "subscribes": [] }` | Event contracts. See section 9.                                                                     |
+| Field                  | Required | When omitted                            | Meaning                                                                                                              |
+| ---------------------- | -------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `id`                   | yes      |                                         | Stable id. Lowercase kebab-case, at most 64 characters. Used in URLs and `InstanceModule.moduleId`.                  |
+| `name`                 | yes      |                                         | Name shown to people.                                                                                                |
+| `description`          | yes      |                                         | What the module is for.                                                                                              |
+| `version`              | yes      |                                         | `major.minor.patch`.                                                                                                 |
+| `platformVersion`      | no       | `"1"`                                   | Vita Core contract version. Any other value fails startup.                                                           |
+| `icon`                 | no       | `"box"`                                 | Lucide icon name in kebab-case, such as `book-open`.                                                                 |
+| `defaultEnabled`       | no       | `false`                                 | Initial `InstanceModule.enabled` when that row does not exist yet.                                                   |
+| `categories`           | no       | `[]`                                    | Discovery categories, lowercase kebab-case.                                                                          |
+| `aliases`              | no       | `[]`                                    | Alternate names and phrases used in search.                                                                          |
+| `permissions`          | no       | `[]`                                    | Internal primitives such as `food_log:read` or `camera`. Duplicates are rejected.                                    |
+| `defaultSensitivity`   | no       | `"STANDARD"`                            | Sensitivity applied to new records. Must be at least `mandatorySensitivity`.                                         |
+| `mandatorySensitivity` | no       | `"STANDARD"`                            | Lowest sensitivity a user may set. Users may raise a record; they cannot go below this level.                        |
+| `capabilities`         | no       | `[]`                                    | Optional user-facing actions mapped onto declared permission primitives.                                             |
+| `accessProfiles`       | no       | `[]`                                    | Optional user-facing profiles mapped onto `capabilities`.                                                            |
+| `routes`               | no       | `[]`                                    | Route declarations. See section 3.                                                                                   |
+| `commands`             | no       | `[]`                                    | Command declarations. See section 6.                                                                                 |
+| `widgets`              | no       | `[]`                                    | Widget declarations. See section 7.                                                                                  |
+| `searchProviders`      | no       | `[]`                                    | Search providers. See section 10.                                                                                    |
+| `settings`             | no       | `[]`                                    | Setting declarations. See section 11.                                                                                |
+| `events`               | no       | `{ "publishes": [], "subscribes": [] }` | Event contracts. See section 9.                                                                                      |
+| `notifications`        | no       | `{ "events": [] }`                      | Events eligible for Core notification delivery. Empty means none declared. See [notifications.md](notifications.md). |
 
 A v1 manifest that only has `id`, `name`, `description`, `version`, and `permissions` still loads. Omission uses the default. An empty string or a wrong type is an error. Unknown fields, including unknown fields inside a declaration, are rejected so a typo is not dropped.
 
