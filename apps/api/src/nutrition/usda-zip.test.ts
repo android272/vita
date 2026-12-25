@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   extractUsdaZip,
   listUsdaZipEntries,
+  missingUsdaRequiredCsvFiles,
   UsdaZipError,
 } from './usda-zip.js';
 import { writeStoredZip } from './usda-zip-write.js';
@@ -47,6 +48,19 @@ describe('USDA zip extract', () => {
     await expect(extractUsdaZip(zip, destination)).rejects.toThrow(
       /outside the extract directory|not a safe relative path/,
     );
+  });
+
+  it('reports required CSV files missing from an incomplete archive', () => {
+    const zip = writeStoredZip({
+      'foundation/nutrient.csv': 'id\n1\n',
+      'foundation/measure_unit.csv': 'id\n1\n',
+      'foundation/food_category.csv': 'id\n1\n',
+    });
+    expect(missingUsdaRequiredCsvFiles(zip)).toEqual([
+      'food.csv',
+      'food_nutrient.csv',
+      'food_portion.csv',
+    ]);
   });
 
   it('rejects an absolute zip entry', async () => {

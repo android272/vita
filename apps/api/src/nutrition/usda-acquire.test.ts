@@ -1,10 +1,21 @@
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { UsdaAcquireService } from './usda-acquire.service.js';
 import type { UsdaBulkImportResult } from './usda-bulk-import.service.js';
-import { FileUsdaDownloadFetcher } from './usda-download.js';
+import {
+  downloadCompleteUsdaZip,
+  FileUsdaDownloadFetcher,
+  type UsdaDownloadFetcher,
+} from './usda-download.js';
 import { writeStoredZip } from './usda-zip-write.js';
 import { usdaFixtureFiles } from './usda-fixture.js';
 
@@ -93,7 +104,70 @@ describe('USDA acquire', () => {
     ).rejects.toThrow(/translation failed/);
     await expect(access(workDir)).rejects.toThrow();
   });
+
+  it('retries an incomplete USDA zip and imports once a complete archive arrives', async () => {
+    const incompleteZip = await writeIncompleteZip();
+    const completeZip = await writeFixtureZip();
+    const workDir = await mkdtemp(join(tmpdir(), 'vita-acquire-'));
+    created.push(workDir);
+    const fetcher = new SequenceUsdaDownloadFetcher([
+      incompleteZip,
+      completeZip,
+    ]);
+    const service = new UsdaAcquireService(
+      {
+        importFromPath: async () => successResult(),
+      } as never,
+      fetcher,
+    );
+
+    await service.acquire({
+      source: 'download',
+      datasetId: 'foundation',
+      datasetVersion: 'fixture',
+      downloadUrl: 'https://example.test/foundation.zip',
+      zipPath: null,
+      workDir,
+      includeBranded: false,
+      keepStaging: false,
+    });
+    expect(fetcher.calls).toBe(2);
+    await expect(access(workDir)).rejects.toThrow();
+  });
+
+  it('fails after the maximum incomplete USDA zip retries', async () => {
+    const incompleteZip = await writeIncompleteZip();
+    const destinationDir = await mkdtemp(join(tmpdir(), 'vita-download-'));
+    created.push(destinationDir);
+    const destination = join(destinationDir, 'dataset.zip');
+    const fetcher = new SequenceUsdaDownloadFetcher([incompleteZip]);
+
+    await expect(
+      downloadCompleteUsdaZip(
+        fetcher,
+        'https://example.test/foundation.zip',
+        destination,
+        { delayMs: 0 },
+      ),
+    ).rejects.toThrow(
+      /incomplete archive after 5 attempts.*Retry the download, or upload the official USDA zip/,
+    );
+    expect(fetcher.calls).toBe(5);
+  });
 });
+
+class SequenceUsdaDownloadFetcher implements UsdaDownloadFetcher {
+  calls = 0;
+
+  constructor(private readonly paths: readonly string[]) {}
+
+  async download(_url: string, destination: string): Promise<void> {
+    const source =
+      this.paths[Math.min(this.calls, this.paths.length - 1)] ?? '';
+    this.calls += 1;
+    await writeFile(destination, await readFile(source));
+  }
+}
 
 async function writeFixtureZip(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'vita-fixture-zip-'));
@@ -106,6 +180,22 @@ async function writeFixtureZip(): Promise<string> {
   const zipPath = join(directory, 'dataset.zip');
   await mkdir(directory, { recursive: true });
   await writeFile(zipPath, writeStoredZip(zipFiles));
+  return zipPath;
+}
+
+async function writeIncompleteZip(): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'vita-incomplete-zip-'));
+  created.push(directory);
+  const files = usdaFixtureFiles();
+  const zipPath = join(directory, 'dataset.zip');
+  await writeFile(
+    zipPath,
+    writeStoredZip({
+      'usda-sample/nutrient.csv': files['nutrient.csv'] ?? '',
+      'usda-sample/measure_unit.csv': files['measure_unit.csv'] ?? '',
+      'usda-sample/food_category.csv': files['food_category.csv'] ?? '',
+    }),
+  );
   return zipPath;
 }
 

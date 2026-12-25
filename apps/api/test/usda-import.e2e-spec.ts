@@ -147,7 +147,6 @@ describe('USDA bulk import', () => {
     expect(stored.usdaBrandedFoods).toEqual([]);
     expect(stored.usdaFoods.map((row) => row.dataType).sort()).toEqual([
       'foundation_food',
-      'sample_food',
       'sr_legacy_food',
     ]);
 

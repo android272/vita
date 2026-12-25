@@ -1,12 +1,15 @@
 import { createWriteStream } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
 import {
+  missingUsdaRequiredCsvFiles,
   USDA_ZIP_MAX_COMPRESSED_BYTES,
   USDA_ZIP_MAX_COMPRESSED_LABEL,
 } from './usda-zip.js';
 
 export const USDA_DOWNLOAD_FETCHER = 'USDA_DOWNLOAD_FETCHER';
+export const USDA_DOWNLOAD_MAX_ATTEMPTS = 5;
+export const USDA_DOWNLOAD_RETRY_DELAY_MS = 200;
 
 export interface UsdaDownloadFetcher {
   download(url: string, destination: string): Promise<void>;
@@ -28,7 +31,11 @@ export class HttpUsdaDownloadFetcher implements UsdaDownloadFetcher {
       response = await fetch(url, {
         method: 'GET',
         redirect: 'follow',
-        headers: { Accept: 'application/zip,application/octet-stream' },
+        headers: {
+          Accept: 'application/zip,application/octet-stream',
+          'Cache-Control': 'no-cache',
+          Pragma: 'no-cache',
+        },
       });
     } catch (error: unknown) {
       const detail = error instanceof Error ? error.message : 'network error';
@@ -93,7 +100,6 @@ export class FileUsdaDownloadFetcher implements UsdaDownloadFetcher {
         `No fixture zip is registered for ${url}.`,
       );
     }
-    const { readFile } = await import('node:fs/promises');
     const bytes = await readFile(source);
     if (bytes.length > USDA_ZIP_MAX_COMPRESSED_BYTES) {
       throw new NutritionIngestionError(
@@ -102,6 +108,59 @@ export class FileUsdaDownloadFetcher implements UsdaDownloadFetcher {
     }
     await writeFile(destination, bytes);
   }
+}
+
+export interface UsdaDownloadRetryOptions {
+  maxAttempts?: number;
+  delayMs?: number;
+}
+
+/**
+ * Download an official USDA zip and retry when the archive is incomplete.
+ * USDA's CDN sometimes serves a Foundation Foods zip that is missing
+ * required CSV files. Each failed attempt deletes the incomplete file.
+ */
+export async function downloadCompleteUsdaZip(
+  fetcher: UsdaDownloadFetcher,
+  url: string,
+  destination: string,
+  options: UsdaDownloadRetryOptions = {},
+): Promise<void> {
+  const maxAttempts = options.maxAttempts ?? USDA_DOWNLOAD_MAX_ATTEMPTS;
+  const delayMs = options.delayMs ?? USDA_DOWNLOAD_RETRY_DELAY_MS;
+  let lastDetail = 'the archive was incomplete';
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    await rm(destination, { force: true });
+    await fetcher.download(url, destination);
+    try {
+      const zipBytes = await readFile(destination);
+      const missing = missingUsdaRequiredCsvFiles(zipBytes);
+      if (missing.length === 0) {
+        return;
+      }
+      lastDetail = `missing ${missing.join(', ')}`;
+    } catch (error: unknown) {
+      lastDetail =
+        error instanceof Error
+          ? error.message
+          : 'the archive could not be read';
+    }
+    await rm(destination, { force: true });
+    if (attempt < maxAttempts) {
+      await delay(delayMs * attempt);
+    }
+  }
+
+  throw new NutritionIngestionError(
+    `USDA served an incomplete archive after ${maxAttempts} attempts (${lastDetail}). Retry the download, or upload the official USDA zip instead.`,
+  );
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function writeChunk(

@@ -1,7 +1,8 @@
 import { inflateRawSync } from 'node:zlib';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import { USDA_REQUIRED_FILES } from './usda-layout.js';
 import { isPathInsideRoot } from './usda-path.js';
 
 const LOCAL_SIG = 0x04034b50;
@@ -97,6 +98,19 @@ export async function extractUsdaZip(
 /** Read zip entry names without extracting. Used to reject zip-slip early. */
 export function listUsdaZipEntries(zipBytes: Buffer): string[] {
   return readCentralDirectory(zipBytes).map((entry) => entry.name);
+}
+
+/**
+ * Required CSV names missing from a USDA zip.
+ * Entries may sit in a nested dataset directory.
+ */
+export function missingUsdaRequiredCsvFiles(zipBytes: Buffer): string[] {
+  const present = new Set(
+    listUsdaZipEntries(zipBytes)
+      .filter((name) => !name.endsWith('/'))
+      .map((name) => basename(name)),
+  );
+  return USDA_REQUIRED_FILES.filter((name) => !present.has(name));
 }
 
 function readCentralDirectory(zipBytes: Buffer): CentralEntry[] {

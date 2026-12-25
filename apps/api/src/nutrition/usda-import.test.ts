@@ -47,12 +47,12 @@ describe('USDA import files and paths', () => {
     expect(rows.foods.map((food) => food.fdcId).sort()).toEqual([
       '167512',
       '321358',
-      '777001',
     ]);
     expect(rows.brandedFoods).toEqual([]);
     expect(rows.foodNutrients.some((row) => row.fdcId === '555001')).toBe(
       false,
     );
+    expect(rows.foods.some((food) => food.fdcId === '777001')).toBe(false);
 
     const branded = prepareUsdaFiles(sampleDir, files, true);
     expect(branded.skippedBrandedFoods).toBe(0);
@@ -80,6 +80,66 @@ describe('USDA import files and paths', () => {
     expect(
       parseUsdaFiles(prepareUsdaFiles(brandedDir, files, true).files).foods,
     ).toHaveLength(1);
+  });
+
+  it('drops sub_sample_food rows with an empty description before staging', () => {
+    const files = usdaFixtureFiles();
+    files['food.csv'] = [
+      files['food.csv']!.trimEnd(),
+      '1757383,sub_sample_food,,16,2019-04-01,',
+    ].join('\n');
+    files['food_nutrient.csv'] = [
+      files['food_nutrient.csv']!.trimEnd(),
+      '8,1757383,1008,1,1,1,,,,,',
+    ].join('\n');
+    const prepared = prepareUsdaFiles(sampleDir, files, false);
+    const rows = parseUsdaFiles(prepared.files);
+    expect(rows.foods.map((food) => food.fdcId).sort()).toEqual([
+      '167512',
+      '321358',
+    ]);
+    expect(rows.foodNutrients.some((row) => row.fdcId === '1757383')).toBe(
+      false,
+    );
+  });
+
+  it('drops food_portion.csv rows whose fdc_id is empty', () => {
+    const files = usdaFixtureFiles();
+    files['food_portion.csv'] = [
+      files['food_portion.csv']!.trimEnd(),
+      '312552,,,,,,,,,,',
+    ].join('\n');
+    const prepared = prepareUsdaFiles(sampleDir, files, false);
+    const rows = parseUsdaFiles(prepared.files);
+    expect(rows.foodPortions.map((row) => row.usdaId).sort()).toEqual([
+      '10',
+      '11',
+      '12',
+    ]);
+  });
+
+  it('keeps every foundation_food row when foundation_food.csv is absent', () => {
+    const files = foundationFilterFiles();
+    const prepared = prepareUsdaFiles(sampleDir, files, false);
+    expect(
+      parseUsdaFiles(prepared.files)
+        .foods.map((food) => food.fdcId)
+        .sort(),
+    ).toEqual(['321358', '321359']);
+  });
+
+  it('keeps only active foundation_food ids when foundation_food.csv is present', () => {
+    const files = foundationFilterFiles();
+    files['foundation_food.csv'] = [
+      'fdc_id,NDB_number,footnote',
+      '321358,,',
+    ].join('\n');
+    const prepared = prepareUsdaFiles(sampleDir, files, false);
+    expect(prepared.files['foundation_food.csv']).toBeUndefined();
+    const rows = parseUsdaFiles(prepared.files);
+    expect(rows.foods.map((food) => food.fdcId)).toEqual(['321358']);
+    expect(rows.foodNutrients.map((row) => row.fdcId)).toEqual(['321358']);
+    expect(rows.foodPortions.map((row) => row.fdcId)).toEqual(['321358']);
   });
 
   it('discovers a dataset directory and a parent of dataset directories', async () => {
@@ -191,6 +251,27 @@ describe('USDA import files and paths', () => {
     expect(isPathInsideRoot('/data/usda', '/etc/passwd')).toBe(false);
   });
 });
+
+function foundationFilterFiles(): Record<string, string> {
+  const files = usdaFixtureFiles();
+  files['food.csv'] = [
+    'fdc_id,data_type,description,food_category_id,publication_date,market_country',
+    '321358,foundation_food,"Hummus, commercial",16,2019-04-01,US',
+    '321359,foundation_food,"Hummus, commercial duplicate",16,2019-04-01,US',
+  ].join('\n');
+  files['food_nutrient.csv'] = [
+    'id,fdc_id,nutrient_id,amount,data_points,derivation_id,min,max,median,footnote,min_year_acquired',
+    '1,321358,1008,166,1,1,,,,,',
+    '2,321359,1008,166,1,1,,,,,',
+  ].join('\n');
+  files['food_portion.csv'] = [
+    'id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight,data_points,footnote,min_year_acquired',
+    '10,321358,1,2.0,1001,,,33.90,21,,',
+    '11,321359,1,2.0,1001,,,33.90,21,,',
+  ].join('\n');
+  delete files['branded_food.csv'];
+  return files;
+}
 
 describe('USDA import CLI', () => {
   it('parses import flags and leaves branded and staging off by default', () => {

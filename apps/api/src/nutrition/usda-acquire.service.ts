@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
 import { officialUsdaDataset, type UsdaDatasetId } from './usda-datasets.js';
 import {
+  downloadCompleteUsdaZip,
   USDA_DOWNLOAD_FETCHER,
   type UsdaDownloadFetcher,
 } from './usda-download.js';
@@ -173,7 +174,7 @@ export class UsdaAcquireService {
       hooks,
     );
     const zipPath = join(request.workDir, 'dataset.zip');
-    await this.fetcher.download(request.downloadUrl, zipPath);
+    await downloadCompleteUsdaZip(this.fetcher, request.downloadUrl, zipPath);
     return zipPath;
   }
 
