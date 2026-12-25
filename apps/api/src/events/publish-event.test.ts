@@ -319,6 +319,7 @@ function purchasedPayload(): Record<string, unknown> {
     locationId: null,
     sourceModule: 'shopping',
     restockRequested: true,
+    expiryDate: null,
   };
 }
 

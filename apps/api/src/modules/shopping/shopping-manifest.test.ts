@@ -26,6 +26,7 @@ describe('shopping manifest', () => {
     ]);
     expect(manifest.events.publishes.map((event) => event.name)).toEqual([
       'shopping.item.purchased',
+      'shopping.item.unpurchased',
     ]);
   });
 });

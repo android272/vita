@@ -12,6 +12,7 @@ import { ShoppingInputError } from './shopping.error.js';
 import {
   SHOPPING_MODULE_ID,
   shoppingNameKey,
+  type ShoppingCheckOff,
   type ShoppingItemDraft,
   type ShoppingItemQuery,
   type ShoppingItemUpdate,
@@ -132,6 +133,22 @@ export function readItemQuery(
       : null,
     groupBy: has(record, 'groupBy')
       ? readGroupBy(queryValue(record.groupBy))
+      : null,
+  };
+}
+
+export function readCheckOff(
+  record: Record<string, unknown>,
+): ShoppingCheckOff {
+  return {
+    skipPantryRestock: has(record, 'skipPantryRestock')
+      ? readBoolean(record.skipPantryRestock, 'skipPantryRestock')
+      : false,
+    restockLocationId: has(record, 'restockLocationId')
+      ? readOptionalId(record.restockLocationId, 'Location')
+      : null,
+    expiryDate: has(record, 'expiryDate')
+      ? readOptionalDate(record.expiryDate)
       : null,
   };
 }
@@ -330,4 +347,28 @@ function queryValue(value: unknown): unknown {
 
 function has(record: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+function readBoolean(value: unknown, label: string): boolean {
+  if (typeof value !== 'boolean') {
+    throw new ShoppingInputError(`${label} must be a boolean.`);
+  }
+  return value;
+}
+
+function readOptionalDate(value: unknown): string | null {
+  if (value === null || value === '') {
+    return null;
+  }
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new ShoppingInputError('expiryDate must be a YYYY-MM-DD date.');
+  }
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== value
+  ) {
+    throw new ShoppingInputError('expiryDate must be a YYYY-MM-DD date.');
+  }
+  return value;
 }

@@ -151,6 +151,7 @@ function samplePayload(): Record<string, string | number | boolean | null> {
     locationId: null,
     sourceModule: 'shopping',
     restockRequested: false,
+    expiryDate: null,
   };
 }
 

@@ -158,7 +158,14 @@ describe('bindEvents', () => {
     expect(
       bound.requirePublisher('shopping', purchased.name, 1).contract,
     ).toEqual(purchased);
-    expect(bound.subscribersFor(purchased.name, 1)).toEqual([]);
+    expect(
+      bound.subscribersFor(purchased.name, 1).map((entry) => entry.moduleId),
+    ).toEqual(['pantry']);
+    expect(
+      bound
+        .subscribersFor('shopping.item.unpurchased', 1)
+        .map((entry) => entry.moduleId),
+    ).toEqual(['pantry']);
     expect(
       bound
         .subscribersFor('sample.note.saved', 1)

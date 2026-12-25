@@ -22,6 +22,10 @@ describe('pantry manifest', () => {
     expect(manifest.widgets).toEqual([]);
     expect(manifest.searchProviders).toEqual([]);
     expect(manifest.settings).toEqual([]);
-    expect(manifest.events).toEqual({ publishes: [], subscribes: [] });
+    expect(manifest.events.publishes).toEqual([]);
+    expect(manifest.events.subscribes.map((event) => event.name)).toEqual([
+      'shopping.item.purchased',
+      'shopping.item.unpurchased',
+    ]);
   });
 });

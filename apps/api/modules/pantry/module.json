@@ -34,5 +34,43 @@
   "widgets": [],
   "searchProviders": [],
   "settings": [],
-  "events": { "publishes": [], "subscribes": [] }
+  "events": {
+    "publishes": [],
+    "subscribes": [
+      {
+        "name": "shopping.item.purchased",
+        "version": 1,
+        "moduleId": "shopping",
+        "payloadSchema": {
+          "eventId": "string",
+          "householdId": "string",
+          "actorUserId": "string",
+          "shoppingItemId": "string",
+          "foodId": { "type": "string", "nullable": true },
+          "name": "string",
+          "quantity": "number",
+          "unit": "string",
+          "locationId": { "type": "string", "nullable": true },
+          "sourceModule": "string",
+          "restockRequested": "boolean",
+          "expiryDate": { "type": "string", "nullable": true }
+        },
+        "sensitivity": "identifiers-only",
+        "idempotency": "eventId"
+      },
+      {
+        "name": "shopping.item.unpurchased",
+        "version": 1,
+        "moduleId": "shopping",
+        "payloadSchema": {
+          "eventId": "string",
+          "householdId": "string",
+          "actorUserId": "string",
+          "shoppingItemId": "string"
+        },
+        "sensitivity": "identifiers-only",
+        "idempotency": "eventId"
+      }
+    ]
+  }
 }

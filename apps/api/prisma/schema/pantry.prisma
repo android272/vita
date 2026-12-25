@@ -60,3 +60,37 @@ model PantryItem {
   @@index([foodId])
   @@index([expiresAt])
 }
+
+/// Processed shopping restock or reversal event. Unique on event name and
+/// eventId so a redelivery cannot apply the same pantry change twice.
+model PantryRestockEvent {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId    String   @db.Uuid
+  eventName      String
+  eventId        String
+  shoppingItemId String   @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([eventName, eventId])
+  @@index([householdId, shoppingItemId])
+}
+
+/// One pantry addition produced by `shopping.item.purchased`.
+/// Unchecking reverses this row and leaves other locations unchanged.
+model PantryRestockAddition {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId     String    @db.Uuid
+  purchaseEventId String    @unique
+  shoppingItemId  String    @db.Uuid
+  pantryItemId    String    @db.Uuid
+  locationId      String    @db.Uuid
+  quantityAdded   Decimal   @db.Decimal(16, 6)
+  unit            String
+  createdItem     Boolean
+  reversedAt      DateTime? @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([householdId, shoppingItemId])
+  @@index([pantryItemId])
+}

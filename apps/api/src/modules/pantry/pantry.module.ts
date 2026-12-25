@@ -1,9 +1,10 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 import { AuthorizationModule } from '../../authorization/authorization.module.js';
 import { CatalogModule } from '../../catalog/catalog.module.js';
 import { RegistryModule } from '../../registry/registry.module.js';
 import { PantryItemsController } from './pantry-items.controller.js';
 import { PantryLocationsController } from './pantry-locations.controller.js';
+import { bindPantryRestock } from './pantry.events.js';
 import { PantryRepository } from './pantry.repository.js';
 import { PantryService } from './pantry.service.js';
 
@@ -17,4 +18,10 @@ import { PantryService } from './pantry.service.js';
   providers: [PantryRepository, PantryService],
   exports: [PantryService],
 })
-export class PantryModule {}
+export class PantryModule implements OnModuleInit {
+  constructor(private readonly pantry: PantryService) {}
+
+  onModuleInit(): void {
+    bindPantryRestock(this.pantry);
+  }
+}

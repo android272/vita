@@ -100,5 +100,6 @@ function purchased(): Record<string, unknown> {
     locationId: 'location-1',
     sourceModule: 'shopping',
     restockRequested: true,
+    expiryDate: null,
   };
 }

@@ -33,6 +33,11 @@ export {
   type ShoppingItemPurchasedPayload,
 } from './shopping-item-purchased.js';
 export {
+  SHOPPING_ITEM_UNPURCHASED_EVENT,
+  SHOPPING_ITEM_UNPURCHASED_FIELDS,
+  type ShoppingItemUnpurchasedPayload,
+} from './shopping-item-unpurchased.js';
+export {
   LUCIDE_ICON_PATTERN,
   MAX_MODULE_ID_LENGTH,
   MODULE_ID_PATTERN,

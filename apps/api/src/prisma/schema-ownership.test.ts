@@ -392,6 +392,45 @@ describe('change ownership', () => {
     expectViolation(violations, 'unowned-schema-edit', 'pantry.prisma');
   });
 
+  it('accepts a pantry schema change that also updates the shopping event manifest', () => {
+    const violations = lintChange(
+      change({
+        paths: [
+          'apps/api/modules/pantry/module.json',
+          'apps/api/modules/shopping/module.json',
+          'apps/api/src/events/event-catalog.ts',
+          'apps/api/prisma/schema/pantry.prisma',
+          'apps/api/prisma/migrations/20260102000000_pantry_restock/migration.sql',
+        ],
+        schema: {
+          path: 'apps/api/prisma/schema/pantry.prisma',
+          before: 'model PantryItem {\n  id String @id\n}\n',
+          after:
+            'model PantryItem {\n  id String @id\n}\nmodel PantryRestockEvent {\n  id String @id\n}\n',
+        },
+      }),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it('rejects a pantry schema change that edits shopping module code', () => {
+    const violations = lintChange(
+      change({
+        paths: [
+          'apps/api/modules/shopping/service.ts',
+          'apps/api/src/events/event-catalog.ts',
+          'apps/api/prisma/schema/pantry.prisma',
+        ],
+        schema: {
+          path: 'apps/api/prisma/schema/pantry.prisma',
+          before: 'model PantryItem {\n  id String @id\n}\n',
+          after: 'model PantryItem {\n  id String @id\n  @@index([id])\n}\n',
+        },
+      }),
+    );
+    expectViolation(violations, 'unowned-schema-edit', 'shopping');
+  });
+
   it('rejects a change that edits two owners', () => {
     const violations = lintChange({
       changedPaths: [

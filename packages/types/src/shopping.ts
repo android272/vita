@@ -100,6 +100,44 @@ export interface ShoppingClearCheckedResponse {
   clearedIds: string[];
 }
 
+/** Household setting that turns automatic pantry restock on or off. */
+export const SHOPPING_RESTOCK_PANTRY_SETTING = 'shopping.restockPantry';
+
+/**
+ * Optional body for `POST /shopping/items/:id/check`.
+ * `skipPantryRestock` defaults to false. `expiryDate` is `YYYY-MM-DD`.
+ */
+export interface ShoppingItemCheckRequest {
+  skipPantryRestock?: boolean;
+  restockLocationId?: string | null;
+  expiryDate?: string | null;
+  householdId?: string;
+}
+
+/** `shopping.item.purchased` version 1 payload. */
+export interface ShoppingItemPurchasedEvent {
+  eventId: string;
+  householdId: string;
+  actorUserId: string;
+  shoppingItemId: string;
+  foodId: string | null;
+  name: string;
+  quantity: number;
+  unit: string;
+  locationId: string | null;
+  sourceModule: string;
+  restockRequested: boolean;
+  expiryDate: string | null;
+}
+
+/** `shopping.item.unpurchased` version 1 payload. */
+export interface ShoppingItemUnpurchasedEvent {
+  eventId: string;
+  householdId: string;
+  actorUserId: string;
+  shoppingItemId: string;
+}
+
 /**
  * `POST /meal-plan/generate-shopping-list`.
  * `start` and `end` are inclusive calendar days, `YYYY-MM-DD`.

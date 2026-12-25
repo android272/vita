@@ -5,6 +5,10 @@ import {
   SHOPPING_ITEM_PURCHASED_FIELDS,
   type ShoppingItemPurchasedPayload,
 } from './shopping-item-purchased.js';
+import {
+  SHOPPING_ITEM_UNPURCHASED_EVENT,
+  SHOPPING_ITEM_UNPURCHASED_FIELDS,
+} from './shopping-item-unpurchased.js';
 
 describe('shopping.item.purchased version 1', () => {
   it('lists the fields from MODULES.md section 9.1', () => {
@@ -23,6 +27,10 @@ describe('shopping.item.purchased version 1', () => {
       nullable: true,
     });
     expect(SHOPPING_ITEM_PURCHASED_EVENT.payloadSchema.locationId).toEqual({
+      type: 'string',
+      nullable: true,
+    });
+    expect(SHOPPING_ITEM_PURCHASED_EVENT.payloadSchema.expiryDate).toEqual({
       type: 'string',
       nullable: true,
     });
@@ -66,9 +74,25 @@ describe('shopping.item.purchased version 1', () => {
       locationId: 'location-1',
       sourceModule: 'shopping',
       restockRequested: true,
+      expiryDate: null,
     };
 
     expect(payload.restockRequested).toBe(true);
     expect(payload.foodId).toBeNull();
+  });
+});
+
+describe('shopping.item.unpurchased version 1', () => {
+  it('lists identifier fields for a purchase reversal', () => {
+    expect(Object.keys(SHOPPING_ITEM_UNPURCHASED_EVENT.payloadSchema)).toEqual([
+      ...SHOPPING_ITEM_UNPURCHASED_FIELDS,
+    ]);
+    expect(SHOPPING_ITEM_UNPURCHASED_EVENT).toMatchObject({
+      name: 'shopping.item.unpurchased',
+      version: 1,
+      moduleId: 'shopping',
+      sensitivity: 'identifiers-only',
+      idempotency: 'eventId',
+    });
   });
 });

@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { FoodNotFoundError } from '../../catalog/food.repository.js';
 import { FoodService } from '../../catalog/food.service.js';
+import { EventBus } from '../../events/event-bus.service.js';
 import { HouseholdRepository } from '../../repository/household.repository.js';
 import { UserRepository } from '../../repository/user.repository.js';
+import { SettingsService } from '../../settings/settings.service.js';
 import {
   preferenceWrites,
   resolveLearnedStore,
@@ -15,6 +17,7 @@ import {
   ShoppingListNotFoundError,
 } from './shopping.error.js';
 import type {
+  ShoppingCheckOff,
   ShoppingItemDraft,
   ShoppingItemQuery,
   ShoppingItemRecord,
@@ -22,6 +25,12 @@ import type {
   ShoppingListDraft,
   ShoppingListRecord,
   ShoppingListUpdate,
+} from './shopping.js';
+import {
+  SHOPPING_DEFAULT_RESTOCK_QUANTITY,
+  SHOPPING_DEFAULT_RESTOCK_UNIT,
+  SHOPPING_MODULE_ID,
+  SHOPPING_RESTOCK_PANTRY_KEY,
 } from './shopping.js';
 import { ShoppingRepository } from './shopping.repository.js';
 
@@ -47,6 +56,8 @@ export class ShoppingService {
     private readonly foods: FoodService,
     private readonly households: HouseholdRepository,
     private readonly users: UserRepository,
+    private readonly events: EventBus,
+    private readonly settings: SettingsService,
   ) {}
 
   listLists(householdId: string): Promise<ShoppingListRecord[]> {
@@ -298,11 +309,25 @@ export class ShoppingService {
     householdId: string,
     id: string,
     userId: string,
+    check: ShoppingCheckOff = {
+      skipPantryRestock: false,
+      restockLocationId: null,
+      expiryDate: null,
+    },
   ): Promise<ShoppingItemRecord> {
-    await this.getItem(householdId, id, userId);
+    const current = await this.getItem(householdId, id, userId);
+    if (current.checked) {
+      return current;
+    }
     const item = await this.shopping.setChecked(householdId, id, true, userId);
     if (item === null) {
       throw new ShoppingItemNotFoundError();
+    }
+    try {
+      await this.publishPurchased(householdId, userId, item, check);
+    } catch (error: unknown) {
+      await this.shopping.setChecked(householdId, id, false, userId);
+      throw error;
     }
     return item;
   }
@@ -312,10 +337,30 @@ export class ShoppingService {
     id: string,
     userId: string,
   ): Promise<ShoppingItemRecord> {
-    await this.getItem(householdId, id, userId);
+    const current = await this.getItem(householdId, id, userId);
+    if (!current.checked) {
+      return current;
+    }
     const item = await this.shopping.setChecked(householdId, id, false, userId);
     if (item === null) {
       throw new ShoppingItemNotFoundError();
+    }
+    try {
+      await this.events.publish({
+        moduleId: SHOPPING_MODULE_ID,
+        name: 'shopping.item.unpurchased',
+        version: 1,
+        payload: {
+          eventId: crypto.randomUUID(),
+          householdId,
+          actorUserId: userId,
+          shoppingItemId: item.id,
+        },
+        principal: { kind: 'user', userId, householdId },
+      });
+    } catch (error: unknown) {
+      await this.shopping.setChecked(householdId, id, true, userId);
+      throw error;
     }
     return item;
   }
@@ -344,6 +389,55 @@ export class ShoppingService {
     if (!removed) {
       throw new ShoppingItemNotFoundError();
     }
+  }
+
+  private async publishPurchased(
+    householdId: string,
+    userId: string,
+    item: ShoppingItemRecord,
+    check: ShoppingCheckOff,
+  ): Promise<void> {
+    const restockEnabled = await this.restockPantryEnabled(householdId, userId);
+    const restockRequested = restockEnabled && !check.skipPantryRestock;
+    await this.events.publish({
+      moduleId: SHOPPING_MODULE_ID,
+      name: 'shopping.item.purchased',
+      version: 1,
+      payload: {
+        eventId: crypto.randomUUID(),
+        householdId,
+        actorUserId: userId,
+        shoppingItemId: item.id,
+        foodId: item.foodId,
+        name: item.name,
+        quantity: restockQuantity(item.quantity),
+        unit: item.unit ?? SHOPPING_DEFAULT_RESTOCK_UNIT,
+        locationId: check.restockLocationId,
+        sourceModule: item.sourceModule,
+        restockRequested,
+        expiryDate: check.expiryDate,
+      },
+      principal: { kind: 'user', userId, householdId },
+    });
+  }
+
+  private async restockPantryEnabled(
+    householdId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const user = await this.users.findById(userId);
+    if (user === null) {
+      throw new Error('Shopping check requires a signed-in user.');
+    }
+    const resolved = await this.settings.resolve(SHOPPING_RESTOCK_PANTRY_KEY, {
+      userId,
+      instanceRole: user.role,
+      activeHouseholdId: householdId,
+    });
+    if (typeof resolved.value !== 'boolean') {
+      throw new Error('shopping.restockPantry must resolve to a boolean.');
+    }
+    return resolved.value;
   }
 
   private async rememberStore(
@@ -417,6 +511,15 @@ function groupItems(
   return [...groups.entries()]
     .sort(([left], [right]) => compareGroupKey(left, right))
     .map(([key, grouped]) => ({ key, items: grouped }));
+}
+
+function restockQuantity(quantity: string | null): number {
+  const raw = quantity ?? SHOPPING_DEFAULT_RESTOCK_QUANTITY;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error('Shopping restock quantity must be a positive number.');
+  }
+  return value;
 }
 
 function compareGroupKey(left: string | null, right: string | null): number {

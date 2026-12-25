@@ -19,6 +19,7 @@ import { RequireModule } from '../../registry/require-module.js';
 import { allowShopping } from './shopping-access.js';
 import {
   clientHouseholdClaim,
+  parseCheckItem,
   parseItemId,
   parseUpdateItem,
 } from './shopping-body.js';
@@ -92,19 +93,26 @@ export class ShoppingItemsController {
   async check(
     @Req() request: { user?: unknown },
     @Param('id') id: string,
+    @Body() body: unknown,
     @Query('householdId') householdId?: string | string[],
   ): Promise<ShoppingItemResponse> {
     try {
       const itemId = parseItemId(id);
+      const parsed = parseCheckItem(body);
       const actor = await allowShopping(
         this.authorization,
         request,
         SHOPPING_WRITE,
-        clientHouseholdClaim(householdId),
+        parsed.clientHouseholdId ?? clientHouseholdClaim(householdId),
         itemId,
       );
       return toItemResponse(
-        await this.shopping.checkItem(actor.householdId, itemId, actor.userId),
+        await this.shopping.checkItem(
+          actor.householdId,
+          itemId,
+          actor.userId,
+          parsed.check,
+        ),
       );
     } catch (error: unknown) {
       rethrowShopping(error);

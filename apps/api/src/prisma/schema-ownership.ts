@@ -407,13 +407,42 @@ export function lintChange(change: SchemaChange): OwnershipViolation[] {
   const others = [...touchedModules]
     .filter((moduleId) => moduleId !== owner)
     .sort((left, right) => left.localeCompare(right));
-  if (others.length > 0) {
+  const blocking = others.filter(
+    (moduleId) => !eventManifestOnlyChange(change.changedPaths, moduleId),
+  );
+  if (blocking.length > 0) {
     violations.push({
       code: 'unowned-schema-edit',
-      message: `This change edits ${owner}.prisma but also changes module ${others.join(', ')}. A module may edit only its own schema file.`,
+      message: `This change edits ${owner}.prisma but also changes module ${blocking.join(', ')}. A module may edit only its own schema file.`,
     });
   }
   return violations;
+}
+
+/**
+ * Cross-module events are declared on both manifests and wired in the Core
+ * event catalog. A schema owner may update the other module's `module.json`
+ * when that catalog also changes. Other files in the other module stay closed.
+ */
+function eventManifestOnlyChange(
+  changedPaths: readonly string[],
+  moduleId: string,
+): boolean {
+  const catalogChanged = changedPaths.some((raw) =>
+    normalizeRepoPath(raw).startsWith('apps/api/src/events/'),
+  );
+  if (!catalogChanged) {
+    return false;
+  }
+  const modulePaths = changedPaths
+    .map((raw) => normalizeRepoPath(raw))
+    .filter((path) => moduleIdFromPath(path) === moduleId);
+  return (
+    modulePaths.length > 0 &&
+    modulePaths.every(
+      (path) => path === `apps/api/modules/${moduleId}/module.json`,
+    )
+  );
 }
 
 export function lintRepository(root: string): OwnershipViolation[] {

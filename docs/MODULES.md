@@ -414,9 +414,9 @@ Payloads omit food-log notes, symptoms, and private shopping bodies.
 
 Producer: `shopping`. Subscriber: pantry.
 
-Fields: `eventId`, `householdId`, `actorUserId`, `shoppingItemId`, `foodId`, `name`, `quantity`, `unit`, `locationId`, `sourceModule`, `restockRequested`.
+Fields: `eventId`, `householdId`, `actorUserId`, `shoppingItemId`, `foodId`, `name`, `quantity`, `unit`, `locationId`, `sourceModule`, `restockRequested`, `expiryDate`.
 
-`restockRequested` is true only when household setting `shopping.restockPantry` is on (default on) and the shopper did not skip that item. Pantry adds stock in one location when the flag is true, and leaves other locations unchanged. The handler is idempotent on `eventId`. Shopping does not import Pantry. Households can turn the setting off. Issue #36. Product rules: [DESIGN.md](../DESIGN.md) section 2.4 and [DATA_MODEL.md](DATA_MODEL.md).
+`restockRequested` is true only when household setting `shopping.restockPantry` is on (default on) and the shopper did not skip that item. `locationId` is the shopper's `restockLocationId` when one was sent. `expiryDate` is an optional `YYYY-MM-DD` date from check-off. Pantry adds stock in one location when the flag is true, and leaves other locations unchanged. The handler is idempotent on `eventId`. Shopping does not import Pantry. Households can turn the setting off. Unchecking a bought item publishes `shopping.item.unpurchased` version 1 (`eventId`, `householdId`, `actorUserId`, `shoppingItemId`) so pantry reverses that addition. Issue #36. Product rules: [DESIGN.md](../DESIGN.md) section 2.4 and [DATA_MODEL.md](DATA_MODEL.md).
 
 Other cross-module flows (meal plan → shopping generation, recipe cooked → stock deduction) are synchronous calls to the owning service, because the user is waiting on the result. They are not an excuse to write the other table.
 
