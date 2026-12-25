@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { AuditService } from '../../audit/audit.service.js';
+import { recordChange } from '../../audit/record-change.js';
 import type { MealPlanRecipeSummary } from '@vita/types';
 import { RecipeNotFoundError } from '../recipes/recipe.error.js';
 import { RECIPES_MODULE_ID } from '../recipes/recipe.js';
@@ -32,6 +34,7 @@ export class MealPlanService {
   constructor(
     private readonly plans: MealPlanRepository,
     private readonly recipes: RecipeService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async listSlots(householdId: string): Promise<MealSlotRecord[]> {
@@ -45,7 +48,20 @@ export class MealPlanService {
     createdById: string,
   ): Promise<MealSlotRecord> {
     await this.plans.ensureDefaultSlots(householdId);
-    return this.plans.createSlot(householdId, draft, createdById);
+    const created = await this.plans.createSlot(
+      householdId,
+      draft,
+      createdById,
+    );
+    await recordChange(this.audit, {
+      actorUserId: createdById,
+      action: 'CREATED',
+      resourceType: 'meal-slot',
+      resourceId: created.id,
+      moduleId: 'meal-planning',
+      householdId,
+    });
+    return created;
   }
 
   async updateSlot(
@@ -64,6 +80,14 @@ export class MealPlanService {
     if (slot === null) {
       throw new MealSlotNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'UPDATED',
+      resourceType: 'meal-slot',
+      resourceId: slot.id,
+      moduleId: 'meal-planning',
+      householdId,
+    });
     return slot;
   }
 
@@ -77,6 +101,14 @@ export class MealPlanService {
     if (!removed) {
       throw new MealSlotNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'DELETED',
+      resourceType: 'meal-slot',
+      resourceId: id,
+      moduleId: 'meal-planning',
+      householdId,
+    });
   }
 
   async listRange(
@@ -103,7 +135,20 @@ export class MealPlanService {
     await this.plans.ensureDefaultSlots(householdId);
     await this.requireSlot(householdId, draft.slotId);
     await this.requireRecipe(householdId, draft.recipeId);
-    return this.plans.createEntry(householdId, draft, createdById);
+    const created = await this.plans.createEntry(
+      householdId,
+      draft,
+      createdById,
+    );
+    await recordChange(this.audit, {
+      actorUserId: createdById,
+      action: 'CREATED',
+      resourceType: 'meal-plan-entry',
+      resourceId: created.id,
+      moduleId: 'meal-planning',
+      householdId,
+    });
+    return created;
   }
 
   async updateEntry(
@@ -136,6 +181,14 @@ export class MealPlanService {
     if (saved === null) {
       throw new MealPlanEntryNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'UPDATED',
+      resourceType: 'meal-plan-entry',
+      resourceId: saved.id,
+      moduleId: 'meal-planning',
+      householdId,
+    });
     return saved;
   }
 
@@ -164,6 +217,14 @@ export class MealPlanService {
     if (!removed) {
       throw new MealPlanEntryNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'DELETED',
+      resourceType: 'meal-plan-entry',
+      resourceId: id,
+      moduleId: 'meal-planning',
+      householdId,
+    });
   }
 
   /**
@@ -185,7 +246,22 @@ export class MealPlanService {
       weekEnd(sourceWeekStart),
     );
     const copies = copyWeekPlan(source, sourceWeekStart, targetWeekStart);
-    return this.plans.createEntries(householdId, copies, createdById);
+    const created = await this.plans.createEntries(
+      householdId,
+      copies,
+      createdById,
+    );
+    for (const entry of created) {
+      await recordChange(this.audit, {
+        actorUserId: createdById,
+        action: 'CREATED',
+        resourceType: 'meal-plan-entry',
+        resourceId: entry.id,
+        moduleId: 'meal-planning',
+        householdId,
+      });
+    }
+    return created;
   }
 
   async recipeSummaries(

@@ -55,6 +55,8 @@ import type {
   ShoppingListResponse,
   UpdateMealPlanEntryRequest,
   UpdateMealSlotRequest,
+  AuditHistoryResponse,
+  AuditNavigationDescriptor,
 } from '@vita/types';
 import {
   parseCreatedUser,
@@ -66,6 +68,7 @@ import {
 } from './account-response.js';
 import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
+import { parseAuditHistory, parseAuditNavigation } from './audit-response.js';
 import { parseAuthProfile } from './auth-profile.js';
 import { parseFoodRecord, parseFoodSearchPage } from './food-response.js';
 import {
@@ -471,6 +474,13 @@ export interface ApiClient {
     value: JsonValue,
     signal?: AbortSignal,
   ): Promise<ResolvedSetting>;
+  /** `GET /audit/history`. Interim visibility is the caller's own actions and Personal records. */
+  listAuditHistory(signal?: AbortSignal): Promise<AuditHistoryResponse>;
+  /** `GET /audit/events/:id/resource`. Fresh authorization; no record content. */
+  resolveAuditResource(
+    eventId: string,
+    signal?: AbortSignal,
+  ): Promise<AuditNavigationDescriptor>;
 }
 
 export interface CreateApiClientOptions {
@@ -1218,6 +1228,40 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
         );
       }
       return resolved;
+    },
+
+    async listAuditHistory(
+      signal?: AbortSignal,
+    ): Promise<AuditHistoryResponse> {
+      const url = `${baseUrl}/audit/history`;
+      const loaded = await readJson(fetchImpl, url, 'GET /audit/history', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      return parseAuditHistory(loaded.body, url, loaded.status);
+    },
+
+    async resolveAuditResource(
+      eventId: string,
+      signal?: AbortSignal,
+    ): Promise<AuditNavigationDescriptor> {
+      const url = `${baseUrl}/audit/events/${encodeURIComponent(eventId)}/resource`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'GET /audit/events/:id/resource',
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseAuditNavigation(loaded.body, url, loaded.status);
     },
     ...createPantryClient({ baseUrl, fetchImpl }),
     ...createMealPlanClient({ baseUrl, fetchImpl }),

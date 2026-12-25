@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { recordChange } from '../../audit/record-change.js';
+import { AuditService } from '../../audit/audit.service.js';
 import type {
   FoodRecord,
   RecipeNutritionResponse,
@@ -47,6 +49,7 @@ export class RecipeService {
     private readonly recipes: RecipeRepository,
     private readonly foods: FoodService,
     private readonly files: FileAssetService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async search(
@@ -76,7 +79,16 @@ export class RecipeService {
       resolved.householdId,
       normalized.ingredients,
     );
-    return this.recipes.create(resolved, normalized, actorId);
+    const created = await this.recipes.create(resolved, normalized, actorId);
+    await recordChange(this.audit, {
+      actorUserId: actorId,
+      action: 'CREATED',
+      resourceType: 'recipe',
+      resourceId: created.id,
+      moduleId: resolved.moduleId,
+      householdId: resolved.householdId,
+    });
+    return created;
   }
 
   async update(
@@ -98,6 +110,14 @@ export class RecipeService {
     if (recipe === null) {
       throw new RecipeNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: actorId,
+      action: 'UPDATED',
+      resourceType: 'recipe',
+      resourceId: recipe.id,
+      moduleId: resolved.moduleId,
+      householdId: resolved.householdId,
+    });
     return recipe;
   }
 
@@ -123,6 +143,14 @@ export class RecipeService {
     if (!removed) {
       throw new RecipeNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: actor.userId,
+      action: 'DELETED',
+      resourceType: 'recipe',
+      resourceId: id,
+      moduleId: resolved.moduleId,
+      householdId: resolved.householdId,
+    });
   }
 
   /**

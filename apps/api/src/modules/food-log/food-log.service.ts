@@ -1,4 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { AuditService } from '../../audit/audit.service.js';
+import { auditRecorder, recordChange } from '../../audit/record-change.js';
+import { userActor } from '../../audit/audit-types.js';
 import type {
   FoodLogFoodSummary,
   FoodLogPhoto,
@@ -60,22 +63,37 @@ export class FoodLogService {
     private readonly foods: FoodService,
     private readonly files: FileAssetService,
     private readonly households: HouseholdRepository,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async list(
     householdId: string,
     filter: FoodLogListFilter,
+    actorUserId?: string,
   ): Promise<FoodLogEntryRecord[]> {
     if (filter.userId !== undefined) {
       await this.requireMember(householdId, filter.userId);
     }
-    return this.entries.list(householdId, filter);
+    const rows = await this.entries.list(householdId, filter);
+    if (actorUserId !== undefined) {
+      for (const entry of rows) {
+        await this.recordPersonalRead(householdId, actorUserId, entry);
+      }
+    }
+    return rows;
   }
 
-  async get(householdId: string, id: string): Promise<FoodLogEntryRecord> {
+  async get(
+    householdId: string,
+    id: string,
+    actorUserId?: string,
+  ): Promise<FoodLogEntryRecord> {
     const entry = await this.entries.find(householdId, id);
     if (entry === null) {
       throw new FoodLogEntryNotFoundError();
+    }
+    if (actorUserId !== undefined) {
+      await this.recordPersonalRead(householdId, actorUserId, entry);
     }
     return entry;
   }
@@ -86,7 +104,21 @@ export class FoodLogService {
   ): Promise<FoodLogEntryRecord> {
     await this.requireMember(householdId, draft.userId);
     const prepared = await this.prepareWrite(householdId, draft);
-    return this.entries.create(householdId, prepared.draft, prepared.snapshot);
+    const created = await this.entries.create(
+      householdId,
+      prepared.draft,
+      prepared.snapshot,
+    );
+    await recordChange(this.audit, {
+      actorUserId: draft.createdById,
+      action: 'CREATED',
+      resourceType: 'food-log-entry',
+      resourceId: created.id,
+      moduleId: 'food-log',
+      householdId,
+      ownerUserId: created.userId,
+    });
+    return created;
   }
 
   async update(
@@ -137,6 +169,15 @@ export class FoodLogService {
     if (saved === null) {
       throw new FoodLogEntryNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'UPDATED',
+      resourceType: 'food-log-entry',
+      resourceId: saved.id,
+      moduleId: 'food-log',
+      householdId,
+      ownerUserId: saved.userId,
+    });
     return saved;
   }
 
@@ -158,6 +199,15 @@ export class FoodLogService {
     if (!removed) {
       throw new FoodLogEntryNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: actorUserId,
+      action: 'DELETED',
+      resourceType: 'food-log-entry',
+      resourceId: id,
+      moduleId: 'food-log',
+      householdId,
+      ownerUserId: existing.userId,
+    });
   }
 
   async totals(
@@ -482,6 +532,22 @@ export class FoodLogService {
         cause: error,
       });
     }
+  }
+
+  private async recordPersonalRead(
+    householdId: string,
+    actorUserId: string,
+    entry: FoodLogEntryRecord,
+  ): Promise<void> {
+    await auditRecorder(this.audit).recordRead({
+      actor: userActor(actorUserId),
+      resourceType: 'food-log-entry',
+      resourceId: entry.id,
+      moduleId: 'food-log',
+      householdId,
+      ownerUserId: entry.userId,
+      readKind: 'personal',
+    });
   }
 
   private async storeUploadedPhoto(

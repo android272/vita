@@ -1,4 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { AuditService } from '../../audit/audit.service.js';
+import { auditRecorder, recordChange } from '../../audit/record-change.js';
+import { userActor } from '../../audit/audit-types.js';
 import { FoodNotFoundError } from '../../catalog/food.repository.js';
 import { FoodService } from '../../catalog/food.service.js';
 import { EventBus } from '../../events/event-bus.service.js';
@@ -58,6 +61,7 @@ export class ShoppingService {
     private readonly users: UserRepository,
     private readonly events: EventBus,
     private readonly settings: SettingsService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   listLists(householdId: string): Promise<ShoppingListRecord[]> {
@@ -72,12 +76,25 @@ export class ShoppingService {
     return list;
   }
 
-  createList(
+  async createList(
     householdId: string,
     draft: ShoppingListDraft,
     createdById: string,
   ): Promise<ShoppingListRecord> {
-    return this.shopping.createList(householdId, draft, createdById);
+    const created = await this.shopping.createList(
+      householdId,
+      draft,
+      createdById,
+    );
+    await recordChange(this.audit, {
+      actorUserId: createdById,
+      action: 'CREATED',
+      resourceType: 'shopping-list',
+      resourceId: created.id,
+      moduleId: SHOPPING_MODULE_ID,
+      householdId,
+    });
+    return created;
   }
 
   async updateList(
@@ -95,6 +112,14 @@ export class ShoppingService {
     if (list === null) {
       throw new ShoppingListNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'UPDATED',
+      resourceType: 'shopping-list',
+      resourceId: list.id,
+      moduleId: SHOPPING_MODULE_ID,
+      householdId,
+    });
     return list;
   }
 
@@ -117,6 +142,14 @@ export class ShoppingService {
     if (remaining.length === 0) {
       await this.shopping.deleteList(householdId, id, userId);
     }
+    await recordChange(this.audit, {
+      actorUserId: userId,
+      action: 'DELETED',
+      resourceType: 'shopping-list',
+      resourceId: id,
+      moduleId: SHOPPING_MODULE_ID,
+      householdId,
+    });
   }
 
   async listItems(
@@ -151,6 +184,17 @@ export class ShoppingService {
     if (item === null || !canSeeShoppingItem(item, userId)) {
       throw new ShoppingItemNotFoundError();
     }
+    await auditRecorder(this.audit).recordRead({
+      actor: userActor(userId),
+      resourceType: 'shopping-item',
+      resourceId: item.id,
+      moduleId: SHOPPING_MODULE_ID,
+      householdId,
+      ownerUserId: item.createdBy,
+      readKind:
+        item.visibility === 'HOUSEHOLD' ? 'standard-household' : 'private',
+      privateRecord: item.visibility !== 'HOUSEHOLD',
+    });
     return item;
   }
 
@@ -260,6 +304,27 @@ export class ShoppingService {
     if (draft.store !== null) {
       await this.rememberStore(householdId, created, draft.store);
     }
+    await recordChange(this.audit, {
+      actorUserId: userId,
+      action: 'CREATED',
+      resourceType: 'shopping-item',
+      resourceId: created.id,
+      moduleId: SHOPPING_MODULE_ID,
+      householdId,
+      ownerUserId: created.createdBy,
+    });
+    if (created.visibility !== 'HOUSEHOLD') {
+      await recordChange(this.audit, {
+        actorUserId: userId,
+        action: 'PERMISSION_CHANGED',
+        resourceType: 'shopping-item',
+        resourceId: created.id,
+        moduleId: SHOPPING_MODULE_ID,
+        householdId,
+        ownerUserId: created.createdBy,
+        metadata: { visibility: created.visibility },
+      });
+    }
     return created;
   }
 
@@ -313,6 +378,33 @@ export class ShoppingService {
     ) {
       await this.rememberStore(householdId, saved, saved.store);
     }
+    await recordChange(this.audit, {
+      actorUserId: userId,
+      action: 'UPDATED',
+      resourceType: 'shopping-item',
+      resourceId: saved.id,
+      moduleId: SHOPPING_MODULE_ID,
+      householdId,
+      ownerUserId: saved.createdBy,
+    });
+    if (
+      update.visibility !== undefined &&
+      update.visibility !== current.visibility
+    ) {
+      await recordChange(this.audit, {
+        actorUserId: userId,
+        action: 'PERMISSION_CHANGED',
+        resourceType: 'shopping-item',
+        resourceId: saved.id,
+        moduleId: SHOPPING_MODULE_ID,
+        householdId,
+        ownerUserId: saved.createdBy,
+        metadata: {
+          visibility: saved.visibility,
+          previousVisibility: current.visibility,
+        },
+      });
+    }
     return saved;
   }
 
@@ -340,6 +432,15 @@ export class ShoppingService {
       await this.shopping.setChecked(householdId, id, false, userId);
       throw error;
     }
+    await recordChange(this.audit, {
+      actorUserId: userId,
+      action: 'UPDATED',
+      resourceType: 'shopping-item',
+      resourceId: item.id,
+      moduleId: SHOPPING_MODULE_ID,
+      householdId,
+      ownerUserId: item.createdBy,
+    });
     return item;
   }
 
@@ -400,6 +501,14 @@ export class ShoppingService {
     if (!removed) {
       throw new ShoppingItemNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: userId,
+      action: 'DELETED',
+      resourceType: 'shopping-item',
+      resourceId: id,
+      moduleId: SHOPPING_MODULE_ID,
+      householdId,
+    });
   }
 
   private async publishPurchased(

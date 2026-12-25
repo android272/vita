@@ -37,6 +37,7 @@ export default defineConfig({
       'test/usda-import-http.e2e-spec.ts',
       'test/usda-import-jobs.e2e-spec.ts',
       'test/identity-credentials.e2e-spec.ts',
+      'test/audit.e2e-spec.ts',
     ],
   },
 });

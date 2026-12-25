@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
 import type {
   CreatedUserResult,
   PasswordResetResult,
@@ -48,6 +49,7 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly users: UserRepository,
     private readonly passwords: PasswordHasher,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async list(): Promise<UserAccount[]> {
@@ -55,7 +57,10 @@ export class UsersService {
     return users.map((user) => toUserAccount(user));
   }
 
-  async create(body: unknown): Promise<CreatedUserResult> {
+  async create(
+    body: unknown,
+    actorUserId?: string,
+  ): Promise<CreatedUserResult> {
     const parsed = parseCreateUserBody(body);
     const identity = normalizeAccountIdentity(parsed);
     const role = normalizeInstanceRole(parsed.role);
@@ -91,6 +96,21 @@ export class UsersService {
             role: householdRole,
           },
         });
+        if (this.audit !== undefined && actorUserId !== undefined) {
+          await this.audit.record(
+            {
+              actor: { userId: actorUserId, kind: 'USER' },
+              action: 'ADMIN_ACTION',
+              resourceType: 'user',
+              resourceId: user.id,
+              moduleId: 'core',
+              householdId: household.id,
+              context: 'ADMIN',
+              metadata: { adminAction: 'create_user', role: user.role },
+            },
+            tx,
+          );
+        }
         return { user, membership };
       });
 
@@ -111,7 +131,11 @@ export class UsersService {
     }
   }
 
-  async update(id: string, body: unknown): Promise<UserAccount> {
+  async update(
+    id: string,
+    body: unknown,
+    actorUserId?: string,
+  ): Promise<UserAccount> {
     const userId = requireUserId(id);
     const parsed = parseUpdateUserBody(body);
     const displayName =
@@ -146,15 +170,37 @@ export class UsersService {
       if (nextRole === existing.role && nextName === existing.displayName) {
         return existing;
       }
-      return tx.user.update({
+      const updated = await tx.user.update({
         where: { id: userId },
         data: { displayName: nextName, role: nextRole },
       });
+      if (this.audit !== undefined && actorUserId !== undefined) {
+        await this.audit.record(
+          {
+            actor: { userId: actorUserId, kind: 'USER' },
+            action:
+              nextRole !== existing.role
+                ? 'MANAGEMENT_CHANGED'
+                : 'ADMIN_ACTION',
+            resourceType: 'user',
+            resourceId: updated.id,
+            moduleId: 'core',
+            context: 'ADMIN',
+            metadata: { adminAction: 'update_user', role: updated.role },
+          },
+          tx,
+        );
+      }
+      return updated;
     });
     return toUserAccount(user);
   }
 
-  async deactivate(id: string, now = new Date()): Promise<UserAccount> {
+  async deactivate(
+    id: string,
+    now = new Date(),
+    actorUserId?: string,
+  ): Promise<UserAccount> {
     const userId = requireUserId(id);
     const user = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('vita.instance-admins')::bigint)`;
@@ -184,13 +230,38 @@ export class UsersService {
         where: { userId, revokedAt: null },
         data: { revokedAt: now },
       });
+      if (this.audit !== undefined && actorUserId !== undefined) {
+        await this.audit.record(
+          {
+            actor: { userId: actorUserId, kind: 'USER' },
+            action: 'ADMIN_ACTION',
+            resourceType: 'user',
+            resourceId: updated.id,
+            moduleId: 'core',
+            context: 'ADMIN',
+            metadata: { adminAction: 'deactivate_user' },
+          },
+          tx,
+        );
+      }
       return updated;
     });
     return toUserAccount(user);
   }
 
-  async reactivate(id: string): Promise<UserAccount> {
+  async reactivate(id: string, actorUserId?: string): Promise<UserAccount> {
     const user = await this.users.reactivate(id);
+    if (this.audit !== undefined && actorUserId !== undefined) {
+      await this.audit.record({
+        actor: { userId: actorUserId, kind: 'USER' },
+        action: 'ADMIN_ACTION',
+        resourceType: 'user',
+        resourceId: user.id,
+        moduleId: 'core',
+        context: 'ADMIN',
+        metadata: { adminAction: 'reactivate_user' },
+      });
+    }
     return toUserAccount(user);
   }
 
@@ -198,6 +269,7 @@ export class UsersService {
     id: string,
     body: unknown,
     now = new Date(),
+    actorUserId?: string,
   ): Promise<PasswordResetResult> {
     const userId = requireUserId(id);
     const parsed = parseResetPasswordBody(body);
@@ -226,6 +298,20 @@ export class UsersService {
         where: { userId, revokedAt: null },
         data: { revokedAt: now },
       });
+      if (this.audit !== undefined && actorUserId !== undefined) {
+        await this.audit.record(
+          {
+            actor: { userId: actorUserId, kind: 'USER' },
+            action: 'ADMIN_ACTION',
+            resourceType: 'user',
+            resourceId: userId,
+            moduleId: 'core',
+            context: 'ADMIN',
+            metadata: { adminAction: 'password_reset' },
+          },
+          tx,
+        );
+      }
     });
 
     const result: PasswordResetResult = { user: toUserAccount(existing) };

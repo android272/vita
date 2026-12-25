@@ -5,6 +5,7 @@ export const LOGIN_PATH = '/login';
 export const USERS_PATH = '/users';
 export const SETTINGS_PATH = '/settings';
 export const UNITS_SETTINGS_PATH = '/settings/units';
+export const PRIVACY_SETTINGS_PATH = '/settings/privacy';
 
 export type GateKind = 'needs-setup' | 'anonymous' | 'member' | 'admin';
 
@@ -16,7 +17,9 @@ export function isAdminPath(pathname: string): boolean {
   const path = normalizeNavPath(pathname);
   if (
     path === UNITS_SETTINGS_PATH ||
-    path.startsWith(`${UNITS_SETTINGS_PATH}/`)
+    path.startsWith(`${UNITS_SETTINGS_PATH}/`) ||
+    path === PRIVACY_SETTINGS_PATH ||
+    path.startsWith(`${PRIVACY_SETTINGS_PATH}/`)
   ) {
     return false;
   }

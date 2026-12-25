@@ -38,6 +38,12 @@ At minimum, audit records:
 Ordinary household reads are aggregated or excluded so they do not
 create audit noise.
 
+The implementation records Sensitive reads, cross-user personal reads,
+and cross-user private reads as individual entries. Repeated views of
+the same resource by the same actor inside a five-minute window do not
+insert another row. Ordinary Standard household reads are excluded.
+Downloads and exports are always recorded.
+
 ## 4. User-visible access history
 
 A data owner should be able to review meaningful activity involving
@@ -123,7 +129,11 @@ policy itself is still open.
 The application audit service can only reliably record activity that
 passes through instrumented Vita components. Direct database inspection,
 filesystem access, backup copying, memory inspection, or other
-server-level access may not be visible to it.
+server-level access may not be visible to it. A PostgreSQL trigger
+rejects `UPDATE` and `DELETE` on `AuditEvent`, which stops ordinary
+application writes. A server operator with direct database access can
+still disable that trigger; that access is outside application audit
+visibility.
 
 Vita must not imply that its application audit log provides complete
 surveillance of a technically privileged server administrator.

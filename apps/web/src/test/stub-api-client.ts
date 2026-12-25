@@ -103,10 +103,17 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     getSetting: (key) =>
       Promise.resolve({
         key,
-        value: key === 'core.theme' ? 'system' : '',
+        value:
+          key === 'core.theme'
+            ? 'system'
+            : key === 'core.hideAccessHistory'
+              ? false
+              : '',
         source: 'default',
         declaredScope: 'user',
       }),
+    listAuditHistory: async () => ({ hidden: false, events: [] }),
+    resolveAuditResource: unimplemented('resolveAuditResource'),
     setSetting: (key, value: JsonValue) =>
       Promise.resolve({
         key,

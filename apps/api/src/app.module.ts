@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AuthorizationModule } from './authorization/authorization.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
@@ -41,6 +42,7 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
     ShoppingModule,
     AuthModule,
     AuthorizationModule,
+    AuditModule,
     CatalogModule,
     CommandsModule,
     EventsModule,

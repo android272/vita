@@ -336,6 +336,20 @@ describe('Prisma migrations', () => {
       'CREATE UNIQUE INDEX "WorkspaceState_userId_moduleId_workspaceKey_key"',
     );
   });
+
+  it('stores append-only audit events without update or delete', () => {
+    const sql = readFileSync(
+      join(migrationsDir, '20261225110000_add_audit_event', 'migration.sql'),
+      'utf8',
+    );
+    expect(sql).toContain('CREATE TABLE "AuditEvent"');
+    expect(sql).toContain('"occurredAt" TIMESTAMPTZ(6)');
+    expect(sql).toContain('audit_event_append_only');
+    expect(sql).toContain('BEFORE UPDATE ON "AuditEvent"');
+    expect(sql).toContain('BEFORE DELETE ON "AuditEvent"');
+    expect(sql).not.toContain('"updatedAt"');
+    expect(sql).not.toContain('"deletedAt"');
+  });
 });
 
 function modelBlock(schema: string, name: string): string {

@@ -127,6 +127,8 @@ Prisma model and field names are the table and column names. Prisma quotes them,
 
 `UserDataRecord` is the first user-data table. It carries every convention above so the initial migration and the repository test have a real row. Later product tables copy these columns. They do not store their data in `UserDataRecord`.
 
+`AuditEvent` is append-only Core history, not ordinary user content. It has a UUID id and `occurredAt`. It does not use `updatedAt` or `deletedAt`. PostgreSQL triggers reject `UPDATE` and `DELETE`.
+
 ## Migrations
 
 Schema folder: `apps/api/prisma/schema/` (`core.prisma`, plus `<moduleId>.prisma` when a module owns tables). Ownership rules: [DATA_MODEL.md](DATA_MODEL.md) sections 4.1 and 4.2. Check them with `pnpm --filter @vita/api schema:ownership`.

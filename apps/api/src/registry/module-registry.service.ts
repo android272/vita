@@ -1,4 +1,11 @@
-import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
 import type { ModuleManifest, SettingsContract } from '@vita/contracts';
 import type { ModuleSummary } from '@vita/types';
 import {
@@ -47,6 +54,7 @@ export class ModuleRegistryService implements OnModuleInit {
   constructor(
     @Inject(INSTANCE_MODULE_STORE)
     private readonly store: InstanceModuleStore,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -136,7 +144,11 @@ export class ModuleRegistryService implements OnModuleInit {
     return summaries;
   }
 
-  async setEnabled(moduleId: string, enabled: boolean): Promise<ModuleSummary> {
+  async setEnabled(
+    moduleId: string,
+    enabled: boolean,
+    actorUserId?: string,
+  ): Promise<ModuleSummary> {
     this.assertReady();
     const manifest = this.manifests.get(moduleId);
     if (manifest === undefined) {
@@ -163,6 +175,17 @@ export class ModuleRegistryService implements OnModuleInit {
       } else {
         throw this.asUnavailable(error);
       }
+    }
+    if (this.audit !== undefined && actorUserId !== undefined) {
+      await this.audit.record({
+        actor: { userId: actorUserId, kind: 'USER' },
+        action: 'ADMIN_ACTION',
+        resourceType: 'module',
+        resourceId: moduleId,
+        moduleId: 'core',
+        context: 'ADMIN',
+        metadata: { adminAction: 'set_module_enabled', enabled },
+      });
     }
     return this.toSummary(manifest, enabled);
   }

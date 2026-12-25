@@ -22,6 +22,22 @@ export const CORE_THEME_SETTING: SettingsContract = {
   writePermission: 'core:write',
 };
 
+/**
+ * Hide the access-history UI. Display preference only.
+ * Logging continues while this is true. There is no setting that disables audit.
+ */
+export const HIDE_ACCESS_HISTORY_KEY = 'core.hideAccessHistory';
+
+export const CORE_HIDE_ACCESS_HISTORY_SETTING: SettingsContract = {
+  key: HIDE_ACCESS_HISTORY_KEY,
+  scope: 'user',
+  type: 'boolean',
+  default: false,
+  description:
+    'Hide the access-history interface. Recording continues while hidden.',
+  writePermission: 'core:write',
+};
+
 /** Comma-separated module ids the person pinned. Empty means none. */
 export const PINNED_MODULES_KEY = 'core.pinnedModules';
 
@@ -64,6 +80,7 @@ export const CORE_OPEN_WORKSPACES_SETTING: SettingsContract = {
 /** Vita Core setting declarations. Module manifests are added beside these. */
 export const CORE_SETTINGS: readonly SettingsContract[] = [
   CORE_THEME_SETTING,
+  CORE_HIDE_ACCESS_HISTORY_SETTING,
   CORE_PINNED_MODULES_SETTING,
   CORE_RECENT_MODULES_SETTING,
   CORE_OPEN_WORKSPACES_SETTING,
