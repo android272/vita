@@ -29,12 +29,8 @@ import type {
   ShoppingListRecord,
   ShoppingListUpdate,
 } from './shopping.js';
-import {
-  SHOPPING_DEFAULT_RESTOCK_QUANTITY,
-  SHOPPING_DEFAULT_RESTOCK_UNIT,
-  SHOPPING_MODULE_ID,
-  SHOPPING_RESTOCK_PANTRY_KEY,
-} from './shopping.js';
+import { SHOPPING_MODULE_ID, SHOPPING_RESTOCK_PANTRY_KEY } from './shopping.js';
+import { shoppingItemPurchasedPayload } from './shopping-purchase-event.js';
 import { ShoppingRepository } from './shopping.repository.js';
 
 export interface ShoppingItemList {
@@ -518,25 +514,18 @@ export class ShoppingService {
     check: ShoppingCheckOff,
   ): Promise<void> {
     const restockEnabled = await this.restockPantryEnabled(householdId, userId);
-    const restockRequested = restockEnabled && !check.skipPantryRestock;
     await this.events.publish({
       moduleId: SHOPPING_MODULE_ID,
       name: 'shopping.item.purchased',
       version: 1,
-      payload: {
+      payload: shoppingItemPurchasedPayload({
         eventId: crypto.randomUUID(),
         householdId,
         actorUserId: userId,
-        shoppingItemId: item.id,
-        foodId: item.foodId,
-        name: item.name,
-        quantity: restockQuantity(item.quantity),
-        unit: item.unit ?? SHOPPING_DEFAULT_RESTOCK_UNIT,
-        locationId: check.restockLocationId,
-        sourceModule: item.sourceModule,
-        restockRequested,
-        expiryDate: check.expiryDate,
-      },
+        item,
+        check,
+        restockEnabled,
+      }),
       principal: { kind: 'user', userId, householdId },
     });
   }
@@ -631,15 +620,6 @@ function groupItems(
   return [...groups.entries()]
     .sort(([left], [right]) => compareGroupKey(left, right))
     .map(([key, grouped]) => ({ key, items: grouped }));
-}
-
-function restockQuantity(quantity: string | null): number {
-  const raw = quantity ?? SHOPPING_DEFAULT_RESTOCK_QUANTITY;
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new Error('Shopping restock quantity must be a positive number.');
-  }
-  return value;
 }
 
 function compareGroupKey(left: string | null, right: string | null): number {

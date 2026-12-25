@@ -76,7 +76,7 @@ Creating or resetting a login is identity administration. It is not a grant of p
 
 `POST /users/:id/deactivate` sets `active` to false and revokes every open session in the same transaction, so an existing cookie stops working. `POST /users/:id/reactivate` sets `active` back to true and does not clear `revokedAt`. The person signs in again. A deactivated user who tries to log in gets the same `401` `Invalid credentials.` as a wrong password.
 
-`POST /users/:id/password` sets a new password. The body is `{ "password": "..." }` or `{}` to generate one. The hash is Argon2id. Open sessions are revoked in the same transaction. The old password stops working.
+`POST /users/:id/password` sets a new password. The body is `{ "password": "..." }` or `{}` to generate one. The hash is Argon2id. Open sessions are revoked in the same transaction. The old password stops working. The reset writes a Core audit event that names the acting admin and the affected user, and that user can see it in their access history. The audit row does not store the password. An admin reset is still a path into the account: Vita records and discloses it, and it does not grant personal-data access. A server operator with direct database access remains outside application audit visibility.
 
 The last active instance admin cannot be demoted (`role` set to `MEMBER`) or deactivated. The check counts `User.role = ADMIN` and `active = true` inside a transaction locked with `vita.instance-admins`, so two parallel demotions cannot remove both of the last two admins. The response is `409`. Updating that admin's display name is allowed. Accounts are not deleted. Deactivation is how an admin turns a person off.
 

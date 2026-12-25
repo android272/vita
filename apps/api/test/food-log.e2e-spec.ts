@@ -330,6 +330,75 @@ describe('food log', () => {
       where: { id: freeText.id },
     });
     expect(stored.photoAssetId).toBe(photoId);
+    const asset = await prisma.fileAsset.findUniqueOrThrow({
+      where: { id: photoId },
+    });
+    expect(asset.userId).toBe(memberId);
+
+    const ownerDownload = await request(server)
+      .get(`/files/${photoId}/content`)
+      .set('Cookie', memberCookie);
+    expect(ownerDownload.status).toBe(200);
+
+    const cookDownload = await request(server)
+      .get(`/files/${photoId}/content`)
+      .set('Cookie', cookCookie);
+    expect(cookDownload.status).toBe(404);
+
+    const cookEntry = await request(server)
+      .get(`/food-log/${freeText.id}`)
+      .set('Cookie', cookCookie);
+    expect(cookEntry.status).toBe(200);
+    expect((cookEntry.body as FoodLogEntryResponse).photo).toBeNull();
+  });
+
+  it('corrects an existing household-readable food log photo so other members cannot read it', async () => {
+    const server = app.getHttpServer();
+    const entry = await addEntry(server, memberCookie, {
+      eatenAt: '2026-12-21T20:00:00.000Z',
+      title: `${run} migrated photo`,
+    });
+    const png = await samplePng();
+    const uploaded = await request(server)
+      .post('/files')
+      .set('Cookie', memberCookie)
+      .field('personal', 'false')
+      .attach('file', png, {
+        filename: 'legacy.png',
+        contentType: 'image/png',
+      });
+    expect(uploaded.status, JSON.stringify(uploaded.body)).toBe(201);
+    const photoId = uploaded.body.id as string;
+    await prisma.foodLogEntry.update({
+      where: { id: entry.id },
+      data: { photoAssetId: photoId },
+    });
+    const householdReadable = await request(server)
+      .get(`/files/${photoId}/content`)
+      .set('Cookie', cookCookie);
+    expect(householdReadable.status).toBe(200);
+
+    await prisma.$executeRaw`
+      UPDATE "FileAsset" AS asset
+      SET "userId" = entry."userId"
+      FROM "FoodLogEntry" AS entry
+      WHERE entry."photoAssetId" = asset.id
+        AND asset."deletedAt" IS NULL
+        AND (asset."userId" IS DISTINCT FROM entry."userId")
+    `;
+
+    const corrected = await prisma.fileAsset.findUniqueOrThrow({
+      where: { id: photoId },
+    });
+    expect(corrected.userId).toBe(memberId);
+    const cookDenied = await request(server)
+      .get(`/files/${photoId}/content`)
+      .set('Cookie', cookCookie);
+    expect(cookDenied.status).toBe(404);
+    const ownerAllowed = await request(server)
+      .get(`/files/${photoId}/content`)
+      .set('Cookie', memberCookie);
+    expect(ownerAllowed.status).toBe(200);
   });
 
   it('lists by user and date range', async () => {

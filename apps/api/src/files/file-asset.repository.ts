@@ -111,6 +111,37 @@ export class FileAssetRepository {
     return row;
   }
 
+  async isHouseholdMember(
+    userId: string,
+    householdId: string,
+  ): Promise<boolean> {
+    const membership = await this.prisma.householdMember.findUnique({
+      where: {
+        userId_householdId: { userId, householdId },
+      },
+    });
+    return membership !== null;
+  }
+
+  async setPersonalOwner(
+    id: string,
+    ownerUserId: string,
+    updatedById: string,
+  ): Promise<FileAsset> {
+    const updated = await this.prisma.fileAsset.updateMany({
+      where: whereNotDeleted({ id }),
+      data: { userId: ownerUserId, updatedById },
+    });
+    if (updated.count !== 1) {
+      throw new FileAssetNotFoundError();
+    }
+    const row = await this.prisma.fileAsset.findUnique({ where: { id } });
+    if (row === null) {
+      throw new FileAssetNotFoundError();
+    }
+    return row;
+  }
+
   /** Marks a still-pending upload deleted. A completed row is left as it is. */
   async discardPending(id: string, updatedById: string): Promise<void> {
     await this.prisma.fileAsset.updateMany({

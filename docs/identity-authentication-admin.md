@@ -141,8 +141,16 @@ features ship.
 
 Significant administrative actions are audited, including identity
 creation, login activation or deactivation, credential recovery
-initiation, administrator role changes, and management or sharing
-changes.
+initiation, administrator role changes, password resets, and management
+or sharing changes.
+
+An admin password reset (`POST /users/:id/password`) writes an
+`ADMIN_ACTION` audit event with the acting admin as actor and the
+affected user as `ownerUserId`, so that user can see the reset in their
+own access history. The event does not store the password. The reset
+capability remains: this is disclosure and accountability, not a removal
+of admin recovery. A technically privileged server operator can still
+act outside the application audit log.
 
 Audit events should record the actor and affected identity without
 recording secrets such as passwords, recovery tokens, or authentication

@@ -52,6 +52,29 @@ export function fileOutsideScope(
   return false;
 }
 
+/**
+ * True when this caller must not finish a pending upload.
+ * The personal owner may complete it. The creator may also complete a file
+ * they uploaded for that owner, without gaining read access.
+ */
+export function fileCompleteOutsideScope(
+  scope: FileAssetScope,
+  userId: string,
+  householdId: string,
+  createdById: string | null,
+): boolean {
+  if (!fileOutsideScope(scope, userId, householdId)) {
+    return false;
+  }
+  if (
+    scope.assetId.trim() === '' ||
+    !sameScopeId(scope.householdId, householdId)
+  ) {
+    return true;
+  }
+  return createdById === null || !sameScopeId(createdById, userId);
+}
+
 /** Compare ids ignoring case and surrounding space. Empty is not an id. */
 export function sameScopeId(
   left: string | null | undefined,

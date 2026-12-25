@@ -116,6 +116,10 @@ integration when the operation was automated.
   open.
 - Significant administrative, permission, and management changes are
   audited.
+- An admin password reset is visible to the affected user in their own
+  access history. The remaining risk is that an admin can still set a
+  new password; the audit record discloses that action and does not
+  store the secret.
 - Audit records should be append-only from the application's
   perspective.
 - Corrections should be represented as additional events rather than

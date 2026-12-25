@@ -4,14 +4,20 @@ import { auditRecorder, recordChange } from '../audit/record-change.js';
 import { userActor } from '../audit/audit-types.js';
 import type { FileAssetRecord } from '@vita/types';
 import { isFileAssetStatus } from '@vita/types';
-import { AuthorizationDeniedError } from '../authorization/authorization-decision.js';
+import {
+  AuthorizationDeniedError,
+  denyAuthorization,
+} from '../authorization/authorization-decision.js';
 import {
   AuthorizationService,
   type AuthorizationPrincipal,
 } from '../authorization/authorization.service.js';
 import {
+  FILE_NOT_FOUND_MESSAGE,
   FILE_READ_PERMISSION,
   FILE_WRITE_PERMISSION,
+  fileCompleteOutsideScope,
+  sameScopeId,
   type CoreFilePermission,
   type FileAssetScope,
 } from '../authorization/file-access.js';
@@ -37,6 +43,11 @@ export interface FileActor {
 
 export interface UploadOptions {
   personal: boolean;
+  /**
+   * Personal owner. Defaults to the uploading actor. Food Log sets this to
+   * the entry's user so a household editor can attach a photo the subject owns.
+   */
+  ownerUserId?: string;
   /** Set only when the client sent a household id. */
   clientHouseholdId?: string;
   /** Content-Type the client declared. Null when the client did not send one. */
@@ -69,7 +80,10 @@ export class FileAssetService {
 
   async createUpload(
     actor: FileActor,
-    options: Pick<UploadOptions, 'personal' | 'clientHouseholdId'>,
+    options: Pick<
+      UploadOptions,
+      'personal' | 'clientHouseholdId' | 'ownerUserId'
+    >,
   ): Promise<FileAssetRecord> {
     const owner = await this.authorize(
       actor,
@@ -77,11 +91,12 @@ export class FileAssetService {
       undefined,
       options.clientHouseholdId,
     );
+    const personalOwnerId = await this.personalOwnerId(owner, options);
     const id = crypto.randomUUID();
     const row = await this.assets.create({
       id,
       householdId: owner.householdId,
-      userId: options.personal ? owner.userId : null,
+      userId: personalOwnerId,
       storageKey: fileStorageKey(owner.householdId, id, 'original'),
       createdById: owner.userId,
     });
@@ -104,12 +119,7 @@ export class FileAssetService {
     options: Pick<UploadOptions, 'declaredMime' | 'clientHouseholdId'>,
   ): Promise<FileAssetRecord> {
     const row = await this.requireRow(id);
-    await this.authorize(
-      actor,
-      FILE_WRITE_PERMISSION,
-      scopeOf(row),
-      options.clientHouseholdId,
-    );
+    await this.authorizeComplete(actor, row, options.clientHouseholdId);
     if (row.status !== 'PENDING') {
       throw new FileAssetStateError('This upload is already complete.');
     }
@@ -248,6 +258,81 @@ export class FileAssetService {
       FILE_WRITE_PERMISSION,
       clientHouseholdId,
     );
+    return this.removeAuthorized(actor, row);
+  }
+
+  /**
+   * Deletes a household attachment after the calling module has authorized
+   * its own write. Personal read stays owner-only. Same-household members
+   * with `files:write` may remove the bytes so Phase 1 food-log editors can
+   * replace or clear a photo they cannot download.
+   */
+  async deleteManaged(
+    actor: FileActor,
+    id: string,
+    clientHouseholdId?: string,
+  ): Promise<FileAssetRecord> {
+    const owner = await this.authorize(
+      actor,
+      FILE_WRITE_PERMISSION,
+      undefined,
+      clientHouseholdId,
+    );
+    const row = await this.requireRow(id);
+    if (!sameScopeId(row.householdId, owner.householdId)) {
+      throw new AuthorizationDeniedError(
+        denyAuthorization({
+          reason: 'file-asset-hidden',
+          message: FILE_NOT_FOUND_MESSAGE,
+          moduleId: 'core',
+          permission: FILE_WRITE_PERMISSION,
+        }),
+      );
+    }
+    return this.removeAuthorized(actor, row);
+  }
+
+  /**
+   * Moves a personal file to the food-log subject when the entry's user changes.
+   */
+  async setPersonalOwner(
+    actor: FileActor,
+    id: string,
+    ownerUserId: string,
+  ): Promise<FileAssetRecord> {
+    const household = await this.authorize(
+      actor,
+      FILE_WRITE_PERMISSION,
+      undefined,
+      undefined,
+    );
+    const row = await this.requireRow(id);
+    if (!sameScopeId(row.householdId, household.householdId)) {
+      throw new AuthorizationDeniedError(
+        denyAuthorization({
+          reason: 'file-asset-hidden',
+          message: FILE_NOT_FOUND_MESSAGE,
+          moduleId: 'core',
+          permission: FILE_WRITE_PERMISSION,
+        }),
+      );
+    }
+    const member = await this.assets.isHouseholdMember(
+      ownerUserId,
+      household.householdId,
+    );
+    if (!member) {
+      throw new Error('A personal file owner must belong to the household.');
+    }
+    return toRecord(
+      await this.assets.setPersonalOwner(row.id, ownerUserId, actor.userId),
+    );
+  }
+
+  private async removeAuthorized(
+    actor: FileActor,
+    row: FileAsset,
+  ): Promise<FileAssetRecord> {
     const keys = [row.storageKey];
     if (row.thumbnailKey !== null) {
       keys.push(row.thumbnailKey);
@@ -285,6 +370,62 @@ export class FileAssetService {
       throw new FileAssetNotFoundError();
     }
     return row;
+  }
+
+  private async personalOwnerId(
+    actor: { userId: string; householdId: string },
+    options: Pick<UploadOptions, 'personal' | 'ownerUserId'>,
+  ): Promise<string | null> {
+    if (!options.personal) {
+      if (options.ownerUserId !== undefined) {
+        throw new Error('A household file cannot set a personal owner.');
+      }
+      return null;
+    }
+    const ownerUserId = options.ownerUserId ?? actor.userId;
+    if (ownerUserId.trim() === '') {
+      throw new Error('A personal file owner id is empty.');
+    }
+    if (!sameScopeId(ownerUserId, actor.userId)) {
+      const member = await this.assets.isHouseholdMember(
+        ownerUserId,
+        actor.householdId,
+      );
+      if (!member) {
+        throw new Error('A personal file owner must belong to the household.');
+      }
+    }
+    return ownerUserId;
+  }
+
+  private async authorizeComplete(
+    actor: FileActor,
+    row: FileAsset,
+    clientHouseholdId: string | undefined,
+  ): Promise<void> {
+    const household = await this.authorize(
+      actor,
+      FILE_WRITE_PERMISSION,
+      undefined,
+      clientHouseholdId,
+    );
+    if (
+      fileCompleteOutsideScope(
+        scopeOf(row),
+        household.userId,
+        household.householdId,
+        row.createdById,
+      )
+    ) {
+      throw new AuthorizationDeniedError(
+        denyAuthorization({
+          reason: 'file-asset-hidden',
+          message: FILE_NOT_FOUND_MESSAGE,
+          moduleId: 'core',
+          permission: FILE_WRITE_PERMISSION,
+        }),
+      );
+    }
   }
 
   private async authorize(

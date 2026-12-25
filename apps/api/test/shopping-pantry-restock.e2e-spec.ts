@@ -418,6 +418,74 @@ describe('shopping pantry restock', () => {
     ).toBe(false);
   });
 
+  it('does not restock or reveal PRIVATE or SELECTED_USERS item names', async () => {
+    const server = app.getHttpServer();
+    const list = await createList(
+      server,
+      memberCookie,
+      `${run} private restock`,
+    );
+    const privateItem = await request(server)
+      .post(`/shopping/lists/${list.id}/items`)
+      .set('Cookie', memberCookie)
+      .send({
+        name: `${run} secret chocolate`,
+        quantity: '2',
+        unit: 'kg',
+        visibility: 'PRIVATE',
+      });
+    expect(privateItem.status, JSON.stringify(privateItem.body)).toBe(201);
+    const selectedItem = await request(server)
+      .post(`/shopping/lists/${list.id}/items`)
+      .set('Cookie', memberCookie)
+      .send({
+        name: `${run} selected tea`,
+        quantity: '1',
+        unit: 'kg',
+        visibility: 'SELECTED_USERS',
+        visibleUserIds: [cookId],
+      });
+    expect(selectedItem.status, JSON.stringify(selectedItem.body)).toBe(201);
+
+    const privateChecked = await request(server)
+      .post(
+        `/shopping/items/${(privateItem.body as ShoppingItemResponse).id}/check`,
+      )
+      .set('Cookie', memberCookie);
+    expect(privateChecked.status).toBe(200);
+    const selectedChecked = await request(server)
+      .post(
+        `/shopping/items/${(selectedItem.body as ShoppingItemResponse).id}/check`,
+      )
+      .set('Cookie', cookCookie);
+    expect(selectedChecked.status).toBe(200);
+
+    const memberStock = await pantryItems(server, memberCookie);
+    const cookStock = await pantryItems(server, cookCookie);
+    for (const stock of [memberStock, cookStock]) {
+      expect(
+        stock.items.some((row) => row.name === `${run} secret chocolate`),
+      ).toBe(false);
+      expect(
+        stock.items.some((row) => row.name === `${run} selected tea`),
+      ).toBe(false);
+      expect(stock.items.some((row) => row.name === 'private-item')).toBe(
+        false,
+      );
+    }
+
+    const householdItem = await addNamedItem(server, `${run} household oats`);
+    const householdChecked = await request(server)
+      .post(`/shopping/items/${householdItem.id}/check`)
+      .set('Cookie', memberCookie);
+    expect(householdChecked.status).toBe(200);
+    expect(
+      (await pantryItems(server, cookCookie)).items.some(
+        (row) => row.name === `${run} household oats`,
+      ),
+    ).toBe(true);
+  });
+
   it('does not add stock twice when the same purchase eventId is delivered again', async () => {
     const server = app.getHttpServer();
     const item = await addNamedItem(server, `${run} yeast`, {

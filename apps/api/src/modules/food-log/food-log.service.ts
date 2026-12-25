@@ -9,6 +9,7 @@ import type {
   FoodLogTotalsResponse,
   FoodRecord,
 } from '@vita/types';
+import { AuthorizationDeniedError } from '../../authorization/authorization-decision.js';
 import { FoodNotFoundError } from '../../catalog/food.repository.js';
 import { FoodService } from '../../catalog/food.service.js';
 import { FileAssetNotFoundError } from '../../files/file-asset.repository.js';
@@ -54,6 +55,7 @@ import {
  * Recipes, foods, and photos are read through their owning services.
  * This service does not query those tables.
  * Phase 1 lets any household member edit or delete any household entry.
+ * Photos are personal FileAssets owned by the entry's user.
  */
 @Injectable()
 export class FoodLogService {
@@ -169,6 +171,13 @@ export class FoodLogService {
     if (saved === null) {
       throw new FoodLogEntryNotFoundError();
     }
+    if (saved.photoAssetId !== null && saved.userId !== existing.userId) {
+      await this.files.setPersonalOwner(
+        fileActor(householdId, updatedById),
+        saved.photoAssetId,
+        saved.userId,
+      );
+    }
     await recordChange(this.audit, {
       actorUserId: updatedById,
       action: 'UPDATED',
@@ -241,7 +250,8 @@ export class FoodLogService {
     const actor = fileActor(householdId, actorUserId);
     const existing = await this.get(householdId, id);
     const created = await this.files.upload(actor, upload.bytes, {
-      personal: false,
+      personal: true,
+      ownerUserId: existing.userId,
       declaredMime: upload.declaredMime,
     });
     const updated = await this.storeUploadedPhoto(
@@ -299,7 +309,7 @@ export class FoodLogService {
     }
     return this.loadPhoto(
       fileActor(actor.householdId, actor.userId),
-      entry.id,
+      entry,
       photoId,
     );
   }
@@ -310,7 +320,7 @@ export class FoodLogService {
   ): Promise<Map<string, FoodLogPhoto | null>> {
     const fileActorValue = fileActor(actor.householdId, actor.userId);
     const photos = new Map<string, FoodLogPhoto | null>();
-    const loaded = new Map<string, FoodLogPhoto>();
+    const loaded = new Map<string, FoodLogPhoto | null>();
     for (const entry of entries) {
       const photoId = entry.photoAssetId;
       if (photoId === null) {
@@ -322,7 +332,7 @@ export class FoodLogService {
         photos.set(entry.id, cached);
         continue;
       }
-      const photo = await this.loadPhoto(fileActorValue, entry.id, photoId);
+      const photo = await this.loadPhoto(fileActorValue, entry, photoId);
       loaded.set(photoId, photo);
       photos.set(entry.id, photo);
     }
@@ -503,14 +513,20 @@ export class FoodLogService {
 
   private async loadPhoto(
     actor: FileActor,
-    entryId: string,
+    entry: FoodLogEntryRecord,
     photoId: string,
-  ): Promise<FoodLogPhoto> {
+  ): Promise<FoodLogPhoto | null> {
     try {
       return toFoodLogPhoto(await this.files.get(actor, photoId));
     } catch (error: unknown) {
-      if (error instanceof FileAssetNotFoundError) {
-        throw new FoodLogPhotoMissingError(entryId);
+      if (
+        error instanceof FileAssetNotFoundError ||
+        error instanceof AuthorizationDeniedError
+      ) {
+        if (actor.userId !== entry.userId) {
+          return null;
+        }
+        throw new FoodLogPhotoMissingError(entry.id);
       }
       throw error;
     }
@@ -522,7 +538,7 @@ export class FoodLogService {
     failure: string,
   ): Promise<void> {
     try {
-      await this.files.delete(actor, photoId);
+      await this.files.deleteManaged(actor, photoId);
     } catch (error: unknown) {
       if (error instanceof FileAssetNotFoundError) {
         return;
@@ -578,7 +594,7 @@ export class FoodLogService {
     error: unknown,
   ): Promise<never> {
     try {
-      await this.files.delete(actor, photoId);
+      await this.files.deleteManaged(actor, photoId);
     } catch (cleanup: unknown) {
       const reason =
         error instanceof Error ? error.message : 'Photo upload failed.';

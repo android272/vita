@@ -589,6 +589,10 @@ function ResetPasswordForm({
       }}
     >
       <FormAlert message={formError} />
+      <p>
+        This reset is recorded in {user.displayName}&apos;s access history. It
+        does not grant access to their personal records.
+      </p>
       <PasswordFields
         idPrefix={`reset-${user.id}`}
         choice={choice}
