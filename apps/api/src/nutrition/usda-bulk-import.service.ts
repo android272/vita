@@ -16,6 +16,7 @@ import {
   UsdaBrandedOnlyDatasetError,
 } from './usda-files.js';
 import { readUsdaImportRoot, resolveUsdaImportDirectory } from './usda-path.js';
+import { importPhaseProgress } from './usda-progress.js';
 
 const PURGE_TIMEOUT_MS = 120_000;
 
@@ -48,6 +49,8 @@ export interface UsdaImportProgress {
   datasetIndex: number;
   datasetCount: number;
   importId: string | null;
+  progressPercent: number;
+  stageLabel: string;
 }
 
 export interface UsdaDatasetImportResult {
@@ -147,14 +150,16 @@ export class UsdaBulkImportService {
         request.managedRoot !== undefined || request.requireImportRoot,
     });
     const directories = await discoverUsdaDatasetDirectories(resolved);
+    this.logger.log(
+      `Found ${directories.length} USDA dataset director${directories.length === 1 ? 'y' : 'ies'} in ${resolved}.`,
+    );
     await this.report(
-      {
+      importProgress({
         phase: 'discover',
-        message: `Found ${directories.length} USDA dataset director${directories.length === 1 ? 'y' : 'ies'} in ${resolved}.`,
         datasetIndex: 0,
         datasetCount: directories.length,
         importId: null,
-      },
+      }),
       hooks,
     );
 
@@ -179,14 +184,16 @@ export class UsdaBulkImportService {
         if (imported === null) {
           const reason = `USDA directory ${directory} contains only Branded Foods. Set includeBranded to import it.`;
           skippedDirectories.push({ directory, reason });
+          this.logger.log(
+            `Skipped ${directory}: only Branded Foods are present and includeBranded is off.`,
+          );
           await this.report(
-            {
+            importProgress({
               phase: 'read',
-              message: `Skipped ${directory}: only Branded Foods are present and includeBranded is off.`,
               datasetIndex,
               datasetCount: directories.length,
               importId: null,
-            },
+            }),
             hooks,
           );
           continue;
@@ -210,14 +217,16 @@ export class UsdaBulkImportService {
       );
     }
 
+    this.logger.log(
+      `USDA import finished: ${datasets.length} dataset${datasets.length === 1 ? '' : 's'}.`,
+    );
     await this.report(
-      {
+      importProgress({
         phase: 'complete',
-        message: `USDA import finished: ${datasets.length} dataset${datasets.length === 1 ? '' : 's'}.`,
         datasetIndex: datasets.length,
         datasetCount: directories.length,
         importId: datasets[datasets.length - 1]?.importId ?? null,
-      },
+      }),
       hooks,
     );
     return { datasets, skippedDirectories };
@@ -350,14 +359,16 @@ export class UsdaBulkImportService {
       (sum, text) => sum + Buffer.byteLength(text, 'utf8'),
       0,
     );
+    this.logger.log(
+      `Read ${Object.keys(files).length} USDA files (${bytes} bytes) from ${input.directory} (${input.datasetIndex} of ${input.datasetCount}).`,
+    );
     await this.report(
-      {
+      importProgress({
         phase: 'read',
-        message: `Read ${Object.keys(files).length} USDA files (${bytes} bytes) from ${input.directory} (${input.datasetIndex} of ${input.datasetCount}).`,
         datasetIndex: input.datasetIndex,
         datasetCount: input.datasetCount,
         importId: null,
-      },
+      }),
       input.hooks,
     );
 
@@ -371,15 +382,8 @@ export class UsdaBulkImportService {
       throw error;
     }
     if (prepared.skippedBrandedFoods > 0) {
-      await this.report(
-        {
-          phase: 'read',
-          message: `Skipped ${prepared.skippedBrandedFoods} branded foods in ${input.directory} because includeBranded is off.`,
-          datasetIndex: input.datasetIndex,
-          datasetCount: input.datasetCount,
-          importId: null,
-        },
-        input.hooks,
+      this.logger.log(
+        `Skipped ${prepared.skippedBrandedFoods} branded foods in ${input.directory} because includeBranded is off.`,
       );
     }
 
@@ -387,40 +391,44 @@ export class UsdaBulkImportService {
       datasetVersion: input.datasetVersion,
       files: prepared.files,
     });
+    this.logger.log(`Staged USDA import ${staged.id} from ${input.directory}.`);
     await this.report(
-      {
+      importProgress({
         phase: 'stage',
-        message: `Staged USDA import ${staged.id} from ${input.directory}.`,
         datasetIndex: input.datasetIndex,
         datasetCount: input.datasetCount,
         importId: staged.id,
-      },
+      }),
       input.hooks,
     );
 
     const translated = await this.ingestion.translateUsdaImport(staged.id, {
       includeBranded: input.includeBranded,
     });
+    this.logger.log(
+      `Translated USDA import ${staged.id}: ${translated.foodCount} foods, ${translated.nutrientCount} nutrients, ${translated.portionCount} portions.`,
+    );
     await this.report(
-      {
+      importProgress({
         phase: 'translate',
-        message: `Translated USDA import ${staged.id}: ${translated.foodCount} foods, ${translated.nutrientCount} nutrients, ${translated.portionCount} portions.`,
         datasetIndex: input.datasetIndex,
         datasetCount: input.datasetCount,
         importId: staged.id,
-      },
+      }),
       input.hooks,
     );
 
     if (input.keepStaging) {
+      this.logger.log(
+        `Kept staging for USDA import ${staged.id} because keepStaging is set.`,
+      );
       await this.report(
-        {
+        importProgress({
           phase: 'purge',
-          message: `Kept staging for USDA import ${staged.id} because keepStaging is set.`,
           datasetIndex: input.datasetIndex,
           datasetCount: input.datasetCount,
           importId: staged.id,
-        },
+        }),
         input.hooks,
       );
       return {
@@ -439,14 +447,16 @@ export class UsdaBulkImportService {
     }
 
     const purged = await this.purgeImport(staged.id);
+    this.logger.log(
+      `Purged ${purged.rowsDeleted} staging rows for USDA import ${staged.id}.`,
+    );
     await this.report(
-      {
+      importProgress({
         phase: 'purge',
-        message: `Purged ${purged.rowsDeleted} staging rows for USDA import ${staged.id}.`,
         datasetIndex: input.datasetIndex,
         datasetCount: input.datasetCount,
         importId: staged.id,
-      },
+      }),
       input.hooks,
     );
     return {
@@ -534,9 +544,27 @@ export class UsdaBulkImportService {
     progress: UsdaImportProgress,
     hooks: ImportHooks,
   ): Promise<void> {
-    this.logger.log(progress.message);
+    this.logger.log(progress.stageLabel);
     await hooks.onProgress?.(progress);
   }
+}
+
+function importProgress(input: {
+  phase: UsdaImportPhase;
+  datasetIndex: number;
+  datasetCount: number;
+  importId: string | null;
+}): UsdaImportProgress {
+  const stage = importPhaseProgress(input.phase);
+  return {
+    phase: input.phase,
+    message: stage.stageLabel,
+    datasetIndex: input.datasetIndex,
+    datasetCount: input.datasetCount,
+    importId: input.importId,
+    progressPercent: stage.progressPercent,
+    stageLabel: stage.stageLabel,
+  };
 }
 
 function importRoot(request: UsdaBulkImportRequest): string | null {

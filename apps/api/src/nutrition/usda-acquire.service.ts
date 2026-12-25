@@ -9,6 +9,11 @@ import {
   type UsdaDownloadFetcher,
 } from './usda-download.js';
 import { discoverUsdaDatasetDirectories } from './usda-files.js';
+import {
+  acquirePhaseProgress,
+  downloadProgressPercent,
+  userFacingUsdaError,
+} from './usda-progress.js';
 import { createUsdaTempDir, removeUsdaTempDir } from './usda-temp.js';
 import { extractUsdaZip } from './usda-zip.js';
 import type {
@@ -32,6 +37,8 @@ export interface UsdaAcquireProgress {
   datasetIndex: number;
   datasetCount: number;
   importId: string | null;
+  progressPercent: number;
+  stageLabel: string;
 }
 
 export interface UsdaAcquireRequest {
@@ -68,37 +75,40 @@ export class UsdaAcquireService {
     hooks: AcquireHooks = {},
   ): Promise<UsdaBulkImportResult> {
     const workDir = request.workDir;
+    let lastProgress = acquireProgress({
+      phase: request.source === 'download' ? 'downloading' : 'extracting',
+      datasetId: request.datasetId,
+      importId: null,
+    });
+    const report = async (progress: UsdaAcquireProgress): Promise<void> => {
+      lastProgress = progress;
+      await this.report(progress, hooks);
+    };
     try {
       const zipPath =
         request.source === 'download'
-          ? await this.download(request, hooks)
+          ? await this.download(request, report)
           : requireUploadZip(request.zipPath);
-      await this.report(
-        {
+      this.logger.log(`Extracting USDA zip for ${request.datasetId}.`);
+      await report(
+        acquireProgress({
           phase: 'extracting',
-          message: `Extracting USDA zip for ${request.datasetId}.`,
           datasetId: request.datasetId,
-          datasetIndex: 1,
-          datasetCount: 1,
           importId: null,
-        },
-        hooks,
+        }),
       );
       const extractDir = join(workDir, 'extracted');
       const zipBytes = await readFile(zipPath);
       await extractUsdaZip(zipBytes, extractDir);
       await discoverUsdaDatasetDirectories(extractDir);
 
-      await this.report(
-        {
+      this.logger.log(`Importing USDA dataset ${request.datasetId}.`);
+      await report(
+        acquireProgress({
           phase: 'importing',
-          message: `Importing USDA dataset ${request.datasetId}.`,
           datasetId: request.datasetId,
-          datasetIndex: 1,
-          datasetCount: 1,
           importId: null,
-        },
-        hooks,
+        }),
       );
       const result = await this.imports.importFromPath(
         {
@@ -111,40 +121,33 @@ export class UsdaAcquireService {
         },
         {
           onProgress: async (progress) => {
-            await this.report(
-              fromImportProgress(request.datasetId, progress),
-              hooks,
-            );
+            await report(fromImportProgress(request.datasetId, progress));
           },
         },
       );
-      await this.report(
-        {
+      this.logger.log(`USDA dataset ${request.datasetId} imported.`);
+      await report(
+        acquireProgress({
           phase: 'completed',
-          message: `USDA dataset ${request.datasetId} imported.`,
           datasetId: request.datasetId,
-          datasetIndex: 1,
-          datasetCount: 1,
           importId: result.datasets[0]?.importId ?? null,
-        },
-        hooks,
+        }),
       );
       return result;
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : 'USDA import failed.';
       this.logger.error(message);
-      await this.report(
-        {
-          phase: 'failed',
-          message,
-          datasetId: request.datasetId,
-          datasetIndex: 1,
-          datasetCount: 1,
-          importId: null,
-        },
-        hooks,
-      );
+      await report({
+        phase: 'failed',
+        message: userFacingUsdaError(message) ?? 'USDA import failed.',
+        datasetId: request.datasetId,
+        datasetIndex: 1,
+        datasetCount: 1,
+        importId: lastProgress.importId,
+        progressPercent: lastProgress.progressPercent,
+        stageLabel: 'Failed',
+      });
       throw error;
     } finally {
       await removeUsdaTempDir(workDir);
@@ -157,24 +160,57 @@ export class UsdaAcquireService {
 
   private async download(
     request: UsdaAcquireRequest,
-    hooks: AcquireHooks,
+    report: (progress: UsdaAcquireProgress) => Promise<void>,
   ): Promise<string> {
     if (request.downloadUrl === null) {
       throw new NutritionIngestionError('USDA download URL is missing.');
     }
-    await this.report(
-      {
+    this.logger.log(`Downloading USDA dataset ${request.datasetId}.`);
+    await report(
+      acquireProgress({
         phase: 'downloading',
-        message: `Downloading USDA dataset ${request.datasetId}.`,
         datasetId: request.datasetId,
-        datasetIndex: 1,
-        datasetCount: 1,
         importId: null,
-      },
-      hooks,
+        downloadPercent: 5,
+      }),
     );
     const zipPath = join(request.workDir, 'dataset.zip');
-    await downloadCompleteUsdaZip(this.fetcher, request.downloadUrl, zipPath);
+    let lastPercent = 5;
+    await downloadCompleteUsdaZip(
+      this.fetcher,
+      request.downloadUrl,
+      zipPath,
+      {},
+      async (bytes) => {
+        const percent = downloadProgressPercent(
+          bytes.receivedBytes,
+          bytes.totalBytes,
+        );
+        if (percent === lastPercent) {
+          return;
+        }
+        lastPercent = percent;
+        this.logger.log(
+          `Downloaded ${bytes.receivedBytes} bytes${bytes.totalBytes === null ? '' : ` of ${bytes.totalBytes}`} for USDA dataset ${request.datasetId}.`,
+        );
+        await report(
+          acquireProgress({
+            phase: 'downloading',
+            datasetId: request.datasetId,
+            importId: null,
+            downloadPercent: percent,
+          }),
+        );
+      },
+    );
+    await report(
+      acquireProgress({
+        phase: 'downloading',
+        datasetId: request.datasetId,
+        importId: null,
+        downloadPercent: 25,
+      }),
+    );
     return zipPath;
   }
 
@@ -182,7 +218,7 @@ export class UsdaAcquireService {
     progress: UsdaAcquireProgress,
     hooks: AcquireHooks,
   ): Promise<void> {
-    this.logger.log(progress.message);
+    this.logger.log(progress.stageLabel);
     await hooks.onProgress?.(progress);
   }
 }
@@ -215,12 +251,34 @@ function fromImportProgress(
   datasetId: string,
   progress: UsdaImportProgress,
 ): UsdaAcquireProgress {
+  const completed = progress.phase === 'complete';
   return {
-    phase: progress.phase === 'complete' ? 'completed' : 'importing',
-    message: progress.message,
+    phase: completed ? 'completed' : 'importing',
+    message: progress.stageLabel,
     datasetId,
     datasetIndex: progress.datasetIndex,
     datasetCount: progress.datasetCount,
     importId: progress.importId,
+    progressPercent: progress.progressPercent,
+    stageLabel: progress.stageLabel,
+  };
+}
+
+function acquireProgress(input: {
+  phase: UsdaAcquirePhase;
+  datasetId: string;
+  importId: string | null;
+  downloadPercent?: number;
+}): UsdaAcquireProgress {
+  const stage = acquirePhaseProgress(input.phase, input.downloadPercent);
+  return {
+    phase: input.phase,
+    message: stage.stageLabel,
+    datasetId: input.datasetId,
+    datasetIndex: 1,
+    datasetCount: 1,
+    importId: input.importId,
+    progressPercent: stage.progressPercent,
+    stageLabel: stage.stageLabel,
   };
 }

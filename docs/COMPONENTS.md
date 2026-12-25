@@ -19,6 +19,7 @@ Exported from `@vita/ui`:
 | `EmptyState`                                           | First-use and no-results                     |
 | `ErrorState`                                           | Recoverable error                            |
 | `LoadingState`                                         | Loading                                      |
+| `ProgressBar`                                          | Determinate 0–100 progress                   |
 | `Placeholder`                                          | Unbuilt module destination                   |
 | `Button`, `IconButton`                                 | Actions. Icon buttons require `label`        |
 | `Field`, `FieldError`, `Input`, `Textarea`             | Label, description, error, and text          |
@@ -51,6 +52,7 @@ Props for each export are its TypeScript interface. Keyboard behavior, focus, ac
 | `RestrictedState`             | Not a control. The sentence is in reading order                             | Title and message                                      | The message must not name the hidden record                         |
 | `PageHeader`, `SectionHeader` | Actions are in tab order                                                    | Heading text                                           | `emptyMessage` is a status. `error` is an alert                     |
 | `Card`, `List`                | Retry and rows are buttons. List arrows move the selection                  | Card heading, or the list `label`                      | `EmptyState`, or `ErrorState` with retry                            |
+| `ProgressBar`                 | Not a control. Focus does not land on the bar                               | Required `label`                                       | Pair with a text stage label. Color is not the only status          |
 | `WidgetFrame`                 | Actions and the error retry                                                 | Section title                                          | loading, empty, error, restricted, and ready                        |
 | `ThemeToggle`                 | Compact: Enter cycles. Choices: arrow keys move the radios                  | The current theme and the next one, or "Theme"         | Disabled until the preference loads. A load error has Try again     |
 

@@ -69,7 +69,7 @@ export function FormAlert({
   return (
     <p
       role="alert"
-      className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium"
+      className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-danger"
     >
       {message}
     </p>

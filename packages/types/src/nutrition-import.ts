@@ -48,8 +48,13 @@ export interface UsdaBatchItemStatus {
   label: string;
   jobId: string;
   status: UsdaUiStatus;
+  /** Clean user-facing stage label. Never a server path or byte count. */
   message: string | null;
   error: string | null;
+  /** Integer from 0 to 100. */
+  progressPercent: number;
+  /** Short stage label shown next to the progress bar. */
+  stageLabel: string;
   foodCount: number | null;
   nutrientCount: number | null;
   portionCount: number | null;
