@@ -373,6 +373,26 @@ describe('Prisma migrations', () => {
     expect(sql).not.toContain('COLLABORATIVE');
   });
 
+  it('records kitchen household ownership and the Food Log Personal migration', () => {
+    const sql = readFileSync(
+      join(
+        migrationsDir,
+        '20261225140000_kitchen_ownership_privacy',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain(
+      `CREATE TYPE "FoodLogExistingAccessPolicy" AS ENUM ('PERSONAL', 'HOUSEHOLD')`,
+    );
+    expect(sql).toContain('CREATE TABLE "FoodLogAccessMigration"');
+    expect(sql).toContain(
+      `UPDATE "FoodLogEntry" SET "ownershipScope" = 'PERSONAL'`,
+    );
+    expect(sql).toContain(`'PERSONAL'`);
+    expect(sql).toContain('"privacyControllerUserId"');
+  });
+
   it('makes existing food log photos personal to the entry user', () => {
     const sql = readFileSync(
       join(

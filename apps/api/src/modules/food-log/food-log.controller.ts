@@ -43,7 +43,7 @@ import { FoodLogService } from './food-log.service.js';
 /**
  * Household food log. Enablement is `@RequireModule('food-log')`.
  * Permission is `AuthorizationService`. The household comes from the session.
- * Phase 1 lets any member read, edit, and delete any household entry.
+ * Entries are Personal by default. Sharing and management grant access.
  */
 @Controller('food-log')
 @RequireModule('food-log')
@@ -95,6 +95,7 @@ export class FoodLogController {
         actor.householdId,
         parsed.date,
         parsed.userId ?? actor.userId,
+        actor.userId,
       );
     } catch (error: unknown) {
       rethrowFoodLog(error);
@@ -261,29 +262,49 @@ export class FoodLogController {
     actor: { userId: string; householdId: string },
     entry: FoodLogEntryRecord,
   ): Promise<FoodLogEntryResponse> {
-    const [photo, recipes, foods] = await Promise.all([
-      this.logs.readPhoto(actor, entry),
-      this.logs.recipeSummaries(actor.householdId, [entry]),
-      this.logs.foodSummaries(actor.householdId, [entry]),
-    ]);
-    return toEntryResponse(entry, photo, recipes, foods);
+    const [photo, recipes, foods, visibleRecipes, visibleFoods] =
+      await Promise.all([
+        this.logs.readPhoto(actor, entry),
+        this.logs.recipeSummaries(actor.householdId, [entry], actor.userId),
+        this.logs.foodSummaries(actor.householdId, [entry]),
+        this.logs.visibleRecipeIds(actor.householdId, actor.userId, [entry]),
+        this.logs.visibleFoodIds(actor.householdId, [entry]),
+      ]);
+    return toEntryResponse(
+      entry,
+      photo,
+      recipes,
+      foods,
+      visibleRecipes,
+      visibleFoods,
+    );
   }
 
   private async respondMany(
     actor: { userId: string; householdId: string },
     entries: readonly FoodLogEntryRecord[],
   ): Promise<FoodLogEntryResponse[]> {
-    const [photos, recipes, foods] = await Promise.all([
-      this.logs.readPhotos(actor, entries),
-      this.logs.recipeSummaries(actor.householdId, entries),
-      this.logs.foodSummaries(actor.householdId, entries),
-    ]);
+    const [photos, recipes, foods, visibleRecipes, visibleFoods] =
+      await Promise.all([
+        this.logs.readPhotos(actor, entries),
+        this.logs.recipeSummaries(actor.householdId, entries, actor.userId),
+        this.logs.foodSummaries(actor.householdId, entries),
+        this.logs.visibleRecipeIds(actor.householdId, actor.userId, entries),
+        this.logs.visibleFoodIds(actor.householdId, entries),
+      ]);
     return entries.map((entry) => {
       const photo = photos.get(entry.id);
       if (photo === undefined) {
         throw new Error(`Food log entry ${entry.id} photo was not loaded.`);
       }
-      return toEntryResponse(entry, photo, recipes, foods);
+      return toEntryResponse(
+        entry,
+        photo,
+        recipes,
+        foods,
+        visibleRecipes,
+        visibleFoods,
+      );
     });
   }
 }

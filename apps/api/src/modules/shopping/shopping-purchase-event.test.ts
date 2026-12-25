@@ -114,6 +114,8 @@ function item(
     visibility: overrides.visibility,
     visibleUserIds: overrides.visibleUserIds ?? [],
     createdBy: 'member',
+    ownershipScope: 'HOUSEHOLD',
+    privacyControllerUserId: 'member',
     generationStart: null,
     generationEnd: null,
     checked: false,

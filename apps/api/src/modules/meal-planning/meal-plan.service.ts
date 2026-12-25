@@ -1,6 +1,16 @@
 import { Injectable, Optional } from '@nestjs/common';
+import type { HouseholdRecordVisibility } from '@vita/contracts';
 import { AuditService } from '../../audit/audit.service.js';
 import { recordChange } from '../../audit/record-change.js';
+import { AuthorizationService } from '../../authorization/authorization.service.js';
+import {
+  MEAL_PLAN_ENTRY_RESOURCE,
+  RecordHiddenError,
+  assertCanAccessRecord,
+  filterHouseholdRecords,
+  householdRecordOwnership,
+} from '../../authorization/kitchen-record-access.js';
+import { PrivacyControllerService } from '../../authorization/privacy-controller.service.js';
 import type { MealPlanRecipeSummary } from '@vita/types';
 import { RecipeNotFoundError } from '../recipes/recipe.error.js';
 import { RECIPES_MODULE_ID } from '../recipes/recipe.js';
@@ -35,6 +45,8 @@ export class MealPlanService {
     private readonly plans: MealPlanRepository,
     private readonly recipes: RecipeService,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly authorization?: AuthorizationService,
+    @Optional() private readonly privacy?: PrivacyControllerService,
   ) {}
 
   async listSlots(householdId: string): Promise<MealSlotRecord[]> {
@@ -115,15 +127,17 @@ export class MealPlanService {
     householdId: string,
     start: string,
     end: string,
+    actorUserId?: string,
   ): Promise<{
     slots: MealSlotRecord[];
     entries: MealPlanEntryRecord[];
   }> {
     await this.plans.ensureDefaultSlots(householdId);
-    const [slots, entries] = await Promise.all([
+    const [slots, stored] = await Promise.all([
       this.plans.listSlots(householdId),
       this.plans.listEntries(householdId, start, end),
     ]);
+    const entries = await this.visibleEntries(householdId, stored, actorUserId);
     return { slots, entries };
   }
 
@@ -134,12 +148,19 @@ export class MealPlanService {
   ): Promise<MealPlanEntryRecord> {
     await this.plans.ensureDefaultSlots(householdId);
     await this.requireSlot(householdId, draft.slotId);
-    await this.requireRecipe(householdId, draft.recipeId);
+    await this.requireRecipe(householdId, draft.recipeId, createdById);
     const created = await this.plans.createEntry(
       householdId,
       draft,
       createdById,
     );
+    await this.privacy?.ensureController({
+      householdId,
+      moduleId: 'meal-planning',
+      resourceType: MEAL_PLAN_ENTRY_RESOURCE,
+      resourceId: created.id,
+      createdById,
+    });
     await recordChange(this.audit, {
       actorUserId: createdById,
       action: 'CREATED',
@@ -162,6 +183,7 @@ export class MealPlanService {
     if (existing === null) {
       throw new MealPlanEntryNotFoundError();
     }
+    await this.assertEntryVisible(householdId, existing, updatedById);
     const recipeId =
       update.recipeId === undefined ? existing.recipeId : update.recipeId;
     const title = update.title === undefined ? existing.title : update.title;
@@ -170,7 +192,7 @@ export class MealPlanService {
       await this.requireSlot(householdId, update.slotId);
     }
     if (update.recipeId !== undefined && update.recipeId !== null) {
-      await this.requireRecipe(householdId, update.recipeId);
+      await this.requireRecipe(householdId, update.recipeId, updatedById);
     }
     const saved = await this.plans.updateEntry(
       householdId,
@@ -213,6 +235,11 @@ export class MealPlanService {
     id: string,
     updatedById: string,
   ): Promise<void> {
+    const existing = await this.plans.findEntry(householdId, id);
+    if (existing === null) {
+      throw new MealPlanEntryNotFoundError();
+    }
+    await this.assertEntryVisible(householdId, existing, updatedById);
     const removed = await this.plans.deleteEntry(householdId, id, updatedById);
     if (!removed) {
       throw new MealPlanEntryNotFoundError();
@@ -240,11 +267,12 @@ export class MealPlanService {
     createdById: string,
   ): Promise<MealPlanEntryRecord[]> {
     await this.plans.ensureDefaultSlots(householdId);
-    const source = await this.plans.listEntries(
+    const stored = await this.plans.listEntries(
       householdId,
       sourceWeekStart,
       weekEnd(sourceWeekStart),
     );
+    const source = await this.visibleEntries(householdId, stored, createdById);
     const copies = copyWeekPlan(source, sourceWeekStart, targetWeekStart);
     const created = await this.plans.createEntries(
       householdId,
@@ -252,6 +280,13 @@ export class MealPlanService {
       createdById,
     );
     for (const entry of created) {
+      await this.privacy?.ensureController({
+        householdId,
+        moduleId: 'meal-planning',
+        resourceType: MEAL_PLAN_ENTRY_RESOURCE,
+        resourceId: entry.id,
+        createdById,
+      });
       await recordChange(this.audit, {
         actorUserId: createdById,
         action: 'CREATED',
@@ -267,6 +302,7 @@ export class MealPlanService {
   async recipeSummaries(
     householdId: string,
     entries: readonly MealPlanEntryRecord[],
+    actorUserId?: string,
   ): Promise<Map<string, MealPlanRecipeSummary>> {
     const ids = [
       ...new Set(
@@ -281,6 +317,7 @@ export class MealPlanService {
         const recipe = await this.recipes.get(
           { householdId, moduleId: RECIPES_MODULE_ID },
           id,
+          actorUserId,
         );
         summaries.set(id, {
           id: recipe.id,
@@ -308,9 +345,98 @@ export class MealPlanService {
     }
   }
 
+  async changeVisibility(
+    householdId: string,
+    id: string,
+    actorUserId: string,
+    householdRole: 'ADMIN' | 'MEMBER',
+    visibility: HouseholdRecordVisibility,
+    selectedUserIds: readonly string[] = [],
+  ): Promise<MealPlanEntryRecord> {
+    const existing = await this.plans.findEntry(householdId, id);
+    if (existing === null) {
+      throw new MealPlanEntryNotFoundError();
+    }
+    await this.assertEntryVisible(householdId, existing, actorUserId);
+    const createdById =
+      existing.privacyControllerUserId ?? existing.createdById;
+    if (createdById === null || createdById.trim() === '') {
+      throw new MealPlanEntryNotFoundError();
+    }
+    if (this.privacy === undefined) {
+      throw new Error('Meal plan privacy controller is not available.');
+    }
+    await this.privacy.changeVisibility({
+      actorUserId,
+      householdId,
+      householdRole,
+      moduleId: 'meal-planning',
+      resourceType: MEAL_PLAN_ENTRY_RESOURCE,
+      resourceId: existing.id,
+      createdById,
+      visibility,
+      selectedUserIds,
+    });
+    const saved = await this.plans.setEntryVisibility(
+      householdId,
+      id,
+      visibility,
+      actorUserId,
+    );
+    if (saved === null) {
+      throw new MealPlanEntryNotFoundError();
+    }
+    return saved;
+  }
+
+  private async visibleEntries(
+    householdId: string,
+    entries: readonly MealPlanEntryRecord[],
+    actorUserId?: string,
+  ): Promise<MealPlanEntryRecord[]> {
+    if (this.authorization === undefined || actorUserId === undefined) {
+      return [...entries];
+    }
+    return filterHouseholdRecords(this.authorization, {
+      userId: actorUserId,
+      householdId,
+      moduleId: 'meal-planning',
+      permission: 'meal_plan:read',
+      resourceType: MEAL_PLAN_ENTRY_RESOURCE,
+      records: entries,
+    });
+  }
+
+  private async assertEntryVisible(
+    householdId: string,
+    entry: MealPlanEntryRecord,
+    actorUserId: string,
+  ): Promise<void> {
+    if (this.authorization === undefined) {
+      return;
+    }
+    try {
+      await assertCanAccessRecord(this.authorization, {
+        userId: actorUserId,
+        householdId,
+        moduleId: 'meal-planning',
+        permission: 'meal_plan:read',
+        resourceType: MEAL_PLAN_ENTRY_RESOURCE,
+        resourceId: entry.id,
+        ownership: householdRecordOwnership(entry),
+      });
+    } catch (error: unknown) {
+      if (error instanceof RecordHiddenError) {
+        throw new MealPlanEntryNotFoundError();
+      }
+      throw error;
+    }
+  }
+
   private async requireRecipe(
     householdId: string,
     recipeId: string | null,
+    actorUserId?: string,
   ): Promise<void> {
     if (recipeId === null) {
       return;
@@ -319,6 +445,7 @@ export class MealPlanService {
       await this.recipes.get(
         { householdId, moduleId: RECIPES_MODULE_ID },
         recipeId,
+        actorUserId,
       );
     } catch (error: unknown) {
       if (error instanceof RecipeNotFoundError) {

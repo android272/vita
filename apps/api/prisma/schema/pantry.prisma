@@ -18,6 +18,8 @@ model PantryLocation {
   createdById String?   @db.Uuid
   /// User who last changed the location. Attribution, not ownership.
   updatedById String?   @db.Uuid
+  /// Household-owned storage. Locations stay household-visible.
+  ownershipScope OwnershipScope @default(HOUSEHOLD)
   createdAt   DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime? @db.Timestamptz(6)
@@ -54,6 +56,12 @@ model PantryItem {
   createdById       String?   @db.Uuid
   /// User who last changed the item. Attribution, not ownership.
   updatedById       String?   @db.Uuid
+  /// Household-owned. Collaboration is not a third ownership scope.
+  ownershipScope    OwnershipScope @default(HOUSEHOLD)
+  /// HOUSEHOLD is every household member. PRIVATE stays household-owned.
+  visibility        HouseholdRecordVisibility @default(HOUSEHOLD)
+  /// Who may change visibility. Defaults to the creator.
+  privacyControllerUserId String? @db.Uuid
   createdAt         DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt         DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt         DateTime? @db.Timestamptz(6)
@@ -65,6 +73,7 @@ model PantryItem {
   @@index([foodId])
   @@index([expiresAt])
   @@index([updatedById])
+  @@index([privacyControllerUserId])
 }
 
 /// Processed shopping restock or reversal event. Unique on event name and

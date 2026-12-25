@@ -76,6 +76,9 @@ export interface PantryItemRecord {
   lowStockThreshold: string | null;
   categories: readonly PantryDomain[];
   createdById: string | null;
+  ownershipScope: 'HOUSEHOLD' | 'PERSONAL';
+  visibility: 'HOUSEHOLD' | 'PRIVATE' | 'SELECTED_USERS';
+  privacyControllerUserId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

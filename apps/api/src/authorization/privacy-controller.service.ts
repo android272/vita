@@ -127,6 +127,54 @@ export class PrivacyControllerService {
     });
   }
 
+  async read(input: {
+    moduleId: string;
+    resourceType: string;
+    resourceId: string;
+  }): Promise<{
+    privacyControllerUserId: string;
+    visibility: HouseholdRecordVisibility;
+    selectedUserIds: string[];
+  } | null> {
+    const row = await this.prisma.recordPrivacyController.findFirst({
+      where: {
+        moduleId: input.moduleId,
+        resourceType: input.resourceType,
+        resourceId: input.resourceId,
+        ...whereNotDeleted(),
+      },
+      include: { selectedUsers: true },
+    });
+    if (row === null) {
+      return null;
+    }
+    return {
+      privacyControllerUserId: row.privacyControllerUserId,
+      visibility: row.visibility,
+      selectedUserIds: row.selectedUsers.map((entry) => entry.userId),
+    };
+  }
+
+  async assertCanChangeVisibility(input: {
+    actorUserId: string;
+    householdRole: 'ADMIN' | 'MEMBER';
+    controllerUserId: string;
+    moduleId: string;
+  }): Promise<void> {
+    const allowed = await this.canChangeVisibility(
+      input.actorUserId,
+      input.controllerUserId,
+      input.moduleId,
+    );
+    if (allowed) {
+      return;
+    }
+    if (input.householdRole === 'ADMIN') {
+      throw new AuthorizationChangeError(HOUSEHOLD_ADMIN_PRIVACY_DENIED);
+    }
+    throw new AuthorizationChangeError(PRIVACY_CONTROLLER_DENIED);
+  }
+
   private async canChangeVisibility(
     actorUserId: string,
     controllerUserId: string,

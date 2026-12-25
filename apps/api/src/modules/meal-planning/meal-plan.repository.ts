@@ -215,6 +215,26 @@ export class MealPlanRepository {
     });
   }
 
+  async setEntryVisibility(
+    householdId: string,
+    id: string,
+    visibility: MealPlanEntryRecord['visibility'],
+    updatedById: string,
+  ): Promise<MealPlanEntryRecord | null> {
+    const existing = await this.prisma.mealPlanEntry.findFirst({
+      where: whereNotDeleted({ id, householdId }),
+    });
+    if (existing === null) {
+      return null;
+    }
+    const row = await this.prisma.mealPlanEntry.update({
+      where: { id: existing.id },
+      data: { visibility, updatedById },
+      include: entryInclude,
+    });
+    return toEntry(row);
+  }
+
   async updateEntry(
     householdId: string,
     id: string,
@@ -271,6 +291,9 @@ function entryData(
     note: draft.note,
     createdById,
     updatedById: createdById,
+    ownershipScope: 'HOUSEHOLD',
+    visibility: 'HOUSEHOLD',
+    privacyControllerUserId: createdById,
   };
 }
 
@@ -371,6 +394,9 @@ function toEntry(row: EntryRow): MealPlanEntryRecord {
     servings: textQuantity(row.servings),
     note: row.note,
     createdById: row.createdById,
+    ownershipScope: row.ownershipScope,
+    visibility: row.visibility,
+    privacyControllerUserId: row.privacyControllerUserId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

@@ -62,8 +62,10 @@ These questions are not decided. Implementation must not invent answers.
   restore handling. Required before those features ship.
 - **Food Log migration choice:** whether existing household-visible
   entries keep their current access or transition to Personal. Food
-  Log is Personal by default going forward. The migration choice
-  itself is still to be recorded.
+  Log is Personal by default going forward. Step 5 applies Personal
+  for existing rows and records that policy in `FoodLogAccessMigration`.
+  Switching to household-visible access is documented in
+  [food-log-migration.md](food-log-migration.md).
 
 ## 4. Data model and ownership
 

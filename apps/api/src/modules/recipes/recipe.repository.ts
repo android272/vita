@@ -78,6 +78,9 @@ export class RecipeRepository {
         tags: [...draft.tags],
         createdById,
         updatedById: createdById,
+        ownershipScope: 'HOUSEHOLD',
+        visibility: 'HOUSEHOLD',
+        privacyControllerUserId: createdById,
         ingredients: {
           create: draft.ingredients.map((ingredient, position) =>
             ingredientData(ingredient, position),
@@ -150,6 +153,30 @@ export class RecipeRepository {
     const row = await this.prisma.recipe.update({
       where: { id: existing.id },
       data: { photoFileAssetId, updatedById },
+      include: recipeInclude,
+    });
+    return toRecord(row);
+  }
+
+  async setVisibility(
+    scope: RecipeScope,
+    id: string,
+    visibility: RecipeRecord['visibility'],
+    updatedById: string,
+  ): Promise<RecipeRecord | null> {
+    const existing = await this.prisma.recipe.findFirst({
+      where: whereNotDeleted({
+        id,
+        householdId: scope.householdId,
+        moduleId: scope.moduleId,
+      }),
+    });
+    if (existing === null) {
+      return null;
+    }
+    const row = await this.prisma.recipe.update({
+      where: { id: existing.id },
+      data: { visibility, updatedById },
       include: recipeInclude,
     });
     return toRecord(row);
@@ -327,6 +354,9 @@ function toRecord(row: RecipeRow): RecipeRecord {
       text: step.text,
     })),
     createdById: row.createdById,
+    ownershipScope: row.ownershipScope,
+    visibility: row.visibility,
+    privacyControllerUserId: row.privacyControllerUserId,
     photoFileAssetId: row.photoFileAssetId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

@@ -39,6 +39,7 @@ export default defineConfig({
       'test/identity-credentials.e2e-spec.ts',
       'test/audit.e2e-spec.ts',
       'test/authorization-v2.e2e-spec.ts',
+      'test/kitchen-ownership.e2e-spec.ts',
     ],
   },
 });

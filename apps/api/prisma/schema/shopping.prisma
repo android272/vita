@@ -32,6 +32,8 @@ model ShoppingList {
   createdById String?        @db.Uuid
   /// User who last changed the list. Attribution, not ownership.
   updatedById String?        @db.Uuid
+  /// Household-owned. Collaboration is not a third ownership scope.
+  ownershipScope OwnershipScope @default(HOUSEHOLD)
   createdAt   DateTime       @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime       @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime?      @db.Timestamptz(6)
@@ -44,8 +46,10 @@ model ShoppingList {
 /// One shopping line. A name is enough to add it.
 /// foodId null means the row is free text, matched later by nameKey.
 /// store and category are optional. Adding an item never requires either.
-/// PRIVATE is visible to createdBy only. SELECTED_USERS is createdBy plus
-/// ShoppingItemVisibleUser rows. HOUSEHOLD is every household member.
+/// PRIVATE is visible to the privacy controller (initially createdBy).
+/// SELECTED_USERS is the controller plus ShoppingItemVisibleUser rows.
+/// HOUSEHOLD is every household member. Visibility changes belong to the
+/// privacy controller or an authorized delegate.
 model ShoppingItem {
   id           String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   householdId  String                    @db.Uuid
@@ -67,7 +71,11 @@ model ShoppingItem {
   store        String?
   category     String?
   visibility   ShoppingVisibility        @default(HOUSEHOLD)
-  /// Creator of this line. Shopping visibility uses this column.
+  /// Household-owned. Collaboration is not a third ownership scope.
+  ownershipScope OwnershipScope          @default(HOUSEHOLD)
+  /// Who may change visibility. Defaults to createdBy.
+  privacyControllerUserId String?        @db.Uuid
+  /// Creator of this line. Attribution, not ownership.
   /// Left as `createdBy` rather than renamed to `createdById`.
   createdBy    String                    @db.Uuid
   /// User who last changed the item. Attribution, not ownership.
@@ -89,6 +97,7 @@ model ShoppingItem {
   @@index([householdId, store])
   @@index([listId, generationStart, generationEnd])
   @@index([updatedById])
+  @@index([privacyControllerUserId])
 }
 
 /// Household members who may see a SELECTED_USERS item, besides the creator.

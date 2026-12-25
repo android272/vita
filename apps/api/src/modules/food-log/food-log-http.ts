@@ -27,6 +27,7 @@ import {
   FoodLogPhotoNotFoundError,
 } from './food-log.error.js';
 import type { FoodLogEntryRecord } from './food-log.js';
+import { redactFoodLogSnapshot } from './food-log-redact.js';
 
 export function rethrowFoodLog(error: unknown): never {
   if (error instanceof HttpException) {
@@ -58,28 +59,42 @@ export function toEntryResponse(
   photo: FoodLogPhoto | null,
   recipes: ReadonlyMap<string, FoodLogRecipeSummary>,
   foods: ReadonlyMap<string, FoodLogFoodSummary>,
+  visibleRecipeIds: ReadonlySet<string> = new Set(
+    entry.recipeId === null ? [] : [entry.recipeId],
+  ),
+  visibleFoodIds: ReadonlySet<string> = new Set(
+    entry.foodId === null ? [] : [entry.foodId],
+  ),
 ): FoodLogEntryResponse {
+  const redacted = redactFoodLogSnapshot(entry, {
+    recipeVisible:
+      entry.recipeId === null || visibleRecipeIds.has(entry.recipeId),
+    foodVisible: entry.foodId === null || visibleFoodIds.has(entry.foodId),
+  });
   const recipe =
-    entry.recipeId === null ? null : (recipes.get(entry.recipeId) ?? null);
-  const food = entry.foodId === null ? null : (foods.get(entry.foodId) ?? null);
+    redacted.recipeId === null
+      ? null
+      : (recipes.get(redacted.recipeId) ?? null);
+  const food =
+    redacted.foodId === null ? null : (foods.get(redacted.foodId) ?? null);
   return {
-    id: entry.id,
-    householdId: entry.householdId,
-    userId: entry.userId,
-    eatenAt: entry.eatenAt.toISOString(),
-    recipeId: entry.recipeId,
+    id: redacted.id,
+    householdId: redacted.householdId,
+    userId: redacted.userId,
+    eatenAt: redacted.eatenAt.toISOString(),
+    recipeId: redacted.recipeId,
     recipe,
-    foodId: entry.foodId,
+    foodId: redacted.foodId,
     food,
-    title: entry.title,
-    servings: entry.servings,
-    quantity: entry.quantity,
-    unit: entry.unit,
+    title: redacted.title,
+    servings: redacted.servings,
+    quantity: redacted.quantity,
+    unit: redacted.unit,
     photo,
-    note: entry.note,
-    nutrition: entry.nutritionSnapshot,
-    createdAt: entry.createdAt.toISOString(),
-    updatedAt: entry.updatedAt.toISOString(),
+    note: redacted.note,
+    nutrition: redacted.nutritionSnapshot,
+    createdAt: redacted.createdAt.toISOString(),
+    updatedAt: redacted.updatedAt.toISOString(),
   };
 }
 

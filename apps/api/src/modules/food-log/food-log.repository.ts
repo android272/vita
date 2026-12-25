@@ -59,6 +59,7 @@ export class FoodLogRepository {
       data: {
         householdId,
         userId: draft.userId,
+        ownershipScope: 'PERSONAL',
         eatenAt: draft.eatenAt,
         recipeId: draft.recipeId,
         foodId: draft.foodId,
@@ -175,6 +176,7 @@ function toEntry(row: EntryRow): FoodLogEntryRecord {
     id: row.id,
     householdId: row.householdId,
     userId: row.userId,
+    ownershipScope: row.ownershipScope,
     eatenAt: row.eatenAt,
     recipeId: row.recipeId,
     foodId: row.foodId,

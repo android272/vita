@@ -18,9 +18,9 @@ import {
 export const RECORD_NOT_FOUND_MESSAGE = 'Record was not found.';
 
 /**
- * Core v2 policy. Phase 1 module checks still run first, so Recipes,
- * Pantry, Meal Planning, and Shopping Lists keep the collaborative
- * household default until a call site passes record ownership.
+ * Core v2 policy. Module checks still run first. Kitchen call sites pass
+ * HOUSEHOLD ownership and optional per-record privacy. Food Log call
+ * sites pass PERSONAL ownership of the subject user.
  * Grants are loaded from the database on every check.
  */
 @Injectable()

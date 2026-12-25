@@ -759,6 +759,15 @@ enum HouseholdRecordVisibility {
   SELECTED_USERS
 }
 
+/// Policy applied to Food Log entries that existed before Core v2 Step 5.
+/// PERSONAL transitions those entries to the subject user.
+/// HOUSEHOLD keeps their Phase 1 household-visible access.
+/// New entries are PERSONAL regardless of this value.
+enum FoodLogExistingAccessPolicy {
+  PERSONAL
+  HOUSEHOLD
+}
+
 /// Explicit share or deny. Personal shares are controlled by the personal
 /// data owner. A record share narrows module capabilities; it does not
 /// widen them. Live reads ignore revokedAt and deletedAt rows.
@@ -786,7 +795,7 @@ model AccessGrant {
   deletedAt      DateTime?         @db.Timestamptz(6)
   revokedAt      DateTime?         @db.Timestamptz(6)
   metadata       Json?             @db.JsonB
-  household      Household?        @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  household      Household?        @relation(fields: [householdId], references: [id], onDelete: Cascade)
   grantor        User              @relation("AccessGrantGrantor", fields: [grantorUserId], references: [id], onDelete: Restrict)
   grantee        User              @relation("AccessGrantGrantee", fields: [granteeUserId], references: [id], onDelete: Restrict)
   owner          User?             @relation("AccessGrantOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
@@ -864,8 +873,8 @@ model RecordPrivacyController {
   updatedAt               DateTime                    @updatedAt @db.Timestamptz(6)
   deletedAt               DateTime?                   @db.Timestamptz(6)
   metadata                Json?                       @db.JsonB
-  household               Household                   @relation(fields: [householdId], references: [id], onDelete: Restrict)
-  privacyController       User                        @relation("PrivacyController", fields: [privacyControllerUserId], references: [id], onDelete: Restrict)
+  household               Household                   @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  privacyController       User                        @relation("PrivacyController", fields: [privacyControllerUserId], references: [id], onDelete: Cascade)
   selectedUsers           RecordPrivacySelectedUser[]
 
   @@unique([moduleId, resourceType, resourceId])
@@ -925,6 +934,20 @@ model GuardianshipArrangement {
   @@index([guardianUserId])
   @@index([subjectUserId])
   @@index([deletedAt])
+}
+
+/// Applied Food Log migration for entries that existed before Step 5.
+/// One row records the chosen policy and the cutoff. Switching from
+/// PERSONAL to HOUSEHOLD (or the reverse) is an UPDATE of this row plus
+/// FoodLogEntry.ownershipScope for rows created before cutoffAt.
+/// Instance configuration: no householdId and no deletedAt.
+model FoodLogAccessMigration {
+  id        String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  policy    FoodLogExistingAccessPolicy
+  /// Entries created before this timestamp follow `policy`.
+  cutoffAt  DateTime                     @db.Timestamptz(6)
+  appliedAt DateTime                     @default(now()) @db.Timestamptz(6)
+  notes     String
 }
 
 /// Recorded when a subject restriction and a guardianship arrangement both

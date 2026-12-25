@@ -393,13 +393,13 @@ describe('identity credentials and attribution', () => {
     expect(storedLog.createdById).toBe(memberId);
     const logEdit = await request(server)
       .patch(`/food-log/${logId}`)
-      .set('Cookie', cookCookie)
+      .set('Cookie', memberCookie)
       .send({ title: `${run} logged oats revised` });
     expect(logEdit.status).toBe(200);
     const revisedLog = await prisma.foodLogEntry.findUniqueOrThrow({
       where: { id: logId },
     });
-    expect(revisedLog.updatedById).toBe(cookId);
+    expect(revisedLog.updatedById).toBe(memberId);
   });
 
   it('keeps deactivate aligned with the active flag', async () => {

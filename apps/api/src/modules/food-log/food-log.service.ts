@@ -10,6 +10,14 @@ import type {
   FoodRecord,
 } from '@vita/types';
 import { AuthorizationDeniedError } from '../../authorization/authorization-decision.js';
+import { AuthorizationService } from '../../authorization/authorization.service.js';
+import {
+  FOOD_LOG_ENTRY_RESOURCE,
+  RecordHiddenError,
+  assertCanAccessRecord,
+  filterFoodLogRecords,
+  foodLogRecordOwnership,
+} from '../../authorization/kitchen-record-access.js';
 import { FoodNotFoundError } from '../../catalog/food.repository.js';
 import { FoodService } from '../../catalog/food.service.js';
 import { FileAssetNotFoundError } from '../../files/file-asset.repository.js';
@@ -54,7 +62,7 @@ import {
  * Household food log.
  * Recipes, foods, and photos are read through their owning services.
  * This service does not query those tables.
- * Phase 1 lets any household member edit or delete any household entry.
+ * New entries are Personal, owned by the person the entry is about.
  * Photos are personal FileAssets owned by the entry's user.
  */
 @Injectable()
@@ -66,6 +74,7 @@ export class FoodLogService {
     private readonly files: FileAssetService,
     private readonly households: HouseholdRepository,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly authorization?: AuthorizationService,
   ) {}
 
   async list(
@@ -77,12 +86,16 @@ export class FoodLogService {
       await this.requireMember(householdId, filter.userId);
     }
     const rows = await this.entries.list(householdId, filter);
+    const visible =
+      actorUserId === undefined
+        ? rows
+        : await this.visibleEntries(householdId, actorUserId, rows);
     if (actorUserId !== undefined) {
-      for (const entry of rows) {
+      for (const entry of visible) {
         await this.recordPersonalRead(householdId, actorUserId, entry);
       }
     }
-    return rows;
+    return visible;
   }
 
   async get(
@@ -95,6 +108,12 @@ export class FoodLogService {
       throw new FoodLogEntryNotFoundError();
     }
     if (actorUserId !== undefined) {
+      await this.assertVisible(
+        householdId,
+        actorUserId,
+        entry,
+        'food_log:read',
+      );
       await this.recordPersonalRead(householdId, actorUserId, entry);
     }
     return entry;
@@ -105,7 +124,16 @@ export class FoodLogService {
     draft: FoodLogEntryDraft,
   ): Promise<FoodLogEntryRecord> {
     await this.requireMember(householdId, draft.userId);
-    const prepared = await this.prepareWrite(householdId, draft);
+    await this.assertCanWriteSubject(
+      householdId,
+      draft.createdById,
+      draft.userId,
+    );
+    const prepared = await this.prepareWrite(
+      householdId,
+      draft,
+      draft.createdById,
+    );
     const created = await this.entries.create(
       householdId,
       prepared.draft,
@@ -129,7 +157,13 @@ export class FoodLogService {
     update: FoodLogEntryUpdate,
     updatedById: string,
   ): Promise<FoodLogEntryRecord> {
-    const existing = await this.get(householdId, id);
+    const existing = await this.get(householdId, id, updatedById);
+    await this.assertVisible(
+      householdId,
+      updatedById,
+      existing,
+      'food_log:write',
+    );
     const next: FoodLogEntryDraft = {
       userId: update.userId ?? existing.userId,
       eatenAt: update.eatenAt ?? existing.eatenAt,
@@ -151,7 +185,8 @@ export class FoodLogService {
     assertFoodLogContent(next.recipeId, next.foodId, next.title);
     assertFoodMeasure(next.foodId, next.quantity, next.unit);
     await this.requireMember(householdId, next.userId);
-    const prepared = await this.prepareWrite(householdId, next);
+    await this.assertCanWriteSubject(householdId, updatedById, next.userId);
+    const prepared = await this.prepareWrite(householdId, next, updatedById);
     const saved = await this.entries.update(
       householdId,
       id,
@@ -196,7 +231,13 @@ export class FoodLogService {
     actorUserId: string,
   ): Promise<void> {
     const actor = fileActor(householdId, actorUserId);
-    const existing = await this.get(householdId, id);
+    const existing = await this.get(householdId, id, actorUserId);
+    await this.assertVisible(
+      householdId,
+      actorUserId,
+      existing,
+      'food_log:write',
+    );
     if (existing.photoAssetId !== null) {
       await this.deletePhotoAsset(
         actor,
@@ -223,13 +264,21 @@ export class FoodLogService {
     householdId: string,
     date: string,
     userId: string,
+    actorUserId?: string,
   ): Promise<FoodLogTotalsResponse> {
     await this.requireMember(householdId, userId);
-    const entries = await this.entries.list(householdId, {
+    if (actorUserId !== undefined) {
+      await this.assertCanReadSubject(householdId, actorUserId, userId);
+    }
+    const stored = await this.entries.list(householdId, {
       userId,
       start: utcDayStart(date),
       end: utcDayEnd(date),
     });
+    const entries =
+      actorUserId === undefined
+        ? stored
+        : await this.visibleEntries(householdId, actorUserId, stored);
     return aggregateFoodLogTotals(
       date,
       userId,
@@ -248,7 +297,13 @@ export class FoodLogService {
     upload: { bytes: Buffer; declaredMime: string | null },
   ): Promise<FoodLogEntryRecord> {
     const actor = fileActor(householdId, actorUserId);
-    const existing = await this.get(householdId, id);
+    const existing = await this.get(householdId, id, actorUserId);
+    await this.assertVisible(
+      householdId,
+      actorUserId,
+      existing,
+      'food_log:write',
+    );
     const created = await this.files.upload(actor, upload.bytes, {
       personal: true,
       ownerUserId: existing.userId,
@@ -277,7 +332,13 @@ export class FoodLogService {
     actorUserId: string,
   ): Promise<FoodLogEntryRecord> {
     const actor = fileActor(householdId, actorUserId);
-    const existing = await this.get(householdId, id);
+    const existing = await this.get(householdId, id, actorUserId);
+    await this.assertVisible(
+      householdId,
+      actorUserId,
+      existing,
+      'food_log:write',
+    );
     const previous = existing.photoAssetId;
     if (previous === null) {
       throw new FoodLogPhotoNotFoundError();
@@ -342,6 +403,7 @@ export class FoodLogService {
   async recipeSummaries(
     householdId: string,
     entries: readonly FoodLogEntryRecord[],
+    actorUserId?: string,
   ): Promise<Map<string, FoodLogRecipeSummary>> {
     const ids = [
       ...new Set(
@@ -356,6 +418,7 @@ export class FoodLogService {
         const recipe = await this.recipes.get(
           { householdId, moduleId: RECIPES_MODULE_ID },
           id,
+          actorUserId,
         );
         summaries.set(id, {
           id: recipe.id,
@@ -402,6 +465,7 @@ export class FoodLogService {
   private async prepareWrite(
     householdId: string,
     draft: FoodLogEntryDraft,
+    actorUserId: string,
   ): Promise<{
     draft: FoodLogEntryDraft;
     snapshot: FoodLogEntryRecord['nutritionSnapshot'];
@@ -409,7 +473,7 @@ export class FoodLogService {
     const recipe =
       draft.recipeId === null
         ? null
-        : await this.requireRecipe(householdId, draft.recipeId);
+        : await this.requireRecipe(householdId, draft.recipeId, actorUserId);
     const food =
       draft.foodId === null
         ? null
@@ -480,14 +544,154 @@ export class FoodLogService {
     }
   }
 
+  async visibleRecipeIds(
+    householdId: string,
+    actorUserId: string,
+    entries: readonly FoodLogEntryRecord[],
+  ): Promise<Set<string>> {
+    const ids = new Set<string>();
+    for (const entry of entries) {
+      if (entry.recipeId === null) {
+        continue;
+      }
+      try {
+        await this.recipes.get(
+          { householdId, moduleId: RECIPES_MODULE_ID },
+          entry.recipeId,
+          actorUserId,
+        );
+        ids.add(entry.recipeId);
+      } catch (error: unknown) {
+        if (error instanceof RecipeNotFoundError) {
+          continue;
+        }
+        throw error;
+      }
+    }
+    return ids;
+  }
+
+  async visibleFoodIds(
+    householdId: string,
+    entries: readonly FoodLogEntryRecord[],
+  ): Promise<Set<string>> {
+    const ids = new Set<string>();
+    for (const entry of entries) {
+      if (entry.foodId === null) {
+        continue;
+      }
+      try {
+        await this.foods.get(householdId, entry.foodId);
+        ids.add(entry.foodId);
+      } catch (error: unknown) {
+        if (error instanceof FoodNotFoundError) {
+          continue;
+        }
+        throw error;
+      }
+    }
+    return ids;
+  }
+
+  private async visibleEntries(
+    householdId: string,
+    actorUserId: string,
+    entries: readonly FoodLogEntryRecord[],
+  ): Promise<FoodLogEntryRecord[]> {
+    if (this.authorization === undefined) {
+      return [...entries];
+    }
+    return filterFoodLogRecords(this.authorization, {
+      userId: actorUserId,
+      householdId,
+      permission: 'food_log:read',
+      records: entries,
+    });
+  }
+
+  private async assertVisible(
+    householdId: string,
+    actorUserId: string,
+    entry: FoodLogEntryRecord,
+    permission: 'food_log:read' | 'food_log:write',
+  ): Promise<void> {
+    if (this.authorization === undefined) {
+      return;
+    }
+    try {
+      await assertCanAccessRecord(this.authorization, {
+        userId: actorUserId,
+        householdId,
+        moduleId: 'food-log',
+        permission,
+        resourceType: FOOD_LOG_ENTRY_RESOURCE,
+        resourceId: entry.id,
+        ownership: foodLogRecordOwnership(entry),
+      });
+    } catch (error: unknown) {
+      if (error instanceof RecordHiddenError) {
+        throw new FoodLogEntryNotFoundError();
+      }
+      throw error;
+    }
+  }
+
+  private async assertCanReadSubject(
+    householdId: string,
+    actorUserId: string,
+    subjectUserId: string,
+  ): Promise<void> {
+    if (this.authorization === undefined || actorUserId === subjectUserId) {
+      return;
+    }
+    const decision = await this.authorization.authorize(
+      {
+        userId: actorUserId,
+        householdId,
+        moduleId: 'food-log',
+        permission: 'food_log:read',
+        ownership: { scope: 'PERSONAL', ownerUserId: subjectUserId },
+      },
+      { activeHouseholdId: householdId },
+    );
+    if (!decision.allowed) {
+      throw new FoodLogEntryNotFoundError();
+    }
+  }
+
+  private async assertCanWriteSubject(
+    householdId: string,
+    actorUserId: string,
+    subjectUserId: string,
+  ): Promise<void> {
+    if (this.authorization === undefined || actorUserId === subjectUserId) {
+      return;
+    }
+    const decision = await this.authorization.authorize(
+      {
+        userId: actorUserId,
+        householdId,
+        moduleId: 'food-log',
+        permission: 'food_log:write',
+        ownership: { scope: 'PERSONAL', ownerUserId: subjectUserId },
+      },
+      { activeHouseholdId: householdId },
+    );
+    if (!decision.allowed) {
+      throw new FoodLogEntryNotFoundError();
+    }
+  }
+
   private async requireRecipe(
     householdId: string,
     recipeId: string,
+    actorUserId: string,
   ): Promise<RecipeRecord> {
     try {
       return await this.recipes.get(
         { householdId, moduleId: RECIPES_MODULE_ID },
         recipeId,
+        actorUserId,
       );
     } catch (error: unknown) {
       if (error instanceof RecipeNotFoundError) {

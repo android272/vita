@@ -19,6 +19,7 @@ import type {
 } from '@vita/types';
 import { AuthGuard } from '../../auth/auth.guard.js';
 import { AuthorizationService } from '../../authorization/authorization.service.js';
+import { parseVisibilityChange } from '../../authorization/visibility-body.js';
 import { RequireModule } from '../../registry/require-module.js';
 import { allowPantry } from './pantry-access.js';
 import {
@@ -61,6 +62,8 @@ export class PantryItemsController {
       const listed = await this.pantry.listItems(
         actor.householdId,
         parsed.filter,
+        new Date(),
+        actor.userId,
       );
       return {
         items: listed.items.map(toItemResponse),
@@ -148,7 +151,11 @@ export class PantryItemsController {
         'pantry:read',
         claim(householdId),
       );
-      const item = await this.pantry.getItem(actor.householdId, itemId);
+      const item = await this.pantry.getItem(
+        actor.householdId,
+        itemId,
+        actor.userId,
+      );
       return toItemResponse(item);
     } catch (error: unknown) {
       rethrowPantry(error);
@@ -175,6 +182,43 @@ export class PantryItemsController {
         itemId,
         parsed.update,
         actor.userId,
+      );
+      return toItemResponse(item);
+    } catch (error: unknown) {
+      rethrowPantry(error);
+    }
+  }
+
+  @Post('items/:id/visibility')
+  @HttpCode(HttpStatus.OK)
+  async changeVisibility(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<PantryItemResponse> {
+    try {
+      const itemId = parseItemId(id);
+      const parsed = parseVisibilityChange(body);
+      const actor = await allowPantry(
+        this.authorization,
+        request,
+        'pantry:write',
+        parsed.clientHouseholdId,
+      );
+      const householdRole =
+        typeof request.user === 'object' &&
+        request.user !== null &&
+        'householdRole' in request.user &&
+        request.user.householdRole === 'ADMIN'
+          ? 'ADMIN'
+          : 'MEMBER';
+      const item = await this.pantry.changeVisibility(
+        actor.householdId,
+        itemId,
+        actor.userId,
+        householdRole,
+        parsed.visibility,
+        parsed.selectedUserIds,
       );
       return toItemResponse(item);
     } catch (error: unknown) {

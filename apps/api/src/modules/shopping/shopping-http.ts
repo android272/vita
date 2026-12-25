@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { ShoppingItemResponse, ShoppingListResponse } from '@vita/types';
+import { rethrowAuthorizationChange } from '../../authorization/change-http.js';
 import { rethrowPlatform } from '../../platform/platform-http.js';
 import {
   ShoppingInputError,
@@ -25,6 +26,7 @@ export function rethrowShopping(error: unknown): never {
   ) {
     throw new NotFoundException(error.message);
   }
+  rethrowAuthorizationChange(error);
   rethrowPlatform(error);
 }
 

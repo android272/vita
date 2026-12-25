@@ -10,6 +10,7 @@ import type {
   PantryLocationTreeNode,
   PantryRollupResponse,
 } from '@vita/types';
+import { rethrowAuthorizationChange } from '../../authorization/change-http.js';
 import { rethrowPlatform } from '../../platform/platform-http.js';
 import {
   PantryCycleError,
@@ -47,6 +48,7 @@ export function rethrowPantry(error: unknown): never {
   ) {
     throw new NotFoundException(error.message);
   }
+  rethrowAuthorizationChange(error);
   rethrowPlatform(error);
 }
 

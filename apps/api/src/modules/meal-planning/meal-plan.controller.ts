@@ -22,6 +22,7 @@ import type {
 } from '@vita/types';
 import { AuthGuard } from '../../auth/auth.guard.js';
 import { AuthorizationService } from '../../authorization/authorization.service.js';
+import { parseVisibilityChange } from '../../authorization/visibility-body.js';
 import { RequireModule } from '../../registry/require-module.js';
 import { allowPantry } from '../pantry/pantry-access.js';
 import { allowShopping } from '../shopping/shopping-access.js';
@@ -81,10 +82,12 @@ export class MealPlanController {
         actor.householdId,
         parsed.start,
         parsed.end,
+        actor.userId,
       );
       const recipes = await this.plans.recipeSummaries(
         actor.householdId,
         range.entries,
+        actor.userId,
       );
       return {
         start: parsed.start,
@@ -208,7 +211,7 @@ export class MealPlanController {
         parsed.draft,
         actor.userId,
       );
-      return this.respond(actor.householdId, entry);
+      return this.respond(actor, entry);
     } catch (error: unknown) {
       rethrowMealPlan(error);
     }
@@ -235,7 +238,7 @@ export class MealPlanController {
         parsed.update,
         actor.userId,
       );
-      return this.respond(actor.householdId, entry);
+      return this.respond(actor, entry);
     } catch (error: unknown) {
       rethrowMealPlan(error);
     }
@@ -263,7 +266,44 @@ export class MealPlanController {
         parsed.move,
         actor.userId,
       );
-      return this.respond(actor.householdId, entry);
+      return this.respond(actor, entry);
+    } catch (error: unknown) {
+      rethrowMealPlan(error);
+    }
+  }
+
+  @Post('entries/:id/visibility')
+  @HttpCode(HttpStatus.OK)
+  async changeVisibility(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<MealPlanEntryResponse> {
+    try {
+      const entryId = parseEntryId(id);
+      const parsed = parseVisibilityChange(body);
+      const actor = await allowMealPlan(
+        this.authorization,
+        request,
+        'meal_plan:write',
+        parsed.clientHouseholdId,
+      );
+      const householdRole =
+        typeof request.user === 'object' &&
+        request.user !== null &&
+        'householdRole' in request.user &&
+        request.user.householdRole === 'ADMIN'
+          ? 'ADMIN'
+          : 'MEMBER';
+      const entry = await this.plans.changeVisibility(
+        actor.householdId,
+        entryId,
+        actor.userId,
+        householdRole,
+        parsed.visibility,
+        parsed.selectedUserIds,
+      );
+      return this.respond(actor, entry);
     } catch (error: unknown) {
       rethrowMealPlan(error);
     }
@@ -371,6 +411,7 @@ export class MealPlanController {
       const recipes = await this.plans.recipeSummaries(
         actor.householdId,
         copied,
+        actor.userId,
       );
       return {
         sourceWeekStart: parsed.sourceWeekStart,
@@ -383,10 +424,14 @@ export class MealPlanController {
   }
 
   private async respond(
-    householdId: string,
+    actor: { householdId: string; userId: string },
     entry: MealPlanEntryRecord,
   ): Promise<MealPlanEntryResponse> {
-    const recipes = await this.plans.recipeSummaries(householdId, [entry]);
+    const recipes = await this.plans.recipeSummaries(
+      actor.householdId,
+      [entry],
+      actor.userId,
+    );
     return toEntryResponse(entry, recipes);
   }
 }
