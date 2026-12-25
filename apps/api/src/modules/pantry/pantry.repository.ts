@@ -105,6 +105,7 @@ export class PantryRepository {
           sortOrder,
           parentId: draft.parentId,
           createdById,
+          updatedById: createdById,
         },
       });
       return toLocation(row);
@@ -115,6 +116,7 @@ export class PantryRepository {
     householdId: string,
     id: string,
     update: PantryLocationUpdate,
+    updatedById: string,
   ): Promise<PantryLocationRecord | null> {
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.pantryLocation.findMany({
@@ -141,6 +143,7 @@ export class PantryRepository {
           ...(update.parentId === undefined
             ? {}
             : { parentId: update.parentId }),
+          updatedById,
         },
       });
       return toLocation(row);
@@ -155,6 +158,7 @@ export class PantryRepository {
     householdId: string,
     id: string,
     moveToLocationId: string | null,
+    updatedById: string,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.pantryLocation.findMany({
@@ -184,19 +188,19 @@ export class PantryRepository {
         if (items.length > 0) {
           await tx.pantryItem.updateMany({
             where: { id: { in: items.map((item) => item.id) } },
-            data: { locationId: moveToLocationId },
+            data: { locationId: moveToLocationId, updatedById },
           });
         }
         if (childIds.length > 0) {
           await tx.pantryLocation.updateMany({
             where: { id: { in: childIds } },
-            data: { parentId: moveToLocationId },
+            data: { parentId: moveToLocationId, updatedById },
           });
         }
       }
       await tx.pantryLocation.update({
         where: { id },
-        data: { deletedAt: new Date() },
+        data: { deletedAt: new Date(), updatedById },
       });
       return true;
     });
@@ -245,6 +249,7 @@ export class PantryRepository {
         lowStockThreshold: draft.lowStockThreshold,
         categories: [...draft.categories],
         createdById,
+        updatedById: createdById,
       },
       include: itemInclude,
     });
@@ -255,6 +260,7 @@ export class PantryRepository {
     householdId: string,
     id: string,
     update: PantryItemUpdate,
+    updatedById: string,
   ): Promise<PantryItemRecord | null> {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.pantryItem.findFirst({
@@ -273,14 +279,18 @@ export class PantryRepository {
       }
       const row = await tx.pantryItem.update({
         where: { id },
-        data: itemUpdate(update),
+        data: { ...itemUpdate(update), updatedById },
         include: itemInclude,
       });
       return toItem(row);
     });
   }
 
-  async removeItem(householdId: string, id: string): Promise<boolean> {
+  async removeItem(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<boolean> {
     const existing = await this.prisma.pantryItem.findFirst({
       where: whereNotDeleted({ id, householdId }),
     });
@@ -289,7 +299,7 @@ export class PantryRepository {
     }
     await this.prisma.pantryItem.update({
       where: { id },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), updatedById },
     });
     return true;
   }
@@ -301,6 +311,7 @@ export class PantryRepository {
   async applyConsumption(
     householdId: string,
     draws: readonly PantryDrawResponse[],
+    updatedById: string,
   ): Promise<PantryItemRecord[]> {
     if (draws.length === 0) {
       return [];
@@ -327,7 +338,10 @@ export class PantryRepository {
         }
         await tx.pantryItem.update({
           where: { id: draw.itemId },
-          data: { quantity: subtractDecimal(stored, draw.quantity) },
+          data: {
+            quantity: subtractDecimal(stored, draw.quantity),
+            updatedById,
+          },
         });
       }
       const ids = [...new Set(draws.map((draw) => draw.itemId))];
@@ -412,6 +426,7 @@ export class PantryRepository {
               ...(input.expiresAt === null
                 ? {}
                 : { expiresAt: dateOnly(input.expiresAt) }),
+              updatedById: input.createdById,
             },
           });
           pantryItemId = existing.id;
@@ -428,6 +443,7 @@ export class PantryRepository {
               expiresAt: dateOnly(input.expiresAt),
               categories: ['food'],
               createdById: input.createdById,
+              updatedById: input.createdById,
             },
           });
           pantryItemId = created.id;
@@ -461,6 +477,7 @@ export class PantryRepository {
     householdId: string;
     eventId: string;
     shoppingItemId: string;
+    actorUserId: string;
   }): Promise<boolean> {
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -499,12 +516,16 @@ export class PantryRepository {
           if (addition.createdItem && compareDecimal(next, '0') === 0) {
             await tx.pantryItem.update({
               where: { id: item.id },
-              data: { quantity: next, deletedAt: new Date() },
+              data: {
+                quantity: next,
+                deletedAt: new Date(),
+                updatedById: input.actorUserId,
+              },
             });
           } else {
             await tx.pantryItem.update({
               where: { id: item.id },
-              data: { quantity: next },
+              data: { quantity: next, updatedById: input.actorUserId },
             });
           }
         }

@@ -7,6 +7,8 @@ import type {
 import { PasswordHasher } from '../auth/password-hasher.js';
 import { resolveNewPassword } from '../auth/password-policy.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { deactivatedState } from '../repository/account-state.js';
+import { upsertPasswordCredential } from '../repository/auth-credential.js';
 import { requireHouseholdRole } from '../repository/household-member-input.js';
 import {
   toHouseholdMembership,
@@ -74,7 +76,14 @@ export class UsersService {
         if (household === null) {
           throw new DefaultHouseholdMissingError();
         }
-        const user = await tx.user.create({ data });
+        const user = await tx.user.create({
+          data: {
+            ...data,
+            accountState: 'LOGIN_ENABLED',
+            active: true,
+          },
+        });
+        await upsertPasswordCredential(tx, user.id, data.passwordHash);
         const membership = await tx.householdMember.create({
           data: {
             userId: user.id,
@@ -168,7 +177,7 @@ export class UsersService {
       const updated = existing.active
         ? await tx.user.update({
             where: { id: userId },
-            data: { active: false },
+            data: deactivatedState(),
           })
         : existing;
       await tx.session.updateMany({
@@ -212,6 +221,7 @@ export class UsersService {
         where: { id: userId },
         data: { passwordHash },
       });
+      await upsertPasswordCredential(tx, userId, passwordHash);
       await tx.session.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: now },

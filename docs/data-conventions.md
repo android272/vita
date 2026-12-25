@@ -51,7 +51,7 @@ Imported reference data, including USDA FoodData Central rows, is not user data.
 
 ## Accounts
 
-`User` is an instance login. It has no `householdId`. Membership in a household is `HouseholdMember`.
+`User` is a person represented on the instance. Login is optional. It has no `householdId`. Membership in a household is `HouseholdMember`. Credentials live on `AuthCredential`, not on the identity row.
 
 | Column         | Meaning                                                                                                                                                                                                                         |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,9 +60,10 @@ Imported reference data, including USDA FoodData Central rows, is not user data.
 | `displayName`  | Name shown to people. Required.                                                                                                                                                                                                 |
 | `role`         | Instance role, `ADMIN` or `MEMBER`. It covers instance settings and module administration. It is not the role inside a household. Module action checks are `AuthorizationService` in [MODULES.md](MODULES.md), not this column. |
 | `active`       | `true` until the member is deactivated. The row stays so later food log entries can reference it.                                                                                                                               |
-| `passwordHash` | Stored hash. The auth layer writes an argon2id hash. This table does not hash passwords.                                                                                                                                        |
+| `accountState` | `IDENTITY_ONLY`, `LOGIN_ENABLED`, `LOGIN_SUSPENDED`, `DEACTIVATED`, or `PENDING_DELETION`. Existing `active` checks stay. Deactivate sets `DEACTIVATED`.                                                                        |
+| `passwordHash` | Deprecated copy of the password hash. Nullable. The auth layer writes an argon2id hash to `AuthCredential` and keeps this copy in sync. This table does not hash passwords.                                                     |
 
-At least one of `email` or `username` is required. The user repository rejects a row with neither. PostgreSQL unique indexes allow many nulls, so several members can omit email, or omit username, as long as the other identity is unique.
+A login-capable user needs at least one of `email` or `username`. An `IDENTITY_ONLY` identity may omit both. The user repository rejects a login row with neither. PostgreSQL unique indexes allow many nulls, so several members can omit email, or omit username, as long as the other identity is unique.
 
 Accounts are not soft-deleted. Deactivate sets `active` to false, and reactivate sets it back to true. That matches member management, which turns a member off and on again. Content tables still use `deletedAt`. The repository does not enforce last-admin protection. That belongs to the admin service.
 
@@ -102,9 +103,11 @@ createdById String? @db.Uuid
 createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: Restrict)
 ```
 
-`createdById` is an optional foreign key to `User`. `ON DELETE RESTRICT` keeps the member while a row still points at them. Deactivation does not delete the member, so owned rows keep their author.
+`createdById` is an optional foreign key to `User` on Core tables, or a scalar user id on module tables. It records who created the row. It is attribution, not ownership. `ON DELETE RESTRICT` keeps the member while a Core row still points at them. Deactivation does not delete the member, so attributed rows keep their author.
 
-Shared kitchen records belong to a household. Give them `createdById` only when a member actually owns that row, and give them a required `householdId`. Do not put `userId` on those rows to scope them. Food log entries carry `userId`.
+`updatedById` records who last changed the row. Services set it from the acting user on mutations.
+
+Shared kitchen records belong to a household. Give them `createdById` when a member created that row, and give them a required `householdId`. Do not put `userId` on those rows to scope them. Food log entries carry `userId` for the person who ate, plus `createdById` for the person who logged the entry. `ShoppingItem` still stores its creator in `createdBy`.
 
 ## Metadata
 

@@ -46,6 +46,7 @@ export class FileAssetRepository {
         userId: input.userId,
         storageKey: input.storageKey,
         createdById: input.createdById,
+        updatedById: input.createdById,
         status: 'PENDING',
       },
     });
@@ -58,7 +59,11 @@ export class FileAssetRepository {
     });
   }
 
-  async complete(id: string, input: CompletedFileAsset): Promise<FileAsset> {
+  async complete(
+    id: string,
+    input: CompletedFileAsset,
+    updatedById: string,
+  ): Promise<FileAsset> {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.fileAsset.updateMany({
         where: {
@@ -71,6 +76,7 @@ export class FileAssetRepository {
           checksum: input.checksum,
           thumbnailKey: input.thumbnailKey,
           status: 'READY',
+          updatedById,
         },
       });
       if (updated.count === 1) {
@@ -90,10 +96,10 @@ export class FileAssetRepository {
     });
   }
 
-  async softDelete(id: string): Promise<FileAsset> {
+  async softDelete(id: string, updatedById: string): Promise<FileAsset> {
     const updated = await this.prisma.fileAsset.updateMany({
       where: whereNotDeleted({ id }),
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), updatedById },
     });
     if (updated.count !== 1) {
       throw new FileAssetNotFoundError();
@@ -106,13 +112,13 @@ export class FileAssetRepository {
   }
 
   /** Marks a still-pending upload deleted. A completed row is left as it is. */
-  async discardPending(id: string): Promise<void> {
+  async discardPending(id: string, updatedById: string): Promise<void> {
     await this.prisma.fileAsset.updateMany({
       where: {
         ...whereNotDeleted({ id }),
         status: 'PENDING',
       },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), updatedById },
     });
   }
 }

@@ -130,7 +130,7 @@ describe('first-run setup and user administration', () => {
     const stored = await prisma.user.findUniqueOrThrow({
       where: { id: created.body.user.id as string },
     });
-    expect(stored.passwordHash.startsWith('$argon2id$')).toBe(true);
+    expect(stored.passwordHash?.startsWith('$argon2id$')).toBe(true);
     expect(stored.passwordHash).toContain('m=19456,t=2,p=1');
     expect(stored.passwordHash).not.toContain(STRONG);
     expect(await prisma.user.count({ where: { role: 'ADMIN' } })).toBe(1);
@@ -292,7 +292,7 @@ describe('first-run setup and user administration', () => {
     const stored = await prisma.user.findUniqueOrThrow({
       where: { username: `${USERNAME_PREFIX}sam` },
     });
-    expect(stored.passwordHash.startsWith('$argon2id$')).toBe(true);
+    expect(stored.passwordHash?.startsWith('$argon2id$')).toBe(true);
     expect(stored.passwordHash).not.toContain(issued);
 
     const memberCookie = await login(server, `${USERNAME_PREFIX}sam`, issued);
@@ -625,7 +625,7 @@ describe('first-run setup and user administration', () => {
     const stored = await prisma.user.findUniqueOrThrow({
       where: { id: memberId },
     });
-    expect(stored.passwordHash.startsWith('$argon2id$')).toBe(true);
+    expect(stored.passwordHash?.startsWith('$argon2id$')).toBe(true);
     expect(stored.passwordHash).toContain('m=19456,t=2,p=1');
     expect(stored.passwordHash).not.toContain(issued);
     expect(stored.passwordHash).not.toContain(STRONG);

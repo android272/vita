@@ -16,6 +16,8 @@ model PantryLocation {
   sortOrder   Int
   parentId    String?   @db.Uuid
   createdById String?   @db.Uuid
+  /// User who last changed the location. Attribution, not ownership.
+  updatedById String?   @db.Uuid
   createdAt   DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime? @db.Timestamptz(6)
@@ -26,6 +28,7 @@ model PantryLocation {
 
   @@index([householdId])
   @@index([parentId])
+  @@index([updatedById])
 }
 
 /// Stock of one item in one location.
@@ -49,6 +52,8 @@ model PantryItem {
   lowStockThreshold Decimal?  @db.Decimal(16, 6)
   categories        String[]  @default(["food"])
   createdById       String?   @db.Uuid
+  /// User who last changed the item. Attribution, not ownership.
+  updatedById       String?   @db.Uuid
   createdAt         DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt         DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt         DateTime? @db.Timestamptz(6)
@@ -59,6 +64,7 @@ model PantryItem {
   @@index([locationId])
   @@index([foodId])
   @@index([expiresAt])
+  @@index([updatedById])
 }
 
 /// Processed shopping restock or reversal event. Unique on event name and

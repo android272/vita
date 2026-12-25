@@ -93,6 +93,7 @@ export class FoodLogService {
     householdId: string,
     id: string,
     update: FoodLogEntryUpdate,
+    updatedById: string,
   ): Promise<FoodLogEntryRecord> {
     const existing = await this.get(householdId, id);
     const next: FoodLogEntryDraft = {
@@ -108,6 +109,7 @@ export class FoodLogService {
         update.quantity === undefined ? existing.quantity : update.quantity,
       unit: update.unit === undefined ? existing.unit : update.unit,
       note: update.note === undefined ? existing.note : update.note,
+      createdById: updatedById,
     };
     if (next.recipeId !== null && next.servings === null) {
       next.servings = '1';
@@ -130,6 +132,7 @@ export class FoodLogService {
       },
       prepared.snapshot,
       prepared.draft.title,
+      updatedById,
     );
     if (saved === null) {
       throw new FoodLogEntryNotFoundError();
@@ -151,7 +154,7 @@ export class FoodLogService {
         'The food log photo could not be removed',
       );
     }
-    const removed = await this.entries.remove(householdId, id);
+    const removed = await this.entries.remove(householdId, id, actorUserId);
     if (!removed) {
       throw new FoodLogEntryNotFoundError();
     }
@@ -224,7 +227,12 @@ export class FoodLogService {
       previous,
       'The food log photo could not be removed',
     );
-    const updated = await this.entries.setPhoto(householdId, id, null);
+    const updated = await this.entries.setPhoto(
+      householdId,
+      id,
+      null,
+      actorUserId,
+    );
     if (updated === null) {
       throw new FoodLogEntryNotFoundError();
     }
@@ -487,6 +495,7 @@ export class FoodLogService {
         householdId,
         entryId,
         photoId,
+        actor.userId,
       );
       if (updated === null) {
         throw new FoodLogEntryNotFoundError();

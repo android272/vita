@@ -58,13 +58,18 @@ export class FoodService {
     householdId: string,
     id: string,
     input: UpdateFoodDraft,
+    updatedById: string,
   ): Promise<FoodRecord> {
-    const food = await this.foods.update(id, householdId, input);
+    const food = await this.foods.update(id, householdId, input, updatedById);
     return toFoodRecord(food);
   }
 
-  async delete(householdId: string, id: string): Promise<FoodRecord> {
-    const food = await this.foods.softDelete(id, householdId);
+  async delete(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<FoodRecord> {
+    const food = await this.foods.softDelete(id, householdId, updatedById);
     return toFoodRecord(food);
   }
 }

@@ -83,8 +83,10 @@ export class RecipeService {
     scope: RecipeScopeInput,
     id: string,
     update: RecipeUpdate,
+    actorUserId: string,
   ): Promise<RecipeRecord> {
     const resolved = resolveRecipeScope(scope);
+    const actorId = requireActor(actorUserId);
     const normalized = normalizeRecipeUpdate(update);
     if (normalized.ingredients !== undefined) {
       await this.requireReadableFoods(
@@ -92,7 +94,7 @@ export class RecipeService {
         normalized.ingredients,
       );
     }
-    const recipe = await this.recipes.update(resolved, id, normalized);
+    const recipe = await this.recipes.update(resolved, id, normalized, actorId);
     if (recipe === null) {
       throw new RecipeNotFoundError();
     }
@@ -117,7 +119,7 @@ export class RecipeService {
         'The recipe photo could not be removed',
       );
     }
-    const removed = await this.recipes.remove(resolved, id);
+    const removed = await this.recipes.remove(resolved, id, actor.userId);
     if (!removed) {
       throw new RecipeNotFoundError();
     }
@@ -176,7 +178,12 @@ export class RecipeService {
       previous,
       'The recipe photo could not be removed',
     );
-    const updated = await this.recipes.setPhoto(resolved, id, null);
+    const updated = await this.recipes.setPhoto(
+      resolved,
+      id,
+      null,
+      actor.userId,
+    );
     if (updated === null) {
       throw new RecipeNotFoundError();
     }
@@ -310,7 +317,12 @@ export class RecipeService {
     photoId: string,
   ): Promise<RecipeRecord> {
     try {
-      const updated = await this.recipes.setPhoto(scope, recipeId, photoId);
+      const updated = await this.recipes.setPhoto(
+        scope,
+        recipeId,
+        photoId,
+        actor.userId,
+      );
       if (updated === null) {
         throw new RecipeNotFoundError();
       }

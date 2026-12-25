@@ -6,7 +6,7 @@ A fresh database has no login. `POST /setup` creates the first admin. After that
 
 ## Passwords
 
-Passwords are hashed with Argon2id (19 MiB of memory, 2 passes, 1 lane) by `PasswordHasher`. The hash is stored on `User.passwordHash`. The API never returns it and does not write the password or the hash to logs. A failed login says `Invalid credentials.` for a wrong password, an unknown identifier, and an inactive account.
+Passwords are hashed with Argon2id (19 MiB of memory, 2 passes, 1 lane) by `PasswordHasher`. The hash is stored on `AuthCredential` (`type` `PASSWORD`). `User.passwordHash` remains a nullable deprecated copy so existing logins keep working. Login reads the credential first and falls back to that copy. The API never returns the hash and does not write the password or the hash to logs. A failed login says `Invalid credentials.` for a wrong password, an unknown identifier, an inactive account, and an identity that cannot sign in.
 
 An identifier that contains `@` is the email. Anything else is the username. Both are trimmed and lowercased before lookup.
 

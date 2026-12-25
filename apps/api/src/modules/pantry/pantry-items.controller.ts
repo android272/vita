@@ -118,6 +118,7 @@ export class PantryItemsController {
         actor.householdId,
         target,
         parsed.request,
+        actor.userId,
       );
       return {
         groupKey: result.groupKey,
@@ -173,6 +174,7 @@ export class PantryItemsController {
         actor.householdId,
         itemId,
         parsed.update,
+        actor.userId,
       );
       return toItemResponse(item);
     } catch (error: unknown) {
@@ -195,7 +197,7 @@ export class PantryItemsController {
         'pantry:write',
         claim(householdId),
       );
-      await this.pantry.removeItem(actor.householdId, itemId);
+      await this.pantry.removeItem(actor.householdId, itemId, actor.userId);
     } catch (error: unknown) {
       rethrowPantry(error);
     }
@@ -221,6 +223,7 @@ export class PantryItemsController {
         actor.householdId,
         itemId,
         parsed.request,
+        actor.userId,
       );
       return {
         groupKey: result.groupKey,

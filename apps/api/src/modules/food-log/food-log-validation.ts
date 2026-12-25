@@ -56,6 +56,7 @@ export function readEntryDraft(
     note: has(record, 'note')
       ? readOptionalText(record.note, 'Note', NOTE_MAX)
       : null,
+    createdById: actorUserId,
   };
 }
 

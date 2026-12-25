@@ -30,12 +30,15 @@ model ShoppingList {
   householdId String         @db.Uuid
   name        String
   createdById String?        @db.Uuid
+  /// User who last changed the list. Attribution, not ownership.
+  updatedById String?        @db.Uuid
   createdAt   DateTime       @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime       @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime?      @db.Timestamptz(6)
   items       ShoppingItem[]
 
   @@index([householdId])
+  @@index([updatedById])
 }
 
 /// One shopping line. A name is enough to add it.
@@ -64,7 +67,11 @@ model ShoppingItem {
   store        String?
   category     String?
   visibility   ShoppingVisibility        @default(HOUSEHOLD)
+  /// Creator of this line. Shopping visibility uses this column.
+  /// Left as `createdBy` rather than renamed to `createdById`.
   createdBy    String                    @db.Uuid
+  /// User who last changed the item. Attribution, not ownership.
+  updatedById  String?                   @db.Uuid
   /// Inclusive meal-plan start date when this line was generated. Null otherwise.
   generationStart DateTime?              @db.Date
   /// Inclusive meal-plan end date when this line was generated. Null otherwise.
@@ -81,6 +88,7 @@ model ShoppingItem {
   @@index([foodId])
   @@index([householdId, store])
   @@index([listId, generationStart, generationEnd])
+  @@index([updatedById])
 }
 
 /// Household members who may see a SELECTED_USERS item, besides the creator.

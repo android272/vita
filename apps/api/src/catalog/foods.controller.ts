@@ -115,6 +115,7 @@ export class FoodsController {
         actor.householdId,
         parseFoodId(id),
         parseUpdateFoodBody(body),
+        actor.userId,
       );
     } catch (error: unknown) {
       rethrowFood(error);
@@ -134,7 +135,11 @@ export class FoodsController {
         'write',
         claimFromHouseholdQuery(householdId),
       );
-      return await this.foods.delete(actor.householdId, parseFoodId(id));
+      return await this.foods.delete(
+        actor.householdId,
+        parseFoodId(id),
+        actor.userId,
+      );
     } catch (error: unknown) {
       rethrowFood(error);
     }

@@ -68,6 +68,8 @@ export class FoodLogRepository {
         unit: draft.unit,
         note: draft.note,
         nutritionSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+        createdById: draft.createdById,
+        updatedById: draft.createdById,
       },
     });
     return toEntry(row);
@@ -79,6 +81,7 @@ export class FoodLogRepository {
     update: FoodLogEntryUpdate,
     snapshot: FoodLogNutritionSnapshot,
     title: string | null,
+    updatedById: string,
   ): Promise<FoodLogEntryRecord | null> {
     const existing = await this.prisma.foodLogEntry.findFirst({
       where: whereNotDeleted({ id, householdId }),
@@ -92,6 +95,7 @@ export class FoodLogRepository {
         ...entryUpdate(update),
         title,
         nutritionSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+        updatedById,
       },
     });
     return toEntry(row);
@@ -101,6 +105,7 @@ export class FoodLogRepository {
     householdId: string,
     id: string,
     photoAssetId: string | null,
+    updatedById: string,
   ): Promise<FoodLogEntryRecord | null> {
     const existing = await this.prisma.foodLogEntry.findFirst({
       where: whereNotDeleted({ id, householdId }),
@@ -110,12 +115,16 @@ export class FoodLogRepository {
     }
     const row = await this.prisma.foodLogEntry.update({
       where: { id: existing.id },
-      data: { photoAssetId },
+      data: { photoAssetId, updatedById },
     });
     return toEntry(row);
   }
 
-  async remove(householdId: string, id: string): Promise<boolean> {
+  async remove(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<boolean> {
     const existing = await this.prisma.foodLogEntry.findFirst({
       where: whereNotDeleted({ id, householdId }),
     });
@@ -124,7 +133,7 @@ export class FoodLogRepository {
     }
     await this.prisma.foodLogEntry.update({
       where: { id: existing.id },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), updatedById },
     });
     return true;
   }

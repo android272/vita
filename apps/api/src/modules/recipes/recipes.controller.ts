@@ -173,6 +173,7 @@ export class RecipesController {
         { householdId: actor.householdId },
         recipeId,
         parsed.update,
+        actor.userId,
       );
       return this.respond(actor, recipe);
     } catch (error: unknown) {

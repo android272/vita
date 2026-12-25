@@ -33,6 +33,7 @@ export class UserDataRecordRepository {
       data: {
         label,
         createdById: input.createdById,
+        updatedById: input.createdById,
         metadata: input.metadata,
       },
     });
@@ -59,7 +60,7 @@ export class UserDataRecordRepository {
 
     return this.prisma.userDataRecord.update({
       where: { id },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), updatedById: existing.createdById },
     });
   }
 }

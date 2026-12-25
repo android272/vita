@@ -88,6 +88,7 @@ export class MealPlanRepository {
           name: draft.name,
           sortOrder,
           createdById,
+          updatedById: createdById,
         },
       });
       return toSlot(row);
@@ -98,6 +99,7 @@ export class MealPlanRepository {
     householdId: string,
     id: string,
     update: MealSlotUpdate,
+    updatedById: string,
   ): Promise<MealSlotRecord | null> {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.mealSlot.findFirst({
@@ -116,6 +118,7 @@ export class MealPlanRepository {
           ...(update.sortOrder === undefined
             ? {}
             : { sortOrder: update.sortOrder }),
+          updatedById,
         },
       });
       return toSlot(row);
@@ -126,7 +129,11 @@ export class MealPlanRepository {
    * Soft-deletes a slot that has no active meals. Entries are not removed
    * and are not moved. A slot that still has meals is left in place.
    */
-  async deleteSlot(householdId: string, id: string): Promise<boolean> {
+  async deleteSlot(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.mealSlot.findFirst({
         where: whereNotDeleted({ id, householdId }),
@@ -142,7 +149,7 @@ export class MealPlanRepository {
       }
       await tx.mealSlot.update({
         where: { id: existing.id },
-        data: { deletedAt: new Date() },
+        data: { deletedAt: new Date(), updatedById },
       });
       return true;
     });
@@ -212,6 +219,7 @@ export class MealPlanRepository {
     householdId: string,
     id: string,
     update: MealPlanEntryUpdate,
+    updatedById: string,
   ): Promise<MealPlanEntryRecord | null> {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.mealPlanEntry.findFirst({
@@ -222,14 +230,18 @@ export class MealPlanRepository {
       }
       const row = await tx.mealPlanEntry.update({
         where: { id: existing.id },
-        data: entryUpdate(update),
+        data: { ...entryUpdate(update), updatedById },
         include: entryInclude,
       });
       return toEntry(row);
     });
   }
 
-  async deleteEntry(householdId: string, id: string): Promise<boolean> {
+  async deleteEntry(
+    householdId: string,
+    id: string,
+    updatedById: string,
+  ): Promise<boolean> {
     const existing = await this.prisma.mealPlanEntry.findFirst({
       where: whereNotDeleted({ id, householdId }),
     });
@@ -238,7 +250,7 @@ export class MealPlanRepository {
     }
     await this.prisma.mealPlanEntry.update({
       where: { id: existing.id },
-      data: { deletedAt: new Date() },
+      data: { deletedAt: new Date(), updatedById },
     });
     return true;
   }
@@ -258,6 +270,7 @@ function entryData(
     servings: draft.servings,
     note: draft.note,
     createdById,
+    updatedById: createdById,
   };
 }
 
