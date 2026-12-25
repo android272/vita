@@ -16,6 +16,16 @@ import { rethrowAuthorizationChange } from '../../authorization/change-http.js';
 import { SensitivityChangeError } from '../../sensitivity/sensitivity-rule.js';
 import { rethrowPlatform } from '../../platform/platform-http.js';
 import {
+  FoodLogEntryNotFoundError,
+  FoodLogInputError,
+} from '../food-log/food-log.error.js';
+import {
+  PantryInputError,
+  PantryNotFoundError,
+  PantryQuantityError,
+  PantryUnitError,
+} from '../pantry/pantry.error.js';
+import {
   RecipeInputError,
   RecipeNotFoundError,
   RecipePhotoCleanupError,
@@ -29,13 +39,19 @@ export function rethrowRecipe(error: unknown): never {
   }
   if (
     error instanceof RecipeInputError ||
-    error instanceof SensitivityChangeError
+    error instanceof SensitivityChangeError ||
+    error instanceof PantryInputError ||
+    error instanceof PantryQuantityError ||
+    error instanceof PantryUnitError ||
+    error instanceof FoodLogInputError
   ) {
     throw new BadRequestException(error.message);
   }
   if (
     error instanceof RecipeNotFoundError ||
-    error instanceof RecipePhotoNotFoundError
+    error instanceof RecipePhotoNotFoundError ||
+    error instanceof PantryNotFoundError ||
+    error instanceof FoodLogEntryNotFoundError
   ) {
     throw new NotFoundException(error.message);
   }

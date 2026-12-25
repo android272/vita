@@ -5,7 +5,11 @@ import {
   PantryUnitError,
 } from './pantry.error.js';
 import { planConsumption } from './pantry-consumption.js';
-import { convertQuantity, subtractDecimal } from './pantry-quantity.js';
+import {
+  convertQuantity,
+  scaleQuantity,
+  subtractDecimal,
+} from './pantry-quantity.js';
 import type { PantryStockLine } from './pantry.js';
 
 describe('pantry quantities', () => {
@@ -16,6 +20,11 @@ describe('pantry quantities', () => {
     expect(convertQuantity('1', 'lb', 'oz')).toBe('16');
     expect(convertQuantity('1.500000', 'cup', 'cup')).toBe('1.5');
     expect(() => convertQuantity('1', 'cup', 'each')).toThrow(PantryUnitError);
+  });
+
+  it('scales a quantity by cooked servings over recipe servings', () => {
+    expect(scaleQuantity('2', '2', '4')).toBe('1');
+    expect(scaleQuantity('1', '3', '2')).toBe('1.5');
   });
 
   it('refuses a subtraction that would go below zero', () => {

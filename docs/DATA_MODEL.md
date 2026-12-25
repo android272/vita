@@ -153,7 +153,7 @@ Owner: the pantry service. Issues #30 and #31.
 - Deleting a location that still has active items or child locations is rejected unless the request passes `moveToLocationId`. That moves the items and reparents the direct child locations, then soft-deletes the location. Stock quantity is unchanged.
 - `PantryItem` is stock in one location. `foodId` is a scalar id of a Core `Food`, read through the catalog service, with no Prisma relation. Free-text rows group by normalized `nameKey`. The same `foodId`, or the same normalized name, can have a separate row in more than one location. The household total sums compatible units and says when the units cannot be combined.
 - `categories` defaults to `food`. List, low-stock, and expiring queries default to that domain. `category=all` or another domain tag widens the filter.
-- Consume (`POST /pantry/items/:id/consume` and `POST /pantry/consume`) subtracts a quantity in a compatible unit. An incompatible unit is rejected. The stored quantity cannot go below zero. Draws follow location sort order, then earliest expiry, and the response names each location and amount. Recipe cooking deduction (#40) will call this service with the recipe `moduleId`. That caller is not part of issue #30.
+- Consume (`POST /pantry/items/:id/consume` and `POST /pantry/consume`) subtracts a quantity in a compatible unit. An incompatible unit is rejected. The stored quantity cannot go below zero. Draws follow location sort order, then earliest expiry, and the response names each location and amount. Recipe cooking calls `previewRecipeDeduction` and `applyRecipeDeduction` with the recipe `moduleId`. Those draws follow earliest expiry, then a stable location and item tie-breaker, and they skip pantry rows the caller cannot access.
 
 ### 5.3 Recipe and formula engine
 
@@ -166,6 +166,7 @@ Owner: the recipe service. Issues #26 and #40.
 - `apothecary`, `cleaning`, and `brewery` call the same service with their own `moduleId`. They do not add recipe tables.
 - Module-specific fields wait for extension tables. Kitchen recipe tables do not gain those columns.
 - Photos go through `FileAsset` (section 7), not a recipes-only upload stack. `Recipe.photoFileAssetId` stores that public id. `POST /recipes/:id/photo` uploads and attaches a household photo. A second upload replaces it and deletes the previous asset. `DELETE /recipes/:id/photo` clears the id and deletes the asset. Deleting the recipe deletes its photo the same way. Kitchen responses include `photo` with `contentUrl` and `thumbnailUrl` for the Core file routes. Those routes still require the session.
+- `POST /recipes/:id/cook` reads the recipe, then asks the pantry service to preview or apply scaled ingredient deductions. Ingredients with no Food link, no visible stock, short stock, or incompatible units are reported. Apply may also create a Personal Food Log entry for the acting user through the Food Log service.
 
 ### 5.4 Shopping list
 

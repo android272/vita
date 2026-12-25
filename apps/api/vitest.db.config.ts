@@ -36,6 +36,7 @@ export default defineConfig({
       'test/kitchen-ownership.e2e-spec.ts',
       'test/record-sensitivity.e2e-spec.ts',
       'test/notifications.e2e-spec.ts',
+      'test/recipe-cook.e2e-spec.ts',
     ],
     fileParallelism: false,
     hookTimeout: 30_000,

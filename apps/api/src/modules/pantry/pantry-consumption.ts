@@ -23,10 +23,14 @@ import {
 export function planConsumption(
   lines: readonly PantryStockLine[],
   request: PantryConsumeRequest,
+  compare: (
+    left: PantryStockLine,
+    right: PantryStockLine,
+  ) => number = compareStockLines,
 ): PantryDrawResponse[] {
   const active = [...lines]
     .filter((line) => compareDecimal(line.quantity, '0') > 0)
-    .sort(compareStockLines);
+    .sort(compare);
   if (active.length === 0) {
     throw new PantryQuantityError(PANTRY_BELOW_ZERO_MESSAGE);
   }
@@ -123,6 +127,24 @@ function draw(
     requestedQuantity,
     requestedUnit,
   };
+}
+
+/**
+ * Recipe cooking draws earliest expiry first, then a stable location and
+ * item tie-breaker. Manual pantry consume keeps location sort order.
+ */
+export function compareStockLinesByExpiry(
+  left: PantryStockLine,
+  right: PantryStockLine,
+): number {
+  return (
+    compareExpiry(left.expiresAt, right.expiresAt) ||
+    left.locationSortOrder - right.locationSortOrder ||
+    left.locationName.localeCompare(right.locationName) ||
+    left.locationId.localeCompare(right.locationId) ||
+    left.createdAt.getTime() - right.createdAt.getTime() ||
+    left.itemId.localeCompare(right.itemId)
+  );
 }
 
 function compareExpiry(left: string | null, right: string | null): number {

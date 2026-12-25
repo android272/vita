@@ -153,6 +153,96 @@ export interface RecipeNutritionIngredient {
   issues: RecipeNutritionIssue[];
 }
 
+export const RECIPE_COOK_MODES = ['preview', 'apply'] as const;
+
+export type RecipeCookMode = (typeof RECIPE_COOK_MODES)[number];
+
+export const RECIPE_COOK_ISSUE_CODES = [
+  'NO_FOOD_LINK',
+  'NOT_IN_PANTRY',
+  'INSUFFICIENT_STOCK',
+  'INCOMPATIBLE_UNITS',
+] as const;
+
+export type RecipeCookIssueCode = (typeof RECIPE_COOK_ISSUE_CODES)[number];
+
+/**
+ * One planned pantry draw for a cooked ingredient.
+ * `quantity` is in that row's stored unit. Locations are listed in draw order.
+ */
+export interface RecipeCookDrawResponse {
+  itemId: string;
+  locationId: string;
+  locationName: string;
+  quantity: string;
+  unit: string;
+  requestedQuantity: string;
+  requestedUnit: string;
+}
+
+/** One ingredient the cook can deduct, with every location it draws from. */
+export interface RecipeCookDeductionResponse {
+  ingredientId: string;
+  name: string;
+  foodId: string;
+  requestedQuantity: string;
+  requestedUnit: string;
+  drawn: RecipeCookDrawResponse[];
+}
+
+/**
+ * An ingredient the cook cannot deduct.
+ * These lines are reported. They are never dropped from the response.
+ */
+export interface RecipeCookIssueResponse {
+  code: RecipeCookIssueCode;
+  message: string;
+  ingredientId: string;
+  ingredientName: string;
+  foodId: string | null;
+  requestedQuantity: string;
+  requestedUnit: string;
+}
+
+/** Personal Food Log row created for the acting user when cook is applied. */
+export interface RecipeCookFoodLogResponse {
+  id: string;
+  userId: string;
+  recipeId: string | null;
+  servings: string | null;
+  title: string | null;
+}
+
+/**
+ * Body of `POST /recipes/:id/cook`.
+ * `mode` defaults to `preview`. `confirm: true` is the same as `mode: apply`.
+ * `createFoodLog` is allowed only on apply and writes a Personal entry for
+ * the signed-in user.
+ */
+export interface RecipeCookRequest {
+  servings: string;
+  mode?: RecipeCookMode;
+  confirm?: boolean;
+  createFoodLog?: boolean;
+}
+
+/**
+ * `POST /recipes/:id/cook`.
+ * Preview plans deductions and does not write. Apply subtracts stock through
+ * the pantry service. Issues list every ingredient that could not be deducted.
+ */
+export interface RecipeCookResponse {
+  recipeId: string;
+  moduleId: string;
+  servings: string;
+  storedServings: string;
+  mode: RecipeCookMode;
+  applied: boolean;
+  deductions: RecipeCookDeductionResponse[];
+  issues: RecipeCookIssueResponse[];
+  foodLogEntry: RecipeCookFoodLogResponse | null;
+}
+
 /**
  * `GET /recipes/:id/nutrition`.
  * `servings` is the divisor for `perServing`. `storedServings` is the value
