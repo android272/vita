@@ -20,7 +20,9 @@ describe('shopping manifest', () => {
     ]);
     expect(manifest.commands).toEqual([]);
     expect(manifest.widgets).toEqual([]);
-    expect(manifest.searchProviders).toEqual([]);
+    expect(manifest.searchProviders.map((provider) => provider.id)).toEqual([
+      'shopping.items',
+    ]);
     expect(manifest.settings.map((setting) => setting.key)).toEqual([
       'shopping.restockPantry',
     ]);

@@ -330,6 +330,16 @@ export class ModuleRegistryService implements OnModuleInit {
     }
   }
 
+  /** Parsed manifest, including default and mandatory sensitivity. */
+  manifestOf(moduleId: string): ModuleManifest {
+    this.assertReady();
+    const manifest = this.manifests.get(moduleId);
+    if (manifest === undefined) {
+      throw new ModuleNotRegisteredError(moduleId);
+    }
+    return manifest;
+  }
+
   async get(moduleId: string): Promise<ModuleSummary> {
     this.assertReady();
     const manifest = this.manifests.get(moduleId);

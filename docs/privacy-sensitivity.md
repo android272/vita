@@ -46,7 +46,8 @@ Examples:
 Initial sensitivity levels are **Standard** and **Sensitive**.
 
 - **Standard:** Subject to ordinary module and resource permissions.
-- **Sensitive:** Requires additional explicit authorization.
+- **Sensitive:** Uses the same record authorization as Standard, and
+  every successful read is written to the audit log.
 
 Sensitivity is record-level first. Field-level sensitivity is a future
 capability, not an initial requirement.

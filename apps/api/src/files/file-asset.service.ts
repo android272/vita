@@ -27,7 +27,10 @@ import {
   FileAssetNotFoundError,
   FileAssetRepository,
   FileAssetStateError,
+  type FileOwnerBinding,
 } from './file-asset.repository.js';
+import { PrivacyControllerService } from '../authorization/privacy-controller.service.js';
+import { isSensitive } from '../sensitivity/sensitivity-rule.js';
 import {
   FILE_STORAGE,
   fileStorageKey,
@@ -48,6 +51,7 @@ export interface UploadOptions {
    * the entry's user so a household editor can attach a photo the subject owns.
    */
   ownerUserId?: string;
+  owner?: FileOwnerBinding;
   /** Set only when the client sent a household id. */
   clientHouseholdId?: string;
   /** Content-Type the client declared. Null when the client did not send one. */
@@ -76,13 +80,14 @@ export class FileAssetService {
     private readonly authorization: AuthorizationService,
     @Inject(FILE_STORAGE) private readonly storage: FileStorageBackend,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly privacy?: PrivacyControllerService,
   ) {}
 
   async createUpload(
     actor: FileActor,
     options: Pick<
       UploadOptions,
-      'personal' | 'clientHouseholdId' | 'ownerUserId'
+      'personal' | 'clientHouseholdId' | 'ownerUserId' | 'owner'
     >,
   ): Promise<FileAssetRecord> {
     const owner = await this.authorize(
@@ -99,6 +104,7 @@ export class FileAssetService {
       userId: personalOwnerId,
       storageKey: fileStorageKey(owner.householdId, id, 'original'),
       createdById: owner.userId,
+      ...(options.owner === undefined ? {} : { owner: options.owner }),
     });
     await recordChange(this.audit, {
       actorUserId: owner.userId,
@@ -181,6 +187,7 @@ export class FileAssetService {
       FILE_READ_PERMISSION,
       clientHouseholdId,
     );
+    await this.recordSensitiveFileRead(actor, row);
     return toRecord(row);
   }
 
@@ -243,7 +250,36 @@ export class FileAssetService {
       householdId: row.householdId,
       ownerUserId: row.userId,
       personal: row.userId !== null,
+      sensitivity: row.sensitivity,
       metadata: { variant, personal: row.userId !== null },
+    });
+  }
+
+  async bindOwner(
+    actor: FileActor,
+    id: string,
+    owner: FileOwnerBinding,
+  ): Promise<FileAssetRecord> {
+    await this.requireAuthorized(actor, id, FILE_WRITE_PERMISSION, undefined);
+    return toRecord(await this.assets.bindOwner(id, owner, actor.userId));
+  }
+
+  private async recordSensitiveFileRead(
+    actor: FileActor,
+    row: FileAsset,
+  ): Promise<void> {
+    if (!isSensitive(row.sensitivity) || actor.userId.trim() === '') {
+      return;
+    }
+    await auditRecorder(this.audit).recordRead({
+      actor: userActor(actor.userId),
+      resourceType: 'file',
+      resourceId: row.id,
+      moduleId: row.ownerModuleId ?? 'core',
+      householdId: row.householdId,
+      ownerUserId: row.userId,
+      sensitivity: 'SENSITIVE',
+      readKind: 'sensitive',
     });
   }
 
@@ -361,7 +397,69 @@ export class FileAssetService {
   ): Promise<FileAsset> {
     const row = await this.requireRow(id);
     await this.authorize(actor, permission, scopeOf(row), clientHouseholdId);
+    await this.assertOwnerRecord(actor, row);
     return row;
+  }
+
+  /**
+   * A file attached to a private or Sensitive record follows that record.
+   * Household file scope alone is not enough.
+   */
+  private async assertOwnerRecord(
+    actor: FileActor,
+    row: FileAsset,
+  ): Promise<void> {
+    if (
+      row.ownerModuleId === null ||
+      row.ownerResourceType === null ||
+      row.ownerResourceId === null ||
+      actor.householdId === null
+    ) {
+      return;
+    }
+    const privacy = await this.privacy?.read({
+      moduleId: row.ownerModuleId,
+      resourceType: row.ownerResourceType,
+      resourceId: row.ownerResourceId,
+    });
+    const permission = `${permissionPrefix(row.ownerModuleId)}:read`;
+    const decision = await this.authorization.authorize(
+      {
+        userId: actor.userId,
+        householdId: actor.householdId,
+        moduleId: row.ownerModuleId,
+        permission,
+        resource: {
+          type: row.ownerResourceType,
+          id: row.ownerResourceId,
+        },
+        ownership: {
+          scope: row.userId === null ? 'HOUSEHOLD' : 'PERSONAL',
+          householdId: row.householdId,
+          ...(row.userId === null ? {} : { ownerUserId: row.userId }),
+          visibility: privacy?.visibility ?? 'HOUSEHOLD',
+          ...(privacy === undefined || privacy === null
+            ? {}
+            : {
+                privacyControllerUserId: privacy.privacyControllerUserId,
+                selectedUserIds: privacy.selectedUserIds,
+              }),
+          sensitivity: row.sensitivity,
+        },
+        sensitivity: row.sensitivity,
+      },
+      { activeHouseholdId: actor.householdId },
+    );
+    if (!decision.allowed) {
+      throw new AuthorizationDeniedError(
+        denyAuthorization({
+          reason: 'file-asset-hidden',
+          message: FILE_NOT_FOUND_MESSAGE,
+          moduleId: 'core',
+          permission: FILE_READ_PERMISSION,
+        }),
+      );
+    }
   }
 
   private async requireRow(id: string): Promise<FileAsset> {
@@ -504,6 +602,16 @@ export class FileAssetService {
     }
     throw error;
   }
+}
+
+function permissionPrefix(moduleId: string): string {
+  if (moduleId === 'food-log') {
+    return 'food_log';
+  }
+  if (moduleId === 'meal-planning') {
+    return 'meal_plan';
+  }
+  return moduleId;
 }
 
 function scopeOf(row: FileAsset): FileAssetScope {

@@ -1,9 +1,11 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 import { AuthorizationModule } from '../../authorization/authorization.module.js';
 import { CatalogModule } from '../../catalog/catalog.module.js';
 import { EventsModule } from '../../events/events.module.js';
 import { RegistryModule } from '../../registry/registry.module.js';
 import { SettingsModule } from '../../settings/settings.module.js';
+import { SensitivityModule } from '../../sensitivity/sensitivity.module.js';
+import { bindKitchenSurfaces } from '../kitchen-surfaces.js';
 import { ShoppingItemsController } from './shopping-items.controller.js';
 import { ShoppingListsController } from './shopping-lists.controller.js';
 import { ShoppingVisibilityModule } from './shopping-visibility.module.js';
@@ -22,9 +24,16 @@ import { ShoppingService } from './shopping.service.js';
     ShoppingVisibilityModule,
     EventsModule,
     SettingsModule,
+    SensitivityModule,
   ],
   controllers: [ShoppingListsController, ShoppingItemsController],
   providers: [ShoppingService],
   exports: [ShoppingService],
 })
-export class ShoppingModule {}
+export class ShoppingModule implements OnModuleInit {
+  constructor(private readonly shopping: ShoppingService) {}
+
+  onModuleInit(): void {
+    bindKitchenSurfaces({ shopping: this.shopping });
+  }
+}

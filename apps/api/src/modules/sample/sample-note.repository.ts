@@ -40,7 +40,28 @@ export class SampleNoteRepository {
         fileAssetId: draft.fileAssetId,
         createdById: draft.createdById,
         updatedById: draft.createdById,
+        ownershipScope: 'HOUSEHOLD',
+        visibility: 'HOUSEHOLD',
+        privacyControllerUserId: draft.createdById,
+        sensitivity: draft.sensitivity ?? 'STANDARD',
       },
+    });
+    return toNote(row);
+  }
+
+  async setSensitivity(
+    householdId: string,
+    id: string,
+    sensitivity: SampleNote['sensitivity'],
+    updatedById: string,
+  ): Promise<SampleNote> {
+    const existing = await this.find(householdId, id);
+    if (existing === null) {
+      throw new Error('Sample note was not found.');
+    }
+    const row = await this.prisma.sampleNote.update({
+      where: { id: existing.id },
+      data: { sensitivity, updatedById },
     });
     return toNote(row);
   }
@@ -75,11 +96,19 @@ function toNote(row: {
   householdId: string;
   title: string;
   fileAssetId: string | null;
+  createdById: string | null;
+  visibility: 'HOUSEHOLD' | 'PRIVATE' | 'SELECTED_USERS';
+  privacyControllerUserId: string | null;
+  sensitivity: 'STANDARD' | 'SENSITIVE';
 }): SampleNote {
   return {
     id: row.id,
     householdId: row.householdId,
     title: row.title,
     fileAssetId: row.fileAssetId,
+    createdById: row.createdById,
+    visibility: row.visibility,
+    privacyControllerUserId: row.privacyControllerUserId,
+    sensitivity: row.sensitivity,
   };
 }

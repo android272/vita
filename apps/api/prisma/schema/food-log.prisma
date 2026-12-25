@@ -20,6 +20,8 @@ model FoodLogEntry {
   userId             String    @db.Uuid
   /// PERSONAL by default. HOUSEHOLD is only for a preserved legacy policy.
   ownershipScope     OwnershipScope @default(PERSONAL)
+  /// Record-level Standard or Sensitive. Users may raise; they cannot go below the module mandatory level.
+  sensitivity        RecordSensitivity @default(STANDARD)
   eatenAt            DateTime  @db.Timestamptz(6)
   /// Public id of a kitchen Recipe (moduleId "recipes"). Null when unused.
   recipeId           String?   @db.Uuid

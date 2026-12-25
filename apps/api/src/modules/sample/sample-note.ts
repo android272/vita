@@ -73,6 +73,18 @@ export async function sampleWidgetRows(
     id: note.id,
     title: note.title,
     householdId: note.householdId,
+    resource: { type: 'sample-note', id: note.id },
+    ownership: {
+      scope: 'HOUSEHOLD' as const,
+      householdId: note.householdId,
+      visibility: note.visibility ?? 'HOUSEHOLD',
+      ...(note.privacyControllerUserId === undefined ||
+      note.privacyControllerUserId === null
+        ? {}
+        : { privacyControllerUserId: note.privacyControllerUserId }),
+      sensitivity: note.sensitivity,
+    },
+    sensitivity: note.sensitivity,
   }));
   const gap =
     config.showPantry === true &&
@@ -104,6 +116,18 @@ export async function searchSampleNotes(
     id: note.id,
     title: note.title,
     householdId: note.householdId,
+    resource: { type: 'sample-note', id: note.id },
+    ownership: {
+      scope: 'HOUSEHOLD',
+      householdId: note.householdId,
+      visibility: note.visibility ?? 'HOUSEHOLD',
+      ...(note.privacyControllerUserId === undefined ||
+      note.privacyControllerUserId === null
+        ? {}
+        : { privacyControllerUserId: note.privacyControllerUserId }),
+      sensitivity: note.sensitivity,
+    },
+    sensitivity: note.sensitivity,
     fields: { title: note.title },
   }));
 }

@@ -1,9 +1,14 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import {
   copyJsonObject,
   type JsonObject,
   type PermissionResource,
+  type RecordOwnership,
+  type RecordSensitivity,
 } from '@vita/contracts';
+import { AuditService } from '../audit/audit.service.js';
+import { userActor } from '../audit/audit-types.js';
+import { isSensitive } from '../sensitivity/sensitivity-rule.js';
 import type {
   WidgetDataResponse,
   WidgetDataState,
@@ -55,6 +60,7 @@ export class WidgetService {
   constructor(
     private readonly registry: WidgetRegistry,
     private readonly authorization: AuthorizationService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async list(
@@ -163,17 +169,23 @@ export class WidgetService {
       if (!sameHouseholdId(row.householdId, principal.activeHouseholdId)) {
         continue;
       }
-      if (row.resource !== undefined) {
+      if (needsRecordCheck(row)) {
+        if (row.resource === undefined) {
+          continue;
+        }
         const rowDecision = await this.authorize(
           principal,
           provider,
           request.clientHouseholdId,
           row.resource,
+          row.ownership,
+          row.sensitivity,
         );
         if (!rowDecision.allowed) {
           continue;
         }
       }
+      await this.recordSensitiveRow(principal, provider, row);
       rows.push({ id: row.id, title: row.title, snippet: row.snippet });
     }
     const note = optionalNote(result.message, secretTexts(candidates));
@@ -188,14 +200,50 @@ export class WidgetService {
     provider: WidgetProviderRegistration,
     clientHouseholdId: string | undefined,
     resource?: PermissionResource,
+    ownership?: RecordOwnership,
+    sensitivity?: RecordSensitivity,
   ): Promise<AuthorizationDecision> {
     return this.authorization.authorizeWidget(principal, {
       moduleId: provider.moduleId,
       permission: provider.contract.permission,
       ...(resource === undefined ? {} : { resource }),
+      ...(ownership === undefined ? {} : { ownership }),
+      ...(sensitivity === undefined ? {} : { sensitivity }),
       ...(clientHouseholdId === undefined ? {} : { clientHouseholdId }),
     });
   }
+
+  private async recordSensitiveRow(
+    principal: AuthorizationPrincipal,
+    provider: WidgetProviderRegistration,
+    row: ReadRow,
+  ): Promise<void> {
+    if (
+      this.audit === undefined ||
+      principal.userId === null ||
+      !isSensitive(row.sensitivity)
+    ) {
+      return;
+    }
+    await this.audit.recordRead({
+      actor: userActor(principal.userId),
+      resourceType: provider.contract.id,
+      resourceId: row.id,
+      moduleId: provider.moduleId,
+      householdId: principal.activeHouseholdId,
+      ownerUserId: row.ownerUserId ?? null,
+      sensitivity: 'SENSITIVE',
+      readKind: 'sensitive',
+    });
+  }
+}
+
+function needsRecordCheck(row: ReadRow): boolean {
+  return (
+    row.resource !== undefined ||
+    row.ownership !== undefined ||
+    isSensitive(row.sensitivity)
+  );
 }
 
 interface ResolvedConfig {
@@ -281,6 +329,9 @@ interface ReadRow {
   snippet: string | null;
   householdId: string | null;
   resource?: PermissionResource;
+  ownership?: RecordOwnership;
+  sensitivity?: RecordSensitivity;
+  ownerUserId?: string | null;
 }
 
 function readCandidate(candidate: WidgetCandidate): ReadRow | null {
@@ -312,6 +363,15 @@ function readCandidate(candidate: WidgetCandidate): ReadRow | null {
     snippet: candidate.snippet ?? null,
     householdId: candidate.householdId,
     ...(resource === undefined ? {} : { resource }),
+    ...(candidate.ownership === undefined
+      ? {}
+      : { ownership: candidate.ownership }),
+    ...(candidate.sensitivity === undefined
+      ? {}
+      : { sensitivity: candidate.sensitivity }),
+    ...(candidate.ownerUserId === undefined
+      ? {}
+      : { ownerUserId: candidate.ownerUserId }),
   };
 }
 

@@ -1,7 +1,9 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 import { AuthorizationModule } from '../../authorization/authorization.module.js';
 import { CatalogModule } from '../../catalog/catalog.module.js';
 import { RegistryModule } from '../../registry/registry.module.js';
+import { SensitivityModule } from '../../sensitivity/sensitivity.module.js';
+import { bindKitchenSurfaces } from '../kitchen-surfaces.js';
 import { PantryModule } from '../pantry/pantry.module.js';
 import { RecipesModule } from '../recipes/recipes.module.js';
 import { ShoppingModule } from '../shopping/shopping.module.js';
@@ -23,9 +25,16 @@ import { MealPlanShoppingService } from './meal-plan-shopping.service.js';
     RecipesModule,
     RegistryModule,
     ShoppingModule,
+    SensitivityModule,
   ],
   controllers: [MealPlanController],
   providers: [MealPlanRepository, MealPlanService, MealPlanShoppingService],
   exports: [MealPlanService],
 })
-export class MealPlanningModule {}
+export class MealPlanningModule implements OnModuleInit {
+  constructor(private readonly mealPlan: MealPlanService) {}
+
+  onModuleInit(): void {
+    bindKitchenSurfaces({ mealPlan: this.mealPlan });
+  }
+}

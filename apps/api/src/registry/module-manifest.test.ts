@@ -28,6 +28,8 @@ describe('parseModuleManifest', () => {
       categories: [],
       aliases: [],
       permissions: [],
+      defaultSensitivity: 'STANDARD',
+      mandatorySensitivity: 'STANDARD',
       capabilities: [],
       accessProfiles: [],
       routes: [],

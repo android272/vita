@@ -123,6 +123,15 @@ export class MealPlanService {
     });
   }
 
+  async listAllEntries(
+    householdId: string,
+    actorUserId?: string,
+  ): Promise<MealPlanEntryRecord[]> {
+    await this.plans.ensureDefaultSlots(householdId);
+    const stored = await this.plans.listAllEntries(householdId);
+    return this.visibleEntries(householdId, stored, actorUserId);
+  }
+
   async listRange(
     householdId: string,
     start: string,

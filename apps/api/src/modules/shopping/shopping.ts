@@ -74,6 +74,7 @@ export interface ShoppingItemRecord {
   createdBy: string;
   ownershipScope: 'HOUSEHOLD' | 'PERSONAL';
   privacyControllerUserId: string | null;
+  sensitivity: 'STANDARD' | 'SENSITIVE';
   generationStart: string | null;
   generationEnd: string | null;
   createdAt: Date;

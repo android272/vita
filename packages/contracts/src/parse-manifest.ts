@@ -39,6 +39,11 @@ import {
 import { ModuleManifestParseError } from './manifest-error.js';
 import type { SearchContract } from './search.js';
 import {
+  RECORD_SENSITIVITIES,
+  sensitivityRank,
+  type RecordSensitivity,
+} from './sensitivity.js';
+import {
   SETTING_SCOPES,
   SETTING_VALUE_TYPES,
   type SettingsContract,
@@ -59,6 +64,8 @@ const MANIFEST_FIELDS = new Set([
   'categories',
   'aliases',
   'permissions',
+  'defaultSensitivity',
+  'mandatorySensitivity',
   'capabilities',
   'accessProfiles',
   'routes',
@@ -180,6 +187,7 @@ export function parseModuleManifest(
     categories: parseOptionalKebabList(record, 'categories', source),
     aliases: parseOptionalPhrases(record, 'aliases', source),
     permissions,
+    ...parseSensitivity(record, source),
     capabilities,
     accessProfiles: parseAccessProfiles(
       record,
@@ -262,6 +270,49 @@ function parseIcon(record: Record<string, unknown>, source: string): string {
     );
   }
   return value;
+}
+
+function parseSensitivity(
+  record: Record<string, unknown>,
+  source: string,
+): {
+  defaultSensitivity: RecordSensitivity;
+  mandatorySensitivity: RecordSensitivity;
+} {
+  const mandatorySensitivity = hasOwn(record, 'mandatorySensitivity')
+    ? parseEnum(
+        record.mandatorySensitivity,
+        RECORD_SENSITIVITIES,
+        source,
+        'mandatorySensitivity',
+      )
+    : MODULE_MANIFEST_DEFAULTS.mandatorySensitivity;
+  const defaultSensitivity = hasOwn(record, 'defaultSensitivity')
+    ? parseEnum(
+        record.defaultSensitivity,
+        RECORD_SENSITIVITIES,
+        source,
+        'defaultSensitivity',
+      )
+    : maxDefault(mandatorySensitivity);
+  if (
+    sensitivityRank(defaultSensitivity) < sensitivityRank(mandatorySensitivity)
+  ) {
+    throw new ModuleManifestParseError(
+      source,
+      `defaultSensitivity "${defaultSensitivity}" is below mandatorySensitivity "${mandatorySensitivity}".`,
+    );
+  }
+  return { defaultSensitivity, mandatorySensitivity };
+}
+
+function maxDefault(
+  mandatorySensitivity: RecordSensitivity,
+): RecordSensitivity {
+  return sensitivityRank(MODULE_MANIFEST_DEFAULTS.defaultSensitivity) >=
+    sensitivityRank(mandatorySensitivity)
+    ? MODULE_MANIFEST_DEFAULTS.defaultSensitivity
+    : mandatorySensitivity;
 }
 
 function parseDefaultEnabled(

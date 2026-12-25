@@ -9,6 +9,8 @@
   "categories": ["reference"],
   "aliases": ["reference module", "example"],
   "permissions": ["sample:read", "sample:write"],
+  "defaultSensitivity": "STANDARD",
+  "mandatorySensitivity": "STANDARD",
   "routes": [
     {
       "id": "sample.home",

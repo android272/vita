@@ -23,8 +23,14 @@ describe('recipes manifest', () => {
       'recipes:write',
     ]);
     expect(manifest.commands).toEqual([]);
-    expect(manifest.widgets).toEqual([]);
-    expect(manifest.searchProviders).toEqual([]);
+    expect(manifest.defaultSensitivity).toBe('STANDARD');
+    expect(manifest.mandatorySensitivity).toBe('STANDARD');
+    expect(manifest.widgets.map((widget) => widget.id)).toEqual([
+      'recipes.recent',
+    ]);
+    expect(manifest.searchProviders.map((provider) => provider.id)).toEqual([
+      'recipes.recipes',
+    ]);
     expect(manifest.settings).toEqual([]);
     expect(manifest.events).toEqual({ publishes: [], subscribes: [] });
   });

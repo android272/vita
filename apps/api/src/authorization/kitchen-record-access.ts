@@ -2,6 +2,7 @@ import type {
   HouseholdRecordVisibility,
   OwnershipScope,
   RecordOwnership,
+  RecordSensitivity,
 } from '@vita/contracts';
 import type { AuthorizationService } from './authorization.service.js';
 import { selectAuthorizedRecords } from './bulk-authorization.js';
@@ -20,6 +21,7 @@ export interface HouseholdPrivacyRecord {
   visibility?: HouseholdRecordVisibility;
   privacyControllerUserId?: string | null;
   selectedUserIds?: readonly string[];
+  sensitivity?: RecordSensitivity;
 }
 
 export interface PersonalFoodLogRecord {
@@ -27,6 +29,7 @@ export interface PersonalFoodLogRecord {
   householdId: string;
   userId: string;
   ownershipScope?: OwnershipScope;
+  sensitivity?: RecordSensitivity;
 }
 
 export function householdRecordOwnership(
@@ -47,16 +50,18 @@ export function householdRecordOwnership(
     ...(record.selectedUserIds === undefined
       ? {}
       : { selectedUserIds: record.selectedUserIds }),
+    sensitivity: record.sensitivity ?? 'STANDARD',
   };
 }
 
 export function foodLogRecordOwnership(
   record: PersonalFoodLogRecord,
 ): RecordOwnership {
+  const sensitivity = record.sensitivity ?? 'STANDARD';
   if (record.ownershipScope === 'HOUSEHOLD') {
-    return { scope: 'HOUSEHOLD', householdId: record.householdId };
+    return { scope: 'HOUSEHOLD', householdId: record.householdId, sensitivity };
   }
-  return { scope: 'PERSONAL', ownerUserId: record.userId };
+  return { scope: 'PERSONAL', ownerUserId: record.userId, sensitivity };
 }
 
 export async function canAccessRecord(

@@ -9,6 +9,8 @@
   "categories": ["kitchen"],
   "aliases": ["cookbook", "cooking"],
   "permissions": ["recipes:read", "recipes:write"],
+  "defaultSensitivity": "STANDARD",
+  "mandatorySensitivity": "STANDARD",
   "routes": [
     {
       "id": "recipes.list",
@@ -51,8 +53,29 @@
     }
   ],
   "commands": [],
-  "widgets": [],
-  "searchProviders": [],
+  "widgets": [
+    {
+      "id": "recipes.recent",
+      "title": "Recent recipes",
+      "description": "Recipes the caller is allowed to open.",
+      "icon": "book-open",
+      "sizes": ["md"],
+      "configSchema": {},
+      "defaultConfig": {},
+      "configVersion": 1,
+      "permission": "recipes:read"
+    }
+  ],
+  "searchProviders": [
+    {
+      "id": "recipes.recipes",
+      "moduleId": "recipes",
+      "recordType": "recipe",
+      "permission": "recipes:read",
+      "fields": ["title"],
+      "aliases": ["cookbook", "cooking"]
+    }
+  ],
   "settings": [],
   "events": { "publishes": [], "subscribes": [] }
 }

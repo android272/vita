@@ -2,6 +2,9 @@ import { Injectable, Optional, type OnModuleInit } from '@nestjs/common';
 import { AuditService } from '../../audit/audit.service.js';
 import { recordChange } from '../../audit/record-change.js';
 import { AuthorizationDeniedError } from '../../authorization/authorization-decision.js';
+import { AuthorizationService } from '../../authorization/authorization.service.js';
+import { filterHouseholdRecords } from '../../authorization/kitchen-record-access.js';
+import { SensitivityService } from '../../sensitivity/sensitivity.service.js';
 import { EventBus } from '../../events/event-bus.service.js';
 import {
   FileAssetNotFoundError,
@@ -27,6 +30,8 @@ export class SampleNotesService implements OnModuleInit {
     private readonly events: EventBus,
     private readonly registry: ModuleRegistryService,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly authorization?: AuthorizationService,
+    @Optional() private readonly sensitivity?: SensitivityService,
   ) {}
 
   onModuleInit(): void {
@@ -40,12 +45,69 @@ export class SampleNotesService implements OnModuleInit {
     });
   }
 
-  list(householdId: string): Promise<readonly SampleNote[]> {
-    return this.notes.list(householdId);
+  async list(
+    householdId: string,
+    actorUserId?: string,
+  ): Promise<readonly SampleNote[]> {
+    const notes = await this.notes.list(householdId);
+    if (this.authorization === undefined || actorUserId === undefined) {
+      return notes;
+    }
+    return filterHouseholdRecords(this.authorization, {
+      userId: actorUserId,
+      householdId,
+      moduleId: 'sample',
+      permission: 'sample:read',
+      resourceType: 'sample-note',
+      records: notes.map((note) => ({
+        ...note,
+        createdById: note.createdById ?? null,
+      })),
+    });
   }
 
   find(householdId: string, id: string): Promise<SampleNote | null> {
     return this.notes.find(householdId, id);
+  }
+
+  async findVisible(
+    householdId: string,
+    id: string,
+    actorUserId?: string,
+  ): Promise<SampleNote | null> {
+    const note = await this.notes.find(householdId, id);
+    if (note === null) {
+      return null;
+    }
+    if (this.authorization === undefined || actorUserId === undefined) {
+      return note;
+    }
+    const visible = await filterHouseholdRecords(this.authorization, {
+      userId: actorUserId,
+      householdId,
+      moduleId: 'sample',
+      permission: 'sample:read',
+      resourceType: 'sample-note',
+      records: [{ ...note, createdById: note.createdById ?? null }],
+    });
+    return visible[0] ?? null;
+  }
+
+  async changeSensitivity(
+    householdId: string,
+    id: string,
+    actorUserId: string,
+    next: unknown,
+  ): Promise<SampleNote> {
+    const note = await this.findVisible(householdId, id, actorUserId);
+    if (note === null) {
+      throw new SampleNoteError('Note was not found.');
+    }
+    const sensitivity =
+      this.sensitivity === undefined
+        ? note.sensitivity
+        : this.sensitivity.forChange('sample', note.sensitivity, next);
+    return this.notes.setSensitivity(householdId, id, sensitivity, actorUserId);
   }
 
   async create(draft: SampleNoteDraft): Promise<SampleNote> {

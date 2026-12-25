@@ -96,7 +96,14 @@ describe('search registration', () => {
       )
         .list()
         .map((entry) => entry.contract.id),
-    ).toEqual(['sample.notes']);
+    ).toEqual([
+      'food-log.entries',
+      'meal-planning.entries',
+      'pantry.items',
+      'recipes.recipes',
+      'sample.notes',
+      'shopping.items',
+    ]);
   });
 });
 

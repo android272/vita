@@ -9,6 +9,11 @@ export interface SampleNote {
   householdId: string;
   title: string;
   fileAssetId: string | null;
+  createdById?: string | null;
+  ownershipScope?: 'HOUSEHOLD' | 'PERSONAL';
+  visibility?: 'HOUSEHOLD' | 'PRIVATE' | 'SELECTED_USERS';
+  privacyControllerUserId?: string | null;
+  sensitivity: 'STANDARD' | 'SENSITIVE';
 }
 
 export interface SampleNoteDraft {
@@ -16,6 +21,7 @@ export interface SampleNoteDraft {
   title: string;
   fileAssetId: string | null;
   createdById: string;
+  sensitivity?: 'STANDARD' | 'SENSITIVE';
 }
 
 export interface SampleNoteDirectory {

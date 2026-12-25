@@ -1,6 +1,8 @@
 import type {
   ModuleManifest,
   PermissionResource,
+  RecordOwnership,
+  RecordSensitivity,
   SearchContract,
 } from '@vita/contracts';
 import type { AuthorizationPrincipal } from '../authorization/authorization.service.js';
@@ -12,6 +14,9 @@ export interface SearchCandidate {
   /** Household that owns the row. Core drops every other household. */
   householdId: string | null;
   resource?: PermissionResource;
+  ownership?: RecordOwnership;
+  sensitivity?: RecordSensitivity;
+  ownerUserId?: string | null;
   /** Domain field values Core may match. Keys should be the contract fields. */
   fields?: Readonly<Record<string, string>>;
 }

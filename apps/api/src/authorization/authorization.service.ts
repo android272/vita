@@ -61,6 +61,7 @@ export interface AuthorizationCheck {
   permission: string;
   resource?: PermissionResource;
   ownership?: RecordOwnership;
+  sensitivity?: 'STANDARD' | 'SENSITIVE';
   clientHouseholdId?: string;
 }
 
@@ -418,6 +419,11 @@ function callFromPrincipal(
   }
   if (check.ownership !== undefined) {
     request.ownership = check.ownership;
+  }
+  if (check.sensitivity !== undefined) {
+    request.sensitivity = check.sensitivity;
+  } else if (check.ownership?.sensitivity !== undefined) {
+    request.sensitivity = check.ownership.sensitivity;
   }
   const session: SessionAuthorization = {
     activeHouseholdId: principal.activeHouseholdId,

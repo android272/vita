@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ModuleManifest } from '@vita/contracts';
+import { kitchenWidgets } from '../modules/kitchen-surfaces.js';
 import { sampleWidgets } from '../modules/sample/sample.widgets.js';
 import {
   loadMonorepoModules,
@@ -17,8 +18,10 @@ export { WIDGET_CATALOG, type WidgetCatalog };
  * Composition root for widget data providers.
  * Core does not branch on module id.
  */
-export const WIDGET_PROVIDERS: readonly WidgetProviderRegistration[] =
-  sampleWidgets();
+export const WIDGET_PROVIDERS: readonly WidgetProviderRegistration[] = [
+  ...sampleWidgets(),
+  ...kitchenWidgets(),
+];
 
 @Injectable()
 export class MonorepoWidgetCatalog implements WidgetCatalog {

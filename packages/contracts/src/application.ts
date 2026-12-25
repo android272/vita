@@ -1,6 +1,7 @@
 import type { CommandContract } from './command.js';
 import type { ModuleEventDeclarations } from './event.js';
 import type { SearchContract } from './search.js';
+import type { RecordSensitivity } from './sensitivity.js';
 import type { SettingsContract } from './settings.js';
 import type { WidgetContract } from './widget.js';
 
@@ -88,6 +89,15 @@ export interface ApplicationContract {
   categories: readonly string[];
   aliases: readonly string[];
   permissions: readonly string[];
+  /**
+   * Sensitivity applied to new records when the writer does not raise it.
+   * Must be at least `mandatorySensitivity`.
+   */
+  defaultSensitivity: RecordSensitivity;
+  /**
+   * Lowest sensitivity a user may set. Users cannot lower a record below this.
+   */
+  mandatorySensitivity: RecordSensitivity;
   /** Optional user-facing capabilities. Empty when the manifest omits them. */
   capabilities: readonly ModuleCapability[];
   /** Optional user-facing access profiles. Empty when omitted. */

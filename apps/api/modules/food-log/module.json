@@ -9,6 +9,8 @@
   "categories": ["kitchen"],
   "aliases": ["food diary", "diary"],
   "permissions": ["food_log:read", "food_log:write"],
+  "defaultSensitivity": "STANDARD",
+  "mandatorySensitivity": "STANDARD",
   "routes": [
     {
       "id": "food-log.list",
@@ -31,8 +33,29 @@
     }
   ],
   "commands": [],
-  "widgets": [],
-  "searchProviders": [],
+  "widgets": [
+    {
+      "id": "food-log.recent",
+      "title": "Recent food log",
+      "description": "Food log entries the caller is allowed to open.",
+      "icon": "utensils",
+      "sizes": ["md"],
+      "configSchema": {},
+      "defaultConfig": {},
+      "configVersion": 1,
+      "permission": "food_log:read"
+    }
+  ],
+  "searchProviders": [
+    {
+      "id": "food-log.entries",
+      "moduleId": "food-log",
+      "recordType": "food-log-entry",
+      "permission": "food_log:read",
+      "fields": ["title"],
+      "aliases": ["diary", "food diary"]
+    }
+  ],
   "settings": [],
   "events": { "publishes": [], "subscribes": [] }
 }

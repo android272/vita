@@ -155,6 +155,23 @@ export class ShoppingService {
     });
   }
 
+  async listVisibleHouseholdItems(
+    householdId: string,
+    userId: string,
+  ): Promise<ShoppingItemRecord[]> {
+    const lists = await this.shopping.listLists(householdId);
+    const items: ShoppingItemRecord[] = [];
+    for (const list of lists) {
+      const rows = await this.shopping.listItems(householdId, list.id);
+      for (const item of rows) {
+        if (canSeeShoppingItem(item, userId)) {
+          items.push(item);
+        }
+      }
+    }
+    return items;
+  }
+
   async listItems(
     householdId: string,
     listId: string,
@@ -195,8 +212,13 @@ export class ShoppingService {
       householdId,
       ownerUserId: item.createdBy,
       readKind:
-        item.visibility === 'HOUSEHOLD' ? 'standard-household' : 'private',
+        item.sensitivity === 'SENSITIVE'
+          ? 'sensitive'
+          : item.visibility === 'HOUSEHOLD'
+            ? 'standard-household'
+            : 'private',
       privateRecord: item.visibility !== 'HOUSEHOLD',
+      sensitivity: item.sensitivity,
     });
     return item;
   }

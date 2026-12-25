@@ -19,6 +19,7 @@ describe('kitchen record ownership', () => {
       householdId: 'home',
       visibility: 'PRIVATE',
       privacyControllerUserId: 'cook',
+      sensitivity: 'STANDARD',
     });
   });
 
@@ -30,7 +31,11 @@ describe('kitchen record ownership', () => {
         userId: 'eater',
         ownershipScope: 'PERSONAL',
       }),
-    ).toEqual({ scope: 'PERSONAL', ownerUserId: 'eater' });
+    ).toEqual({
+      scope: 'PERSONAL',
+      ownerUserId: 'eater',
+      sensitivity: 'STANDARD',
+    });
   });
 
   it('keeps a preserved household-visible food log entry on the household scope', () => {
@@ -41,7 +46,11 @@ describe('kitchen record ownership', () => {
         userId: 'eater',
         ownershipScope: 'HOUSEHOLD',
       }),
-    ).toEqual({ scope: 'HOUSEHOLD', householdId: 'home' });
+    ).toEqual({
+      scope: 'HOUSEHOLD',
+      householdId: 'home',
+      sensitivity: 'STANDARD',
+    });
   });
 
   it('defaults the existing-entry migration policy to Personal', () => {

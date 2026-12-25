@@ -92,6 +92,31 @@ describe('shopping purchase event privacy', () => {
     });
     expect(JSON.stringify(payload)).not.toContain('shared only tea');
   });
+
+  it('redacts Sensitive household item details the same way', () => {
+    const payload = shoppingItemPurchasedPayload({
+      eventId: 'event-4',
+      householdId: 'home',
+      actorUserId: 'member',
+      item: item({
+        visibility: 'HOUSEHOLD',
+        sensitivity: 'SENSITIVE',
+        name: 'sensitive saffron',
+        foodId: 'food-saffron',
+        quantity: '1',
+        unit: 'g',
+      }),
+      check: {
+        skipPantryRestock: false,
+        restockLocationId: 'pantry',
+        expiryDate: null,
+      },
+      restockEnabled: true,
+    });
+    expect(payload.restockRequested).toBe(false);
+    expect(payload.name).toBe(SHOPPING_PRIVATE_EVENT_NAME);
+    expect(JSON.stringify(payload)).not.toContain('sensitive saffron');
+  });
 });
 
 function item(
@@ -116,6 +141,7 @@ function item(
     createdBy: 'member',
     ownershipScope: 'HOUSEHOLD',
     privacyControllerUserId: 'member',
+    sensitivity: overrides.sensitivity ?? 'STANDARD',
     generationStart: null,
     generationEnd: null,
     checked: false,

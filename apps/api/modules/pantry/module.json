@@ -9,6 +9,8 @@
   "categories": ["kitchen"],
   "aliases": ["cupboard", "stock"],
   "permissions": ["pantry:read", "pantry:write"],
+  "defaultSensitivity": "STANDARD",
+  "mandatorySensitivity": "STANDARD",
   "routes": [
     {
       "id": "pantry.list",
@@ -32,7 +34,16 @@
   ],
   "commands": [],
   "widgets": [],
-  "searchProviders": [],
+  "searchProviders": [
+    {
+      "id": "pantry.items",
+      "moduleId": "pantry",
+      "recordType": "pantry-item",
+      "permission": "pantry:read",
+      "fields": ["title"],
+      "aliases": ["stock", "inventory"]
+    }
+  ],
   "settings": [],
   "events": {
     "publishes": [],

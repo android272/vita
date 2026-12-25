@@ -34,6 +34,7 @@ export default defineConfig({
       'test/audit.e2e-spec.ts',
       'test/authorization-v2.e2e-spec.ts',
       'test/kitchen-ownership.e2e-spec.ts',
+      'test/record-sensitivity.e2e-spec.ts',
     ],
     fileParallelism: false,
     hookTimeout: 30_000,

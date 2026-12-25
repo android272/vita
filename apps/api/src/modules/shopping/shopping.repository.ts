@@ -319,6 +319,7 @@ function toItem(row: ItemRow): ShoppingItemRecord {
     createdBy: row.createdBy,
     ownershipScope: row.ownershipScope,
     privacyControllerUserId: row.privacyControllerUserId,
+    sensitivity: row.sensitivity,
     generationStart:
       row.generationStart === null ? null : isoDate(row.generationStart),
     generationEnd:

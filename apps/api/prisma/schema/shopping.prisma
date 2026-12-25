@@ -75,6 +75,8 @@ model ShoppingItem {
   ownershipScope OwnershipScope          @default(HOUSEHOLD)
   /// Who may change visibility. Defaults to createdBy.
   privacyControllerUserId String?        @db.Uuid
+  /// Record-level Standard or Sensitive. Users may raise; they cannot go below the module mandatory level.
+  sensitivity  RecordSensitivity         @default(STANDARD)
   /// Creator of this line. Attribution, not ownership.
   /// Left as `createdBy` rather than renamed to `createdById`.
   createdBy    String                    @db.Uuid

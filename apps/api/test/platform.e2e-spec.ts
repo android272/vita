@@ -143,7 +143,7 @@ describe('platform registries', () => {
     expect((await request(server).get('/workspace/recipes')).status).toBe(401);
   });
 
-  it('lists no module commands or widgets and requires a search query', async () => {
+  it('lists kitchen widgets, no module commands, and requires a search query', async () => {
     const server = app.getHttpServer();
     const commands = await request(server)
       .get('/commands')
@@ -157,7 +157,9 @@ describe('platform registries', () => {
     expect(commands.status).toBe(200);
     expect(commands.body).toEqual([]);
     expect(widgets.status).toBe(200);
-    expect(widgets.body).toEqual([]);
+    expect(
+      (widgets.body as Array<{ id: string }>).map((widget) => widget.id),
+    ).toEqual(['food-log.recent', 'recipes.recent']);
     expect(search.status).toBe(400);
   });
 

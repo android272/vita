@@ -11,6 +11,7 @@ import type {
 } from '@vita/types';
 import { AuthorizationDeniedError } from '../../authorization/authorization-decision.js';
 import { AuthorizationService } from '../../authorization/authorization.service.js';
+import { SensitivityService } from '../../sensitivity/sensitivity.service.js';
 import {
   FOOD_LOG_ENTRY_RESOURCE,
   RecordHiddenError,
@@ -75,6 +76,7 @@ export class FoodLogService {
     private readonly households: HouseholdRepository,
     @Optional() private readonly audit?: AuditService,
     @Optional() private readonly authorization?: AuthorizationService,
+    @Optional() private readonly sensitivity?: SensitivityService,
   ) {}
 
   async list(
@@ -290,6 +292,57 @@ export class FoodLogService {
     );
   }
 
+  async changeSensitivity(
+    householdId: string,
+    id: string,
+    actorUserId: string,
+    next: unknown,
+  ): Promise<FoodLogEntryRecord> {
+    const existing = await this.get(householdId, id, actorUserId);
+    await this.assertVisible(
+      householdId,
+      actorUserId,
+      existing,
+      'food_log:write',
+    );
+    const sensitivity =
+      this.sensitivity === undefined
+        ? existing.sensitivity
+        : this.sensitivity.forChange('food-log', existing.sensitivity, next);
+    const saved = await this.entries.setSensitivity(
+      householdId,
+      id,
+      sensitivity,
+      actorUserId,
+    );
+    if (saved === null) {
+      throw new FoodLogEntryNotFoundError();
+    }
+    if (saved.photoAssetId !== null) {
+      await this.files.bindOwner(
+        fileActor(householdId, actorUserId),
+        saved.photoAssetId,
+        {
+          ownerModuleId: 'food-log',
+          ownerResourceType: FOOD_LOG_ENTRY_RESOURCE,
+          ownerResourceId: saved.id,
+          sensitivity: saved.sensitivity,
+        },
+      );
+    }
+    await recordChange(this.audit, {
+      actorUserId,
+      action: 'UPDATED',
+      resourceType: 'food-log-entry',
+      resourceId: saved.id,
+      moduleId: 'food-log',
+      householdId,
+      ownerUserId: saved.userId,
+      sensitivity: saved.sensitivity,
+    });
+    return saved;
+  }
+
   async attachPhoto(
     householdId: string,
     id: string,
@@ -308,6 +361,12 @@ export class FoodLogService {
       personal: true,
       ownerUserId: existing.userId,
       declaredMime: upload.declaredMime,
+      owner: {
+        ownerModuleId: 'food-log',
+        ownerResourceType: FOOD_LOG_ENTRY_RESOURCE,
+        ownerResourceId: existing.id,
+        sensitivity: existing.sensitivity,
+      },
     });
     const updated = await this.storeUploadedPhoto(
       actor,
@@ -766,7 +825,8 @@ export class FoodLogService {
       moduleId: 'food-log',
       householdId,
       ownerUserId: entry.userId,
-      readKind: 'personal',
+      readKind: entry.sensitivity === 'SENSITIVE' ? 'sensitive' : 'personal',
+      sensitivity: entry.sensitivity,
     });
   }
 

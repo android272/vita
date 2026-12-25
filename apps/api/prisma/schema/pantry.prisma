@@ -62,6 +62,8 @@ model PantryItem {
   visibility        HouseholdRecordVisibility @default(HOUSEHOLD)
   /// Who may change visibility. Defaults to the creator.
   privacyControllerUserId String? @db.Uuid
+  /// Record-level Standard or Sensitive. Users may raise; they cannot go below the module mandatory level.
+  sensitivity       RecordSensitivity @default(STANDARD)
   createdAt         DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt         DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt         DateTime? @db.Timestamptz(6)

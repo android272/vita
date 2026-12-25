@@ -19,12 +19,20 @@ export class FileAssetStateError extends Error {
   }
 }
 
+export interface FileOwnerBinding {
+  ownerModuleId: string;
+  ownerResourceType: string;
+  ownerResourceId: string;
+  sensitivity: 'STANDARD' | 'SENSITIVE';
+}
+
 export interface NewFileAsset {
   id: string;
   householdId: string;
   userId: string | null;
   storageKey: string;
   createdById: string;
+  owner?: FileOwnerBinding;
 }
 
 export interface CompletedFileAsset {
@@ -48,6 +56,10 @@ export class FileAssetRepository {
         createdById: input.createdById,
         updatedById: input.createdById,
         status: 'PENDING',
+        sensitivity: input.owner?.sensitivity ?? 'STANDARD',
+        ownerModuleId: input.owner?.ownerModuleId ?? null,
+        ownerResourceType: input.owner?.ownerResourceType ?? null,
+        ownerResourceId: input.owner?.ownerResourceId ?? null,
       },
     });
   }
@@ -131,6 +143,31 @@ export class FileAssetRepository {
     const updated = await this.prisma.fileAsset.updateMany({
       where: whereNotDeleted({ id }),
       data: { userId: ownerUserId, updatedById },
+    });
+    if (updated.count !== 1) {
+      throw new FileAssetNotFoundError();
+    }
+    const row = await this.prisma.fileAsset.findUnique({ where: { id } });
+    if (row === null) {
+      throw new FileAssetNotFoundError();
+    }
+    return row;
+  }
+
+  async bindOwner(
+    id: string,
+    owner: FileOwnerBinding,
+    updatedById: string,
+  ): Promise<FileAsset> {
+    const updated = await this.prisma.fileAsset.updateMany({
+      where: whereNotDeleted({ id }),
+      data: {
+        ownerModuleId: owner.ownerModuleId,
+        ownerResourceType: owner.ownerResourceType,
+        ownerResourceId: owner.ownerResourceId,
+        sensitivity: owner.sensitivity,
+        updatedById,
+      },
     });
     if (updated.count !== 1) {
       throw new FileAssetNotFoundError();
