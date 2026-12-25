@@ -4,37 +4,62 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   Post,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { requireAuthenticatedUser } from '../auth/auth-user.js';
+import { AuditService } from '../audit/audit.service.js';
 import { AdminGuard } from '../registry/admin.guard.js';
 import type { UsdaImportJobStatus } from '../jobs/usda-import-queue.service.js';
 import { UsdaImportQueueService } from '../jobs/usda-import-queue.service.js';
 import { NutritionImportAuthorizer } from './nutrition-import.authorizer.js';
 import {
+  UsdaImportBusyError,
+  parseUsdaDownloadRequest,
   parseUsdaImportRequest,
   parseUsdaJobId,
   parseUsdaPruneRequest,
+  parseUsdaUploadVersion,
   rethrowNutritionImport,
 } from './nutrition-import-http.js';
 import type { NutritionImportRecord } from './nutrition-ingestion.service.js';
 import type { UsdaPruneResult } from './usda-bulk-import.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
+import { officialUsdaDataset } from './usda-datasets.js';
+import {
+  UsdaOverviewService,
+  type UsdaNutritionOverview,
+} from './usda-overview.service.js';
+import { createUsdaTempDir, removeUsdaTempDir } from './usda-temp.js';
+import { UsdaZipUploadInterceptor, readUsdaZipUpload } from './usda-upload.js';
+import { extractUsdaZip } from './usda-zip.js';
+import { discoverUsdaDatasetDirectories } from './usda-files.js';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 interface QueuedUsdaImport {
   jobId: string;
   state: 'queued';
 }
 
+interface QueuedUsdaBatch {
+  batchId: string;
+  state: 'queued';
+  jobs: Array<{ datasetId: string; jobId: string; state: 'queued' }>;
+}
+
 /**
  * Instance administration for the USDA bulk import.
  * AuthGuard and AdminGuard reject a missing session and a household member.
  * The handler also calls NutritionImportAuthorizer, which checks the user row
- * and AuthorizationService. The import reads a path inside USDA_IMPORT_ROOT.
+ * and AuthorizationService. Path imports read USDA_IMPORT_ROOT. Download and
+ * upload jobs use a managed temporary directory and never run on catalog reads.
  */
 @Controller('nutrition/imports')
 @UseGuards(AuthGuard, AdminGuard)
@@ -43,7 +68,140 @@ export class NutritionImportController {
     private readonly authorizer: NutritionImportAuthorizer,
     private readonly queue: UsdaImportQueueService,
     private readonly imports: UsdaBulkImportService,
+    private readonly overviewService: UsdaOverviewService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
+
+  @Get('usda/overview')
+  async overview(
+    @Req() request: { user?: unknown },
+  ): Promise<UsdaNutritionOverview> {
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      return await this.overviewService.overview();
+    } catch (error: unknown) {
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Post('usda/download')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async download(
+    @Req() request: { user?: unknown },
+    @Body() body: unknown,
+  ): Promise<QueuedUsdaBatch> {
+    const workDirs: string[] = [];
+    const queuedDirs = new Set<string>();
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      await this.assertIdle();
+      const parsed = parseUsdaDownloadRequest(body);
+      const batchId = crypto.randomUUID();
+      const jobs: QueuedUsdaBatch['jobs'] = [];
+      for (const [index, datasetId] of parsed.datasets.entries()) {
+        const dataset = officialUsdaDataset(datasetId);
+        const workDir = await createUsdaTempDir();
+        workDirs.push(workDir);
+        const jobId = await this.queue.enqueueAcquire({
+          source: 'download',
+          datasetId: dataset.id,
+          datasetVersion: dataset.datasetVersion,
+          downloadUrl: dataset.downloadUrl,
+          zipPath: null,
+          workDir,
+          includeBranded: false,
+          keepStaging: false,
+          requestedByUserId: user.id,
+          activeHouseholdId: user.activeHousehold?.id ?? null,
+          batchId,
+          datasetIndex: index + 1,
+          datasetCount: parsed.datasets.length,
+        });
+        queuedDirs.add(workDir);
+        jobs.push({ datasetId: dataset.id, jobId, state: 'queued' });
+      }
+      await this.recordAdmin(user.id, 'usda_download', batchId, {
+        variant: parsed.datasets.join(','),
+      });
+      return { batchId, state: 'queued', jobs };
+    } catch (error: unknown) {
+      await Promise.all(
+        workDirs
+          .filter((directory) => !queuedDirs.has(directory))
+          .map((directory) => removeUsdaTempDir(directory)),
+      );
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Post('usda/upload')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @UseInterceptors(UsdaZipUploadInterceptor)
+  async upload(
+    @Req() request: { user?: unknown },
+    @UploadedFile() file: unknown,
+    @Body() body: unknown,
+  ): Promise<QueuedUsdaBatch> {
+    let workDir: string | null = null;
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      await this.assertIdle();
+      const uploaded = readUsdaZipUpload(file);
+      workDir = uploaded.workDir;
+      const version = parseUsdaUploadVersion(
+        typeof body === 'object' && body !== null && 'datasetVersion' in body
+          ? (body as { datasetVersion?: unknown }).datasetVersion
+          : undefined,
+      );
+      const zipBytes = await readFile(uploaded.path);
+      const extractDir = join(workDir, 'extracted');
+      await extractUsdaZip(zipBytes, extractDir);
+      await discoverUsdaDatasetDirectories(extractDir);
+      const batchId = crypto.randomUUID();
+      const jobId = await this.queue.enqueueAcquire({
+        source: 'upload',
+        datasetId: 'upload',
+        datasetVersion: version,
+        downloadUrl: null,
+        zipPath: uploaded.path,
+        workDir,
+        includeBranded: false,
+        keepStaging: false,
+        requestedByUserId: user.id,
+        activeHouseholdId: user.activeHousehold?.id ?? null,
+        batchId,
+        datasetIndex: 1,
+        datasetCount: 1,
+      });
+      workDir = null;
+      await this.recordAdmin(user.id, 'usda_upload', batchId, {
+        variant: 'upload',
+      });
+      return {
+        batchId,
+        state: 'queued',
+        jobs: [{ datasetId: 'upload', jobId, state: 'queued' }],
+      };
+    } catch (error: unknown) {
+      if (workDir === null && isUploadedWorkDir(file)) {
+        workDir = file.destination;
+      }
+      await removeUsdaTempDir(workDir);
+      rethrowNutritionImport(error);
+    }
+  }
 
   @Post('usda')
   @HttpCode(HttpStatus.ACCEPTED)
@@ -57,6 +215,7 @@ export class NutritionImportController {
         user.id,
         user.activeHousehold?.id ?? null,
       );
+      await this.assertIdle();
       const parsed = parseUsdaImportRequest(body);
       await this.imports.validateRequest({
         path: parsed.path,
@@ -72,6 +231,9 @@ export class NutritionImportController {
         keepStaging: parsed.keepStaging,
         requestedByUserId: user.id,
         activeHouseholdId: user.activeHousehold?.id ?? null,
+      });
+      await this.recordAdmin(user.id, 'usda_path_import', jobId, {
+        variant: 'path',
       });
       return { jobId, state: 'queued' };
     } catch (error: unknown) {
@@ -109,7 +271,11 @@ export class NutritionImportController {
         user.activeHousehold?.id ?? null,
       );
       const parsed = parseUsdaPruneRequest(body);
-      return await this.imports.pruneStaging(parsed.importId);
+      const result = await this.imports.pruneStaging(parsed.importId);
+      await this.recordAdmin(user.id, 'usda_prune', parsed.importId ?? 'all', {
+        variant: 'prune',
+      });
+      return result;
     } catch (error: unknown) {
       rethrowNutritionImport(error);
     }
@@ -131,4 +297,39 @@ export class NutritionImportController {
       rethrowNutritionImport(error);
     }
   }
+
+  private async assertIdle(): Promise<void> {
+    if (await this.queue.hasActiveWork()) {
+      throw new UsdaImportBusyError();
+    }
+  }
+
+  private async recordAdmin(
+    userId: string,
+    adminAction: string,
+    resourceId: string,
+    metadata: { [key: string]: string | number | boolean | null },
+  ): Promise<void> {
+    if (this.audit === undefined) {
+      return;
+    }
+    await this.audit.record({
+      actor: { userId, kind: 'USER' },
+      action: 'ADMIN_ACTION',
+      resourceType: 'nutrition_import',
+      resourceId,
+      moduleId: 'core',
+      context: 'ADMIN',
+      metadata: { adminAction, ...metadata },
+    });
+  }
+}
+
+function isUploadedWorkDir(file: unknown): file is { destination: string } {
+  return (
+    typeof file === 'object' &&
+    file !== null &&
+    'destination' in file &&
+    typeof (file as { destination?: unknown }).destination === 'string'
+  );
 }

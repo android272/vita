@@ -32,6 +32,11 @@ export interface UsdaBulkImportRequest {
    * A configured root is still enforced.
    */
   requireImportRoot: boolean;
+  /**
+   * When set, the path must stay inside this managed temporary directory.
+   * Used by admin download and zip upload. USDA_IMPORT_ROOT is not required.
+   */
+  managedRoot?: string;
 }
 
 export type UsdaImportPhase =
@@ -119,9 +124,10 @@ export class UsdaBulkImportService {
     readUsdaDatasetVersion(request.datasetVersion);
     const resolved = await resolveUsdaImportDirectory({
       requestedPath: request.path,
-      root: readUsdaImportRoot(),
+      root: importRoot(request),
       cwd: process.cwd(),
-      requireRoot: request.requireImportRoot,
+      requireRoot:
+        request.managedRoot !== undefined || request.requireImportRoot,
     });
     await discoverUsdaDatasetDirectories(resolved);
   }
@@ -135,9 +141,10 @@ export class UsdaBulkImportService {
     const keepStaging = request.keepStaging === true;
     const resolved = await resolveUsdaImportDirectory({
       requestedPath: request.path,
-      root: readUsdaImportRoot(),
+      root: importRoot(request),
       cwd: process.cwd(),
-      requireRoot: request.requireImportRoot,
+      requireRoot:
+        request.managedRoot !== undefined || request.requireImportRoot,
     });
     const directories = await discoverUsdaDatasetDirectories(resolved);
     await this.report(
@@ -214,6 +221,62 @@ export class UsdaBulkImportService {
       hooks,
     );
     return { datasets, skippedDirectories };
+  }
+
+  async listImports(limit = 20): Promise<NutritionImportRecord[]> {
+    const take = Math.min(Math.max(limit, 1), 50);
+    const rows = await this.prisma.nutritionImport.findMany({
+      where: { source: 'USDA_FDC' },
+      orderBy: { loadedAt: 'desc' },
+      take,
+    });
+    const records: NutritionImportRecord[] = [];
+    for (const row of rows) {
+      records.push(await this.ingestion.getUsdaImport(row.id));
+    }
+    return records;
+  }
+
+  async catalogStatus(): Promise<{
+    lastDatasetVersion: string | null;
+    lastImportedAt: string | null;
+    foodCount: number;
+    nutrientCount: number;
+    portionCount: number;
+  }> {
+    const latest = await this.prisma.nutritionImport.findFirst({
+      where: { source: 'USDA_FDC', translationStatus: 'SUCCEEDED' },
+      orderBy: { translatedAt: 'desc' },
+    });
+    const foodCount = await this.prisma.food.count({
+      where: { source: 'USDA_FDC', deletedAt: null },
+    });
+    const nutrientCount = await this.prisma.nutrient.count();
+    const portionCount = await this.prisma.foodPortion.count({
+      where: { food: { source: 'USDA_FDC', deletedAt: null } },
+    });
+    return {
+      lastDatasetVersion: latest?.datasetVersion ?? null,
+      lastImportedAt:
+        latest?.translatedAt?.toISOString() ??
+        latest?.loadedAt.toISOString() ??
+        null,
+      foodCount,
+      nutrientCount,
+      portionCount,
+    };
+  }
+
+  async retainedStaging(): Promise<NutritionImportRecord[]> {
+    const rows = await this.prisma.nutritionImport.findMany({
+      where: { source: 'USDA_FDC', stagingPurgedAt: null },
+      orderBy: { loadedAt: 'desc' },
+    });
+    const records: NutritionImportRecord[] = [];
+    for (const row of rows) {
+      records.push(await this.ingestion.getUsdaImport(row.id));
+    }
+    return records;
   }
 
   async getImport(importId: string): Promise<NutritionImportRecord> {
@@ -474,6 +537,13 @@ export class UsdaBulkImportService {
     this.logger.log(progress.message);
     await hooks.onProgress?.(progress);
   }
+}
+
+function importRoot(request: UsdaBulkImportRequest): string | null {
+  if (request.managedRoot !== undefined && request.managedRoot.trim() !== '') {
+    return request.managedRoot;
+  }
+  return readUsdaImportRoot();
 }
 
 function versionForDataset(

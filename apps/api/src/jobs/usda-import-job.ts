@@ -8,6 +8,7 @@ import type {
 
 export const USDA_IMPORT_QUEUE_NAME = 'nutrition-import';
 export const USDA_IMPORT_JOB_NAME = 'usda-fdc';
+export const USDA_ACQUIRE_JOB_NAME = 'usda-fdc-acquire';
 
 const PHASES: readonly UsdaImportPhase[] = [
   'discover',
@@ -18,6 +19,15 @@ const PHASES: readonly UsdaImportPhase[] = [
   'complete',
 ];
 
+const ACQUIRE_PHASES = [
+  'queued',
+  'downloading',
+  'extracting',
+  'importing',
+  'completed',
+  'failed',
+] as const;
+
 export interface UsdaImportJobData {
   path: string;
   datasetVersion: string;
@@ -25,6 +35,33 @@ export interface UsdaImportJobData {
   keepStaging: boolean;
   requestedByUserId: string;
   activeHouseholdId: string | null;
+}
+
+export interface UsdaAcquireJobData {
+  source: 'download' | 'upload';
+  datasetId: string;
+  datasetVersion: string;
+  downloadUrl: string | null;
+  zipPath: string | null;
+  workDir: string;
+  includeBranded: boolean;
+  keepStaging: boolean;
+  requestedByUserId: string;
+  activeHouseholdId: string | null;
+  batchId: string;
+  datasetIndex: number;
+  datasetCount: number;
+}
+
+export type UsdaQueueJobData = UsdaImportJobData | UsdaAcquireJobData;
+
+export interface UsdaAcquireProgress {
+  phase: (typeof ACQUIRE_PHASES)[number];
+  message: string;
+  datasetId: string;
+  datasetIndex: number;
+  datasetCount: number;
+  importId: string | null;
 }
 
 export class UsdaImportJobNotFoundError extends Error {
@@ -80,15 +117,85 @@ export function parseUsdaImportJobData(value: unknown): UsdaImportJobData {
   };
 }
 
+export function parseUsdaAcquireJobData(value: unknown): UsdaAcquireJobData {
+  const record = requireRecord(
+    value,
+    'USDA acquire job payload must be an object.',
+  );
+  const source = requireString(
+    record,
+    'source',
+    'USDA acquire job source must be a string.',
+  );
+  if (source !== 'download' && source !== 'upload') {
+    throw new Error('USDA acquire job source must be download or upload.');
+  }
+  return {
+    source,
+    datasetId: requireString(
+      record,
+      'datasetId',
+      'USDA acquire job datasetId must be a string.',
+    ),
+    datasetVersion: requireString(
+      record,
+      'datasetVersion',
+      'USDA acquire job datasetVersion must be a string.',
+    ),
+    downloadUrl: requireNullableString(
+      record,
+      'downloadUrl',
+      'USDA acquire job downloadUrl must be a string or null.',
+    ),
+    zipPath: requireNullableString(
+      record,
+      'zipPath',
+      'USDA acquire job zipPath must be a string or null.',
+    ),
+    workDir: requireString(
+      record,
+      'workDir',
+      'USDA acquire job workDir must be a string.',
+    ),
+    includeBranded: requireBoolean(
+      record,
+      'includeBranded',
+      'USDA acquire job includeBranded must be true or false.',
+    ),
+    keepStaging: requireBoolean(
+      record,
+      'keepStaging',
+      'USDA acquire job keepStaging must be true or false.',
+    ),
+    requestedByUserId: requireString(
+      record,
+      'requestedByUserId',
+      'USDA acquire job requestedByUserId must be a string.',
+    ),
+    activeHouseholdId: requireNullableString(
+      record,
+      'activeHouseholdId',
+      'USDA acquire job activeHouseholdId must be a string or null.',
+    ),
+    batchId: requireString(
+      record,
+      'batchId',
+      'USDA acquire job batchId must be a string.',
+    ),
+    datasetIndex: requireCount(record, 'datasetIndex'),
+    datasetCount: requireCount(record, 'datasetCount'),
+  };
+}
+
 export function parseUsdaImportProgress(
   value: unknown,
-): UsdaImportProgress | null {
+): UsdaImportProgress | UsdaAcquireProgress | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
   const record = value as Record<string, unknown>;
   const phase = record.phase;
-  if (typeof phase !== 'string' || !PHASES.includes(phase as UsdaImportPhase)) {
+  if (typeof phase !== 'string') {
     return null;
   }
   if (
@@ -99,13 +206,29 @@ export function parseUsdaImportProgress(
   ) {
     return null;
   }
-  return {
-    phase: phase as UsdaImportPhase,
-    message: record.message,
-    datasetIndex: record.datasetIndex,
-    datasetCount: record.datasetCount,
-    importId: record.importId,
-  };
+  if (PHASES.includes(phase as UsdaImportPhase)) {
+    return {
+      phase: phase as UsdaImportPhase,
+      message: record.message,
+      datasetIndex: record.datasetIndex,
+      datasetCount: record.datasetCount,
+      importId: record.importId,
+    };
+  }
+  if (
+    ACQUIRE_PHASES.includes(phase as UsdaAcquireProgress['phase']) &&
+    typeof record.datasetId === 'string'
+  ) {
+    return {
+      phase: phase as UsdaAcquireProgress['phase'],
+      message: record.message,
+      datasetId: record.datasetId,
+      datasetIndex: record.datasetIndex,
+      datasetCount: record.datasetCount,
+      importId: record.importId,
+    };
+  }
+  return null;
 }
 
 export function parseUsdaBulkImportResult(

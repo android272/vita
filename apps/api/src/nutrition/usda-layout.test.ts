@@ -80,7 +80,12 @@ describe('USDA staging layout', () => {
   it('does not reference a network host', () => {
     const directory = fileURLToPath(new URL('.', import.meta.url));
     const names = readdirSync(directory).filter(
-      (name) => name.endsWith('.ts') && !name.endsWith('.test.ts'),
+      (name) =>
+        name.endsWith('.ts') &&
+        !name.endsWith('.test.ts') &&
+        name !== 'usda-datasets.ts' &&
+        name !== 'usda-download.ts' &&
+        name !== 'usda-acquire.service.ts',
     );
     const source = names
       .map((name) => readFileSync(join(directory, name), 'utf8'))

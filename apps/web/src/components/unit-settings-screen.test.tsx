@@ -281,9 +281,9 @@ describe('unit settings', () => {
       screen.getByRole('tab', { name: 'Units' }),
     );
     await user.keyboard('{ArrowLeft}');
-    expect(navigation.push).toHaveBeenCalledWith('/settings');
+    expect(navigation.push).toHaveBeenCalledWith('/settings/nutrition');
     expect(document.activeElement).toBe(
-      screen.getByRole('tab', { name: 'Modules' }),
+      screen.getByRole('tab', { name: 'Nutrition' }),
     );
 
     screen.getByRole('tab', { name: 'Units' }).focus();
