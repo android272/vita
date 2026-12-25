@@ -135,6 +135,8 @@ export class ShoppingRepository {
         store: draft.store,
         category: draft.category,
         visibility: draft.visibility,
+        ownershipScope: 'HOUSEHOLD',
+        privacyControllerUserId: createdBy,
         createdBy,
         updatedById: createdBy,
         generationStart:
@@ -315,6 +317,8 @@ function toItem(row: ItemRow): ShoppingItemRecord {
     visibility: row.visibility,
     visibleUserIds: row.visibleUsers.map((entry) => entry.userId),
     createdBy: row.createdBy,
+    ownershipScope: row.ownershipScope,
+    privacyControllerUserId: row.privacyControllerUserId,
     generationStart:
       row.generationStart === null ? null : isoDate(row.generationStart),
     generationEnd:

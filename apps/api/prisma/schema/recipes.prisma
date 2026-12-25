@@ -28,6 +28,12 @@ model Recipe {
   createdById  String?            @db.Uuid
   /// User who last changed the recipe. Attribution, not ownership.
   updatedById  String?            @db.Uuid
+  /// Household-owned. Collaboration is not a third ownership scope.
+  ownershipScope OwnershipScope   @default(HOUSEHOLD)
+  /// HOUSEHOLD is every household member. PRIVATE stays household-owned.
+  visibility   HouseholdRecordVisibility @default(HOUSEHOLD)
+  /// Who may change visibility. Defaults to the creator.
+  privacyControllerUserId String? @db.Uuid
   createdAt    DateTime           @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime           @updatedAt @db.Timestamptz(6)
   deletedAt    DateTime?          @db.Timestamptz(6)
@@ -36,6 +42,7 @@ model Recipe {
 
   @@index([householdId, moduleId])
   @@index([updatedById])
+  @@index([privacyControllerUserId])
 }
 
 /// One ingredient line. Position is the order within the recipe.

@@ -73,10 +73,15 @@ export class MealPlanShoppingService {
       householdId,
       input.start,
       input.end,
+      userId,
     );
-    const meals = await this.mealsFromEntries(householdId, range.entries);
+    const meals = await this.mealsFromEntries(
+      householdId,
+      userId,
+      range.entries,
+    );
     const pantry = input.subtractPantry
-      ? await this.pantryStock(householdId)
+      ? await this.pantryStock(householdId, userId)
       : [];
     let lines;
     try {
@@ -135,6 +140,7 @@ export class MealPlanShoppingService {
 
   private async mealsFromEntries(
     householdId: string,
+    userId: string,
     entries: readonly { recipeId: string | null; servings: string }[],
   ): Promise<ShoppingGenerationMeal[]> {
     const meals: ShoppingGenerationMeal[] = [];
@@ -146,6 +152,7 @@ export class MealPlanShoppingService {
         const recipe = await this.recipes.get(
           { householdId, moduleId: RECIPES_MODULE_ID },
           entry.recipeId,
+          userId,
         );
         meals.push({
           recipeServings: recipe.servings,
@@ -169,13 +176,19 @@ export class MealPlanShoppingService {
 
   private async pantryStock(
     householdId: string,
+    userId: string,
   ): Promise<ShoppingGenerationPantryStock[]> {
-    const listed = await this.pantry.listItems(householdId, {
-      category: { kind: 'all' },
-      locationId: null,
-      expiringWithinDays: null,
-      lowStock: false,
-    });
+    const listed = await this.pantry.listItems(
+      householdId,
+      {
+        category: { kind: 'all' },
+        locationId: null,
+        expiringWithinDays: null,
+        lowStock: false,
+      },
+      new Date(),
+      userId,
+    );
     return listed.items.map((item) => ({
       foodId: item.foodId,
       name: item.name,

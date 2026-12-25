@@ -348,8 +348,7 @@ describe('food log', () => {
     const cookEntry = await request(server)
       .get(`/food-log/${freeText.id}`)
       .set('Cookie', cookCookie);
-    expect(cookEntry.status).toBe(200);
-    expect((cookEntry.body as FoodLogEntryResponse).photo).toBeNull();
+    expect(cookEntry.status).toBe(404);
   });
 
   it('corrects an existing household-readable food log photo so other members cannot read it', async () => {
@@ -423,8 +422,16 @@ describe('food log', () => {
       .set('Cookie', memberCookie);
     expect(byUser.status).toBe(200);
     const cookEntries = (byUser.body as FoodLogListResponse).entries;
-    expect(cookEntries.map((entry) => entry.id)).toContain(theirs.id);
-    expect(cookEntries.every((entry) => entry.userId === cookId)).toBe(true);
+    expect(cookEntries.map((entry) => entry.id)).not.toContain(theirs.id);
+
+    const cookList = await request(server)
+      .get('/food-log')
+      .query({ userId: cookId })
+      .set('Cookie', cookCookie);
+    expect(cookList.status).toBe(200);
+    expect(
+      (cookList.body as FoodLogListResponse).entries.map((entry) => entry.id),
+    ).toContain(theirs.id);
 
     const ranged = await request(server)
       .get('/food-log')
@@ -435,7 +442,7 @@ describe('food log', () => {
       (entry) => entry.id,
     );
     expect(ids).toContain(mine.id);
-    expect(ids).toContain(theirs.id);
+    expect(ids).not.toContain(theirs.id);
     expect(ids).not.toContain(earlier.id);
   });
 
@@ -483,11 +490,17 @@ describe('food log', () => {
       .get('/food-log/totals')
       .query({ date: '2026-12-23', userId: cookId })
       .set('Cookie', memberCookie);
-    expect(cookTotals.status).toBe(200);
-    expect((cookTotals.body as FoodLogTotalsResponse).userId).toBe(cookId);
+    expect(cookTotals.status).toBe(404);
+
+    const ownCookTotals = await request(server)
+      .get('/food-log/totals')
+      .query({ date: '2026-12-23', userId: cookId })
+      .set('Cookie', cookCookie);
+    expect(ownCookTotals.status).toBe(200);
+    expect((ownCookTotals.body as FoodLogTotalsResponse).userId).toBe(cookId);
   });
 
-  it('lets any household member edit another member entry and blocks another household', async () => {
+  it('keeps a personal food log entry hidden from other household members', async () => {
     const server = app.getHttpServer();
     const created = await addEntry(server, memberCookie, {
       eatenAt: '2026-12-24T10:00:00.000Z',
@@ -497,21 +510,24 @@ describe('food log', () => {
     const viewed = await request(server)
       .get(`/food-log/${created.id}`)
       .set('Cookie', cookCookie);
-    expect(viewed.status).toBe(200);
-    expect((viewed.body as FoodLogEntryResponse).title).toBe(
-      `${run} shared plate`,
-    );
+    expect(viewed.status).toBe(404);
 
     const edited = await request(server)
       .patch(`/food-log/${created.id}`)
       .set('Cookie', cookCookie)
       .send({ title: `${run} cook edited`, note: 'Phase 1 any member' });
-    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
-    expect(edited.body).toMatchObject({
+    expect(edited.status).toBe(404);
+
+    const ownerEdit = await request(server)
+      .patch(`/food-log/${created.id}`)
+      .set('Cookie', memberCookie)
+      .send({ title: `${run} owner edited`, note: 'Personal owner' });
+    expect(ownerEdit.status, JSON.stringify(ownerEdit.body)).toBe(200);
+    expect(ownerEdit.body).toMatchObject({
       id: created.id,
       userId: memberId,
-      title: `${run} cook edited`,
-      note: 'Phase 1 any member',
+      title: `${run} owner edited`,
+      note: 'Personal owner',
     });
 
     const hidden = await request(server)
@@ -529,9 +545,13 @@ describe('food log', () => {
       .set('Cookie', neighborCookie);
     expect(blockedDelete.status).toBe(404);
 
-    const removed = await request(server)
+    const blockedCookDelete = await request(server)
       .delete(`/food-log/${created.id}`)
       .set('Cookie', cookCookie);
+    expect(blockedCookDelete.status).toBe(404);
+    const removed = await request(server)
+      .delete(`/food-log/${created.id}`)
+      .set('Cookie', memberCookie);
     expect(removed.status).toBe(204);
     const gone = await request(server)
       .get(`/food-log/${created.id}`)

@@ -8,6 +8,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { AuditService } from '../src/audit/audit.service.js';
+import { AccessGrantService } from '../src/authorization/access-grant.service.js';
 import { PasswordHasher } from '../src/auth/password-hasher.js';
 import { SESSION_COOKIE_NAME } from '../src/auth/session-cookie.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -36,6 +37,7 @@ describe('mandatory audit and access history', () => {
   let prisma: PrismaService;
   let app: INestApplication;
   let audit: AuditService;
+  let grants: AccessGrantService;
   let identity: IdentityService;
   let uploadsDir = '';
   let homeId = '';
@@ -102,6 +104,7 @@ describe('mandatory audit and access history', () => {
     app = moduleRef.createNestApplication();
     await app.init();
     audit = app.get(AuditService);
+    grants = app.get(AccessGrantService);
     identity = app.get(IdentityService);
     await prisma.instanceModule.updateMany({
       where: { moduleId: { in: ['recipes', 'food-log'] } },
@@ -129,6 +132,15 @@ describe('mandatory audit and access history', () => {
       }
       const ids = [memberId, cookId, adminId].filter((id) => id !== '');
       if (ids.length > 0) {
+        await prisma.accessGrant.deleteMany({
+          where: {
+            OR: [
+              { grantorUserId: { in: ids } },
+              { granteeUserId: { in: ids } },
+              { ownerUserId: { in: ids } },
+            ],
+          },
+        });
         await prisma.session.deleteMany({ where: { userId: { in: ids } } });
         await prisma.householdMember.deleteMany({
           where: { userId: { in: ids } },
@@ -180,6 +192,23 @@ describe('mandatory audit and access history', () => {
     expect(entry.status).toBe(201);
     const entryId = entry.body.id as string;
 
+    const ownerRead = await request(server)
+      .get(`/food-log/${entryId}`)
+      .set('Cookie', memberCookie);
+    expect(ownerRead.status).toBe(200);
+    await grants.sharePersonal({
+      actorUserId: memberId,
+      ownerUserId: memberId,
+      granteeUserId: cookId,
+      moduleId: 'food-log',
+      profileId: 'view-only',
+      catalog: {
+        permissions: ['food_log:read', 'food_log:write'],
+        capabilities: [],
+        accessProfiles: [],
+      },
+      householdId: homeId,
+    });
     const crossRead = await request(server)
       .get(`/food-log/${entryId}`)
       .set('Cookie', cookCookie);

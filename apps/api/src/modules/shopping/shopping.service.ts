@@ -12,7 +12,13 @@ import {
   preferenceWrites,
   resolveLearnedStore,
 } from './shopping-store-preference.js';
-import { canSeeShoppingItem } from './shopping-visibility-rule.js';
+import { AuthorizationChangeError } from '../../authorization/authorization-errors.js';
+import { PrivacyControllerService } from '../../authorization/privacy-controller.service.js';
+import { SHOPPING_ITEM_RESOURCE } from '../../authorization/shopping-visibility.js';
+import {
+  canSeeShoppingItem,
+  shoppingPrivacyController,
+} from './shopping-visibility-rule.js';
 import {
   SHOPPING_SELECTED_USERS_HOUSEHOLD_MESSAGE,
   ShoppingInputError,
@@ -58,6 +64,7 @@ export class ShoppingService {
     private readonly events: EventBus,
     private readonly settings: SettingsService,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly privacy?: PrivacyControllerService,
   ) {}
 
   listLists(householdId: string): Promise<ShoppingListRecord[]> {
@@ -297,6 +304,26 @@ export class ShoppingService {
       { ...draft, store },
       userId,
     );
+    await this.privacy?.ensureController({
+      householdId,
+      moduleId: SHOPPING_MODULE_ID,
+      resourceType: SHOPPING_ITEM_RESOURCE,
+      resourceId: created.id,
+      createdById: userId,
+    });
+    if (created.visibility !== 'HOUSEHOLD') {
+      await this.privacy?.changeVisibility({
+        actorUserId: userId,
+        householdId,
+        householdRole: 'MEMBER',
+        moduleId: SHOPPING_MODULE_ID,
+        resourceType: SHOPPING_ITEM_RESOURCE,
+        resourceId: created.id,
+        createdById: userId,
+        visibility: created.visibility,
+        selectedUserIds: created.visibleUserIds,
+      });
+    }
     if (draft.store !== null) {
       await this.rememberStore(householdId, created, draft.store);
     }
@@ -340,6 +367,7 @@ export class ShoppingService {
       update.visibleUserIds !== undefined
     ) {
       await this.assertVisibleUsers(householdId, nextVisibility, nextVisible);
+      await this.assertCanChangeVisibility(householdId, userId, current);
     }
     if (update.foodId !== undefined) {
       await this.assertFood(householdId, update.foodId);
@@ -364,6 +392,22 @@ export class ShoppingService {
     );
     if (saved === null) {
       throw new ShoppingItemNotFoundError();
+    }
+    if (
+      this.privacy !== undefined &&
+      (update.visibility !== undefined || update.visibleUserIds !== undefined)
+    ) {
+      await this.privacy.changeVisibility({
+        actorUserId: userId,
+        householdId,
+        householdRole: 'MEMBER',
+        moduleId: SHOPPING_MODULE_ID,
+        resourceType: SHOPPING_ITEM_RESOURCE,
+        resourceId: saved.id,
+        createdById: shoppingPrivacyController(saved),
+        visibility: saved.visibility,
+        selectedUserIds: saved.visibleUserIds,
+      });
     }
     if (update.store !== undefined && update.store !== null) {
       await this.rememberStore(householdId, saved, update.store);
@@ -563,6 +607,36 @@ export class ShoppingService {
         store,
       }),
     );
+  }
+
+  private async assertCanChangeVisibility(
+    householdId: string,
+    userId: string,
+    item: ShoppingItemRecord,
+  ): Promise<void> {
+    if (this.privacy === undefined) {
+      if (shoppingPrivacyController(item) !== userId) {
+        throw new ShoppingItemNotFoundError();
+      }
+      return;
+    }
+    const membership = await this.households.findMembership(
+      userId,
+      householdId,
+    );
+    try {
+      await this.privacy.assertCanChangeVisibility({
+        actorUserId: userId,
+        householdRole: membership?.role === 'ADMIN' ? 'ADMIN' : 'MEMBER',
+        controllerUserId: shoppingPrivacyController(item),
+        moduleId: SHOPPING_MODULE_ID,
+      });
+    } catch (error: unknown) {
+      if (error instanceof AuthorizationChangeError) {
+        throw error;
+      }
+      throw error;
+    }
   }
 
   private async assertFood(

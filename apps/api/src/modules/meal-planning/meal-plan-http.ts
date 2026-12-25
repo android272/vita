@@ -9,6 +9,7 @@ import type {
   MealPlanRecipeSummary,
   MealSlotResponse,
 } from '@vita/types';
+import { rethrowAuthorizationChange } from '../../authorization/change-http.js';
 import { rethrowPlatform } from '../../platform/platform-http.js';
 import {
   ShoppingInputError,
@@ -44,6 +45,7 @@ export function rethrowMealPlan(error: unknown): never {
   ) {
     throw new NotFoundException(error.message);
   }
+  rethrowAuthorizationChange(error);
   rethrowPlatform(error);
 }
 

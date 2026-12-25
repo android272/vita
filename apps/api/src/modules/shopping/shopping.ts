@@ -72,6 +72,8 @@ export interface ShoppingItemRecord {
   visibility: ShoppingVisibility;
   visibleUserIds: readonly string[];
   createdBy: string;
+  ownershipScope: 'HOUSEHOLD' | 'PERSONAL';
+  privacyControllerUserId: string | null;
   generationStart: string | null;
   generationEnd: string | null;
   createdAt: Date;

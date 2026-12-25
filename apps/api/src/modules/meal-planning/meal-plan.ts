@@ -73,6 +73,9 @@ export interface MealPlanEntryRecord {
   servings: string;
   note: string | null;
   createdById: string | null;
+  ownershipScope: 'HOUSEHOLD' | 'PERSONAL';
+  visibility: 'HOUSEHOLD' | 'PRIVATE' | 'SELECTED_USERS';
+  privacyControllerUserId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

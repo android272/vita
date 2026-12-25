@@ -4,9 +4,9 @@
 // Read recipes through RecipeService, foods through FoodService, and photos
 // through FileAssetService. There is no relation to Recipe, Food, FileAsset,
 // Household, or User.
-// Phase 1 still shows every household entry to every member. Personal
-// ownership, sharing, and a deliberate migration of existing access are
-// later Core v2 work. This file does not add those columns.
+// New entries are PERSONAL, owned by userId (the person the entry is about).
+// Existing entries follow FoodLogAccessMigration. Sharing and management
+// are Core AccessGrant and ManagementRelationship rows.
 
 /// One food log line.
 /// recipeId, foodId, and title may be combined. The service requires at least
@@ -16,8 +16,10 @@
 model FoodLogEntry {
   id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   householdId        String    @db.Uuid
-  /// Household member who ate this. Phase 1 still shows the row to the household.
+  /// Person this entry is about. Personal owner of the row.
   userId             String    @db.Uuid
+  /// PERSONAL by default. HOUSEHOLD is only for a preserved legacy policy.
+  ownershipScope     OwnershipScope @default(PERSONAL)
   eatenAt            DateTime  @db.Timestamptz(6)
   /// Public id of a kitchen Recipe (moduleId "recipes"). Null when unused.
   recipeId           String?   @db.Uuid
@@ -43,6 +45,7 @@ model FoodLogEntry {
 
   @@index([householdId, eatenAt])
   @@index([householdId, userId, eatenAt])
+  @@index([ownershipScope])
   @@index([recipeId])
   @@index([foodId])
   @@index([photoAssetId])

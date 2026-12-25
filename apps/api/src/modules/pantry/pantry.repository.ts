@@ -250,6 +250,9 @@ export class PantryRepository {
         categories: [...draft.categories],
         createdById,
         updatedById: createdById,
+        ownershipScope: 'HOUSEHOLD',
+        visibility: 'HOUSEHOLD',
+        privacyControllerUserId: createdById,
       },
       include: itemInclude,
     });
@@ -284,6 +287,26 @@ export class PantryRepository {
       });
       return toItem(row);
     });
+  }
+
+  async setItemVisibility(
+    householdId: string,
+    id: string,
+    visibility: PantryItemRecord['visibility'],
+    updatedById: string,
+  ): Promise<PantryItemRecord | null> {
+    const existing = await this.prisma.pantryItem.findFirst({
+      where: whereNotDeleted({ id, householdId }),
+    });
+    if (existing === null) {
+      return null;
+    }
+    const row = await this.prisma.pantryItem.update({
+      where: { id: existing.id },
+      data: { visibility, updatedById },
+      include: itemInclude,
+    });
+    return toItem(row);
   }
 
   async removeItem(
@@ -623,6 +646,9 @@ function toItem(row: ItemRow): PantryItemRecord {
         : canonicalDecimal(row.lowStockThreshold.toString()),
     categories: categoriesOf(row.categories),
     createdById: row.createdById,
+    ownershipScope: row.ownershipScope,
+    visibility: row.visibility,
+    privacyControllerUserId: row.privacyControllerUserId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

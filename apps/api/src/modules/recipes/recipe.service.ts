@@ -1,6 +1,16 @@
 import { Injectable, Optional } from '@nestjs/common';
+import type { HouseholdRecordVisibility } from '@vita/contracts';
 import { recordChange } from '../../audit/record-change.js';
 import { AuditService } from '../../audit/audit.service.js';
+import { AuthorizationService } from '../../authorization/authorization.service.js';
+import {
+  RECIPE_RESOURCE,
+  RecordHiddenError,
+  assertCanAccessRecord,
+  filterHouseholdRecords,
+  householdRecordOwnership,
+} from '../../authorization/kitchen-record-access.js';
+import { PrivacyControllerService } from '../../authorization/privacy-controller.service.js';
 import type {
   FoodRecord,
   RecipeNutritionResponse,
@@ -50,20 +60,31 @@ export class RecipeService {
     private readonly foods: FoodService,
     private readonly files: FileAssetService,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly authorization?: AuthorizationService,
+    @Optional() private readonly privacy?: PrivacyControllerService,
   ) {}
 
   async search(
     scope: RecipeScopeInput,
     filter: RecipeSearch,
+    actorUserId?: string,
   ): Promise<RecipeRecord[]> {
-    return this.recipes.search(resolveRecipeScope(scope), filter);
+    const resolved = resolveRecipeScope(scope);
+    const recipes = await this.recipes.search(resolved, filter);
+    return this.visibleRecipes(resolved.householdId, recipes, actorUserId);
   }
 
-  async get(scope: RecipeScopeInput, id: string): Promise<RecipeRecord> {
-    const recipe = await this.recipes.find(resolveRecipeScope(scope), id);
+  async get(
+    scope: RecipeScopeInput,
+    id: string,
+    actorUserId?: string,
+  ): Promise<RecipeRecord> {
+    const resolved = resolveRecipeScope(scope);
+    const recipe = await this.recipes.find(resolved, id);
     if (recipe === null) {
       throw new RecipeNotFoundError();
     }
+    await this.assertVisible(resolved, recipe, actorUserId, 'recipes:read');
     return recipe;
   }
 
@@ -80,6 +101,13 @@ export class RecipeService {
       normalized.ingredients,
     );
     const created = await this.recipes.create(resolved, normalized, actorId);
+    await this.privacy?.ensureController({
+      householdId: resolved.householdId,
+      moduleId: resolved.moduleId,
+      resourceType: RECIPE_RESOURCE,
+      resourceId: created.id,
+      createdById: actorId,
+    });
     await recordChange(this.audit, {
       actorUserId: actorId,
       action: 'CREATED',
@@ -106,6 +134,11 @@ export class RecipeService {
         normalized.ingredients,
       );
     }
+    const existing = await this.recipes.find(resolved, id);
+    if (existing === null) {
+      throw new RecipeNotFoundError();
+    }
+    await this.assertVisible(resolved, existing, actorId, 'recipes:write');
     const recipe = await this.recipes.update(resolved, id, normalized, actorId);
     if (recipe === null) {
       throw new RecipeNotFoundError();
@@ -128,10 +161,7 @@ export class RecipeService {
   ): Promise<void> {
     const resolved = resolveRecipeScope(scope);
     const actor = fileActor(resolved.householdId, actorUserId);
-    const existing = await this.recipes.find(resolved, id);
-    if (existing === null) {
-      throw new RecipeNotFoundError();
-    }
+    const existing = await this.get(scope, id, actorUserId);
     if (existing.photoFileAssetId !== null) {
       await this.deletePhotoAsset(
         actor,
@@ -166,7 +196,7 @@ export class RecipeService {
   ): Promise<RecipeRecord> {
     const resolved = resolveRecipeScope(scope);
     const actor = fileActor(resolved.householdId, actorUserId);
-    const existing = await this.requireRecipe(resolved, id);
+    const existing = await this.get(scope, id, actorUserId);
     const created = await this.files.upload(actor, upload.bytes, {
       personal: false,
       declaredMime: upload.declaredMime,
@@ -196,7 +226,7 @@ export class RecipeService {
   ): Promise<RecipeRecord> {
     const resolved = resolveRecipeScope(scope);
     const actor = fileActor(resolved.householdId, actorUserId);
-    const existing = await this.requireRecipe(resolved, id);
+    const existing = await this.get(scope, id, actorUserId);
     const previous = existing.photoFileAssetId;
     if (previous === null) {
       throw new RecipePhotoNotFoundError();
@@ -262,25 +292,101 @@ export class RecipeService {
    * Totals and per-serving values for the recipe's current ingredients.
    * `servingsOverride` changes only the per-serving divisor.
    */
+  async changeVisibility(
+    scope: RecipeScopeInput,
+    id: string,
+    actorUserId: string,
+    householdRole: 'ADMIN' | 'MEMBER',
+    visibility: HouseholdRecordVisibility,
+    selectedUserIds: readonly string[] = [],
+  ): Promise<RecipeRecord> {
+    const resolved = resolveRecipeScope(scope);
+    const actorId = requireActor(actorUserId);
+    const recipe = await this.get(scope, id, actorId);
+    const createdById = recipe.privacyControllerUserId ?? recipe.createdById;
+    if (createdById === null || createdById.trim() === '') {
+      throw new RecipeNotFoundError();
+    }
+    if (this.privacy === undefined) {
+      throw new Error('Recipe privacy controller is not available.');
+    }
+    await this.privacy.changeVisibility({
+      actorUserId: actorId,
+      householdId: resolved.householdId,
+      householdRole,
+      moduleId: resolved.moduleId,
+      resourceType: RECIPE_RESOURCE,
+      resourceId: recipe.id,
+      createdById,
+      visibility,
+      selectedUserIds,
+    });
+    const saved = await this.recipes.setVisibility(
+      resolved,
+      id,
+      visibility,
+      actorId,
+    );
+    if (saved === null) {
+      throw new RecipeNotFoundError();
+    }
+    return saved;
+  }
+
   async nutrition(
     scope: RecipeScopeInput,
     id: string,
     servingsOverride?: string,
+    actorUserId?: string,
   ): Promise<RecipeNutritionResponse> {
-    const recipe = await this.get(scope, id);
+    const recipe = await this.get(scope, id, actorUserId);
     const foods = await this.readLinkedFoods(recipe);
     return buildRecipeNutrition(recipe, foods, servingsOverride);
   }
 
-  private async requireRecipe(
-    scope: { householdId: string; moduleId: string },
-    id: string,
-  ): Promise<RecipeRecord> {
-    const recipe = await this.recipes.find(scope, id);
-    if (recipe === null) {
-      throw new RecipeNotFoundError();
+  private async visibleRecipes(
+    householdId: string,
+    recipes: readonly RecipeRecord[],
+    actorUserId?: string,
+  ): Promise<RecipeRecord[]> {
+    if (this.authorization === undefined || actorUserId === undefined) {
+      return [...recipes];
     }
-    return recipe;
+    return filterHouseholdRecords(this.authorization, {
+      userId: actorUserId,
+      householdId,
+      moduleId: 'recipes',
+      permission: 'recipes:read',
+      resourceType: RECIPE_RESOURCE,
+      records: recipes,
+    });
+  }
+
+  private async assertVisible(
+    scope: { householdId: string; moduleId: string },
+    recipe: RecipeRecord,
+    actorUserId: string | undefined,
+    permission: 'recipes:read' | 'recipes:write',
+  ): Promise<void> {
+    if (this.authorization === undefined || actorUserId === undefined) {
+      return;
+    }
+    try {
+      await assertCanAccessRecord(this.authorization, {
+        userId: actorUserId,
+        householdId: scope.householdId,
+        moduleId: 'recipes',
+        permission,
+        resourceType: RECIPE_RESOURCE,
+        resourceId: recipe.id,
+        ownership: householdRecordOwnership(recipe),
+      });
+    } catch (error: unknown) {
+      if (error instanceof RecordHiddenError) {
+        throw new RecipeNotFoundError();
+      }
+      throw error;
+    }
   }
 
   private async readLinkedFoods(recipe: RecipeRecord): Promise<FoodRecord[]> {

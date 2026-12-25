@@ -27,8 +27,8 @@ import { SHOPPING_VISIBILITY } from './shopping-visibility.js';
  * Handlers call `AuthorizationService`. `SHOPPING_VISIBILITY` is the shopping
  * module rule for HOUSEHOLD, PRIVATE, and SELECTED_USERS.
  * Core v2 policy evaluates ownership, sharing, and management from the
- * database on every request. Kitchen call sites that omit ownership keep
- * the collaborative household default.
+ * database on every request. Kitchen household records pass HOUSEHOLD
+ * ownership. Food Log entries pass PERSONAL ownership of the subject.
  * This module does not import `AuthModule`. Job and worker contexts load
  * authorization without `SESSION_SECRET`. Session cookies stay on `AuthModule`.
  */

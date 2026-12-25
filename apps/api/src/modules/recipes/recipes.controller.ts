@@ -21,6 +21,7 @@ import type {
 } from '@vita/types';
 import { AuthGuard } from '../../auth/auth.guard.js';
 import { AuthorizationService } from '../../authorization/authorization.service.js';
+import { parseVisibilityChange } from '../../authorization/visibility-body.js';
 import {
   declaredMime,
   FileAssetInputError,
@@ -68,6 +69,7 @@ export class RecipesController {
       const recipes = await this.recipes.search(
         { householdId: actor.householdId },
         parsed.filter,
+        actor.userId,
       );
       const photos = await this.recipes.readPhotos(actor, recipes);
       return {
@@ -124,6 +126,7 @@ export class RecipesController {
       const recipe = await this.recipes.get(
         { householdId: actor.householdId },
         recipeId,
+        actor.userId,
       );
       return this.respond(actor, recipe);
     } catch (error: unknown) {
@@ -149,6 +152,7 @@ export class RecipesController {
         { householdId: actor.householdId },
         recipeId,
         parsed.servings,
+        actor.userId,
       );
     } catch (error: unknown) {
       rethrowRecipe(error);
@@ -237,6 +241,35 @@ export class RecipesController {
     }
   }
 
+  @Post(':id/visibility')
+  @HttpCode(HttpStatus.OK)
+  async changeVisibility(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<RecipeResponse> {
+    try {
+      const recipeId = parseRecipeId(id);
+      const parsed = parseVisibilityChange(body);
+      const actor = await this.allow(
+        request,
+        'recipes:write',
+        parsed.clientHouseholdId,
+      );
+      const recipe = await this.recipes.changeVisibility(
+        { householdId: actor.householdId },
+        recipeId,
+        actor.userId,
+        actor.householdRole,
+        parsed.visibility,
+        parsed.selectedUserIds,
+      );
+      return this.respond(actor, recipe);
+    } catch (error: unknown) {
+      rethrowRecipe(error);
+    }
+  }
+
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
@@ -265,7 +298,11 @@ export class RecipesController {
     request: { user?: unknown },
     permission: 'recipes:read' | 'recipes:write',
     clientHouseholdId?: string,
-  ): Promise<{ householdId: string; userId: string }> {
+  ): Promise<{
+    householdId: string;
+    userId: string;
+    householdRole: 'ADMIN' | 'MEMBER';
+  }> {
     const allowance = await this.authorization.authorizeHandler(request, {
       moduleId: 'recipes',
       permission,
@@ -275,7 +312,14 @@ export class RecipesController {
     if (householdId === null || householdId.trim() === '') {
       throw new Error('Recipes require an active household.');
     }
-    return { householdId, userId: allowance.request.userId };
+    const householdRole =
+      typeof request.user === 'object' &&
+      request.user !== null &&
+      'householdRole' in request.user &&
+      request.user.householdRole === 'ADMIN'
+        ? 'ADMIN'
+        : 'MEMBER';
+    return { householdId, userId: allowance.request.userId, householdRole };
   }
 
   private async respond(

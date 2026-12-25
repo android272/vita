@@ -1,6 +1,16 @@
 import { Injectable, Optional } from '@nestjs/common';
+import type { HouseholdRecordVisibility } from '@vita/contracts';
 import { AuditService } from '../../audit/audit.service.js';
 import { recordChange } from '../../audit/record-change.js';
+import { AuthorizationService } from '../../authorization/authorization.service.js';
+import {
+  PANTRY_ITEM_RESOURCE,
+  RecordHiddenError,
+  assertCanAccessRecord,
+  filterHouseholdRecords,
+  householdRecordOwnership,
+} from '../../authorization/kitchen-record-access.js';
+import { PrivacyControllerService } from '../../authorization/privacy-controller.service.js';
 import type { PantryDrawResponse, PantryRollupResponse } from '@vita/types';
 import { FoodNotFoundError } from '../../catalog/food.repository.js';
 import { FoodService } from '../../catalog/food.service.js';
@@ -77,6 +87,8 @@ export class PantryService {
     private readonly pantry: PantryRepository,
     private readonly foods: FoodService,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly authorization?: AuthorizationService,
+    @Optional() private readonly privacy?: PrivacyControllerService,
   ) {}
 
   async listLocations(householdId: string): Promise<PantryLocationList> {
@@ -177,9 +189,11 @@ export class PantryService {
     householdId: string,
     filter: PantryItemQuery,
     now: Date = new Date(),
+    actorUserId?: string,
   ): Promise<PantryItemList> {
     await this.pantry.ensureDefaultLocations(householdId);
-    const all = await this.pantry.listItems(householdId);
+    const stored = await this.pantry.listItems(householdId);
+    const all = await this.visibleItems(householdId, stored, actorUserId);
     const inCategory = all.filter((item) =>
       itemMatchesCategory(item.categories, filter.category),
     );
@@ -203,11 +217,16 @@ export class PantryService {
     return { items, rollups };
   }
 
-  async getItem(householdId: string, id: string): Promise<PantryItemRecord> {
+  async getItem(
+    householdId: string,
+    id: string,
+    actorUserId?: string,
+  ): Promise<PantryItemRecord> {
     const item = await this.pantry.findItem(householdId, id);
     if (item === null) {
       throw new PantryNotFoundError();
     }
+    await this.assertItemVisible(householdId, item, actorUserId, 'pantry:read');
     return item;
   }
 
@@ -222,6 +241,13 @@ export class PantryService {
       draft,
       createdById,
     );
+    await this.privacy?.ensureController({
+      householdId,
+      moduleId: 'pantry',
+      resourceType: PANTRY_ITEM_RESOURCE,
+      resourceId: created.id,
+      createdById,
+    });
     await recordChange(this.audit, {
       actorUserId: createdById,
       action: 'CREATED',
@@ -239,7 +265,7 @@ export class PantryService {
     update: PantryItemUpdate,
     updatedById: string,
   ): Promise<PantryItemRecord> {
-    const existing = await this.getItem(householdId, id);
+    const existing = await this.getItem(householdId, id, updatedById);
     if (update.foodId !== undefined) {
       await this.requireFood(householdId, update.foodId);
     }
@@ -269,6 +295,7 @@ export class PantryService {
     id: string,
     updatedById: string,
   ): Promise<void> {
+    await this.getItem(householdId, id, updatedById);
     const removed = await this.pantry.removeItem(householdId, id, updatedById);
     if (!removed) {
       throw new PantryNotFoundError();
@@ -289,7 +316,7 @@ export class PantryService {
     request: PantryConsumeRequest,
     updatedById: string,
   ): Promise<PantryConsumeResult> {
-    const item = await this.getItem(householdId, id);
+    const item = await this.getItem(householdId, id, updatedById);
     const drawn = planConsumption([stockLine(item)], request);
     const items = await this.pantry.applyConsumption(
       householdId,
@@ -317,7 +344,8 @@ export class PantryService {
     request: PantryConsumeRequest,
     updatedById: string,
   ): Promise<PantryConsumeResult> {
-    const all = await this.pantry.listItems(householdId);
+    const stored = await this.pantry.listItems(householdId);
+    const all = await this.visibleItems(householdId, stored, updatedById);
     const matched =
       'foodId' in target
         ? all.filter((item) => item.foodId === target.foodId)
@@ -440,6 +468,90 @@ export class PantryService {
       shoppingItemId: reversal.shoppingItemId,
       actorUserId: reversal.actorUserId,
     });
+  }
+
+  async changeVisibility(
+    householdId: string,
+    id: string,
+    actorUserId: string,
+    householdRole: 'ADMIN' | 'MEMBER',
+    visibility: HouseholdRecordVisibility,
+    selectedUserIds: readonly string[] = [],
+  ): Promise<PantryItemRecord> {
+    const item = await this.getItem(householdId, id, actorUserId);
+    const createdById = item.privacyControllerUserId ?? item.createdById;
+    if (createdById === null || createdById.trim() === '') {
+      throw new PantryNotFoundError();
+    }
+    if (this.privacy === undefined) {
+      throw new Error('Pantry privacy controller is not available.');
+    }
+    await this.privacy.changeVisibility({
+      actorUserId,
+      householdId,
+      householdRole,
+      moduleId: 'pantry',
+      resourceType: PANTRY_ITEM_RESOURCE,
+      resourceId: item.id,
+      createdById,
+      visibility,
+      selectedUserIds,
+    });
+    const saved = await this.pantry.setItemVisibility(
+      householdId,
+      id,
+      visibility,
+      actorUserId,
+    );
+    if (saved === null) {
+      throw new PantryNotFoundError();
+    }
+    return saved;
+  }
+
+  private async visibleItems(
+    householdId: string,
+    items: readonly PantryItemRecord[],
+    actorUserId?: string,
+  ): Promise<PantryItemRecord[]> {
+    if (this.authorization === undefined || actorUserId === undefined) {
+      return [...items];
+    }
+    return filterHouseholdRecords(this.authorization, {
+      userId: actorUserId,
+      householdId,
+      moduleId: 'pantry',
+      permission: 'pantry:read',
+      resourceType: PANTRY_ITEM_RESOURCE,
+      records: items,
+    });
+  }
+
+  private async assertItemVisible(
+    householdId: string,
+    item: PantryItemRecord,
+    actorUserId: string | undefined,
+    permission: 'pantry:read' | 'pantry:write',
+  ): Promise<void> {
+    if (this.authorization === undefined || actorUserId === undefined) {
+      return;
+    }
+    try {
+      await assertCanAccessRecord(this.authorization, {
+        userId: actorUserId,
+        householdId,
+        moduleId: 'pantry',
+        permission,
+        resourceType: PANTRY_ITEM_RESOURCE,
+        resourceId: item.id,
+        ownership: householdRecordOwnership(item),
+      });
+    } catch (error: unknown) {
+      if (error instanceof RecordHiddenError) {
+        throw new PantryNotFoundError();
+      }
+      throw error;
+    }
   }
 
   private async requireFood(

@@ -109,6 +109,9 @@ function item(
     lowStockThreshold: null,
     categories: ['food'],
     createdById: null,
+    ownershipScope: 'HOUSEHOLD',
+    visibility: 'HOUSEHOLD',
+    privacyControllerUserId: null,
     createdAt: new Date('2026-12-01T00:00:00.000Z'),
     updatedAt: new Date(updatedAt),
   };
