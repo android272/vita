@@ -649,6 +649,7 @@ function toItem(row: ItemRow): PantryItemRecord {
     ownershipScope: row.ownershipScope,
     visibility: row.visibility,
     privacyControllerUserId: row.privacyControllerUserId,
+    sensitivity: row.sensitivity,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

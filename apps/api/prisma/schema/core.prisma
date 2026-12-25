@@ -375,6 +375,12 @@ model FileAsset {
   /// SHA-256 hex of the stored original bytes. Null while the upload is pending.
   checksum     String?
   status       FileAssetStatus @default(PENDING)
+  /// Copied from the owning record. Downloads re-check the owner.
+  sensitivity  RecordSensitivity @default(STANDARD)
+  /// Module that attached this file. Null for a standalone upload.
+  ownerModuleId String?
+  ownerResourceType String?
+  ownerResourceId String?      @db.Uuid
   createdById  String?         @db.Uuid
   updatedById  String?         @db.Uuid
   createdAt    DateTime        @default(now()) @db.Timestamptz(6)
@@ -390,6 +396,7 @@ model FileAsset {
   @@index([deletedAt])
   @@index([createdById])
   @@index([updatedById])
+  @@index([ownerResourceType, ownerResourceId])
 }
 
 /// Where a catalog row came from.
@@ -571,6 +578,14 @@ enum AuditOutcome {
 
 /// Record-level sensitivity at the time of the event.
 enum AuditSensitivity {
+  STANDARD
+  SENSITIVE
+}
+
+/// Record-level sensitivity. Field-level sensitivity is later.
+/// STANDARD uses ordinary permissions. SENSITIVE uses the same record
+/// authorization and is audited on every successful read.
+enum RecordSensitivity {
   STANDARD
   SENSITIVE
 }

@@ -1,6 +1,12 @@
-import { Injectable } from '@nestjs/common';
-import type { PermissionResource } from '@vita/contracts';
+import { Injectable, Optional } from '@nestjs/common';
+import type {
+  PermissionResource,
+  RecordOwnership,
+  RecordSensitivity,
+} from '@vita/contracts';
 import type { SearchHit, SearchResponse } from '@vita/types';
+import { AuditService } from '../audit/audit.service.js';
+import { userActor } from '../audit/audit-types.js';
 import type { AuthorizationDecision } from '../authorization/authorization-decision.js';
 import {
   AuthorizationService,
@@ -8,6 +14,7 @@ import {
 } from '../authorization/authorization.service.js';
 import { sameHouseholdId } from '../authorization/client-household.js';
 import { bestScore } from '../platform/text-match.js';
+import { isSensitive } from '../sensitivity/sensitivity-rule.js';
 import { SearchQueryError } from './search-errors.js';
 import { SearchRegistry } from './search-registry.service.js';
 import type {
@@ -28,6 +35,7 @@ export class SearchService {
   constructor(
     private readonly registry: SearchRegistry,
     private readonly authorization: AuthorizationService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async search(
@@ -57,12 +65,17 @@ export class SearchService {
         if (!sameHouseholdId(row.householdId, principal.activeHouseholdId)) {
           continue;
         }
-        if (row.resource !== undefined) {
+        if (needsRecordCheck(row)) {
+          if (row.resource === undefined) {
+            continue;
+          }
           const rowDecision = await this.authorize(
             principal,
             provider,
             clientHouseholdId,
             row.resource,
+            row.ownership,
+            row.sensitivity,
           );
           if (!rowDecision.allowed) {
             continue;
@@ -72,6 +85,7 @@ export class SearchService {
         if (score <= 0) {
           continue;
         }
+        await this.recordSensitiveHit(principal, provider, row);
         hits.push({
           providerId: provider.contract.id,
           moduleId: provider.moduleId,
@@ -101,14 +115,50 @@ export class SearchService {
     provider: SearchProviderRegistration,
     clientHouseholdId: string | undefined,
     resource?: PermissionResource,
+    ownership?: RecordOwnership,
+    sensitivity?: RecordSensitivity,
   ): Promise<AuthorizationDecision> {
     return this.authorization.authorizeSearch(principal, {
       moduleId: provider.moduleId,
       permission: provider.contract.permission,
       ...(resource === undefined ? {} : { resource }),
+      ...(ownership === undefined ? {} : { ownership }),
+      ...(sensitivity === undefined ? {} : { sensitivity }),
       ...(clientHouseholdId === undefined ? {} : { clientHouseholdId }),
     });
   }
+
+  private async recordSensitiveHit(
+    principal: AuthorizationPrincipal,
+    provider: SearchProviderRegistration,
+    row: ReadCandidate,
+  ): Promise<void> {
+    if (
+      this.audit === undefined ||
+      principal.userId === null ||
+      !isSensitive(row.sensitivity)
+    ) {
+      return;
+    }
+    await this.audit.recordRead({
+      actor: userActor(principal.userId),
+      resourceType: provider.contract.recordType,
+      resourceId: row.id,
+      moduleId: provider.moduleId,
+      householdId: principal.activeHouseholdId,
+      ownerUserId: row.ownerUserId ?? null,
+      sensitivity: 'SENSITIVE',
+      readKind: 'sensitive',
+    });
+  }
+}
+
+function needsRecordCheck(row: ReadCandidate): boolean {
+  return (
+    row.resource !== undefined ||
+    row.ownership !== undefined ||
+    isSensitive(row.sensitivity)
+  );
 }
 
 function requireQuery(query: string): string {
@@ -131,6 +181,9 @@ interface ReadCandidate {
   snippet: string | null;
   householdId: string | null;
   resource?: PermissionResource;
+  ownership?: RecordOwnership;
+  sensitivity?: RecordSensitivity;
+  ownerUserId?: string | null;
   fields: Record<string, string>;
 }
 
@@ -202,6 +255,15 @@ function readCandidate(
     ...(candidate.resource === undefined
       ? {}
       : { resource: candidate.resource }),
+    ...(candidate.ownership === undefined
+      ? {}
+      : { ownership: candidate.ownership }),
+    ...(candidate.sensitivity === undefined
+      ? {}
+      : { sensitivity: candidate.sensitivity }),
+    ...(candidate.ownerUserId === undefined
+      ? {}
+      : { ownerUserId: candidate.ownerUserId }),
     fields,
   };
 }

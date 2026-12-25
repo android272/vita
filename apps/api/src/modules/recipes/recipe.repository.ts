@@ -182,6 +182,30 @@ export class RecipeRepository {
     return toRecord(row);
   }
 
+  async setSensitivity(
+    scope: RecipeScope,
+    id: string,
+    sensitivity: RecipeRecord['sensitivity'],
+    updatedById: string,
+  ): Promise<RecipeRecord | null> {
+    const existing = await this.prisma.recipe.findFirst({
+      where: whereNotDeleted({
+        id,
+        householdId: scope.householdId,
+        moduleId: scope.moduleId,
+      }),
+    });
+    if (existing === null) {
+      return null;
+    }
+    const row = await this.prisma.recipe.update({
+      where: { id: existing.id },
+      data: { sensitivity, updatedById },
+      include: recipeInclude,
+    });
+    return toRecord(row);
+  }
+
   async remove(
     scope: RecipeScope,
     id: string,
@@ -357,6 +381,7 @@ function toRecord(row: RecipeRow): RecipeRecord {
     ownershipScope: row.ownershipScope,
     visibility: row.visibility,
     privacyControllerUserId: row.privacyControllerUserId,
+    sensitivity: row.sensitivity,
     photoFileAssetId: row.photoFileAssetId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

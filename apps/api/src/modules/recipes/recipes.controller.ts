@@ -22,6 +22,7 @@ import type {
 import { AuthGuard } from '../../auth/auth.guard.js';
 import { AuthorizationService } from '../../authorization/authorization.service.js';
 import { parseVisibilityChange } from '../../authorization/visibility-body.js';
+import { parseSensitivityChange } from '../../authorization/sensitivity-body.js';
 import {
   declaredMime,
   FileAssetInputError,
@@ -263,6 +264,33 @@ export class RecipesController {
         actor.householdRole,
         parsed.visibility,
         parsed.selectedUserIds,
+      );
+      return this.respond(actor, recipe);
+    } catch (error: unknown) {
+      rethrowRecipe(error);
+    }
+  }
+
+  @Post(':id/sensitivity')
+  @HttpCode(HttpStatus.OK)
+  async changeSensitivity(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<RecipeResponse> {
+    try {
+      const recipeId = parseRecipeId(id);
+      const parsed = parseSensitivityChange(body);
+      const actor = await this.allow(
+        request,
+        'recipes:write',
+        parsed.clientHouseholdId,
+      );
+      const recipe = await this.recipes.changeSensitivity(
+        { householdId: actor.householdId },
+        recipeId,
+        actor.userId,
+        parsed.sensitivity,
       );
       return this.respond(actor, recipe);
     } catch (error: unknown) {

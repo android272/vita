@@ -299,6 +299,8 @@ function manifest(
     categories: [],
     aliases: [],
     permissions: [setting.writePermission],
+    defaultSensitivity: 'STANDARD',
+    mandatorySensitivity: 'STANDARD',
     capabilities: [],
     accessProfiles: [],
     routes: [],

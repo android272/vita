@@ -11,6 +11,10 @@ import {
   householdRecordOwnership,
 } from '../../authorization/kitchen-record-access.js';
 import { PrivacyControllerService } from '../../authorization/privacy-controller.service.js';
+import { auditRecorder } from '../../audit/record-change.js';
+import { userActor } from '../../audit/audit-types.js';
+import { SensitivityService } from '../../sensitivity/sensitivity.service.js';
+import { isSensitive } from '../../sensitivity/sensitivity-rule.js';
 import type {
   FoodRecord,
   RecipeNutritionResponse,
@@ -62,6 +66,7 @@ export class RecipeService {
     @Optional() private readonly audit?: AuditService,
     @Optional() private readonly authorization?: AuthorizationService,
     @Optional() private readonly privacy?: PrivacyControllerService,
+    @Optional() private readonly sensitivity?: SensitivityService,
   ) {}
 
   async search(
@@ -85,6 +90,9 @@ export class RecipeService {
       throw new RecipeNotFoundError();
     }
     await this.assertVisible(resolved, recipe, actorUserId, 'recipes:read');
+    if (actorUserId !== undefined) {
+      await this.recordSensitiveRead(resolved.householdId, actorUserId, recipe);
+    }
     return recipe;
   }
 
@@ -200,6 +208,12 @@ export class RecipeService {
     const created = await this.files.upload(actor, upload.bytes, {
       personal: false,
       declaredMime: upload.declaredMime,
+      owner: {
+        ownerModuleId: resolved.moduleId,
+        ownerResourceType: RECIPE_RESOURCE,
+        ownerResourceId: existing.id,
+        sensitivity: existing.sensitivity,
+      },
     });
     const updated = await this.storeUploadedPhoto(
       actor,
@@ -333,6 +347,57 @@ export class RecipeService {
     return saved;
   }
 
+  async changeSensitivity(
+    scope: RecipeScopeInput,
+    id: string,
+    actorUserId: string,
+    next: unknown,
+  ): Promise<RecipeRecord> {
+    const resolved = resolveRecipeScope(scope);
+    const actorId = requireActor(actorUserId);
+    const recipe = await this.get(scope, id, actorId);
+    await this.assertVisible(resolved, recipe, actorId, 'recipes:write');
+    const sensitivity =
+      this.sensitivity === undefined
+        ? recipe.sensitivity
+        : this.sensitivity.forChange(
+            resolved.moduleId,
+            recipe.sensitivity,
+            next,
+          );
+    const saved = await this.recipes.setSensitivity(
+      resolved,
+      id,
+      sensitivity,
+      actorId,
+    );
+    if (saved === null) {
+      throw new RecipeNotFoundError();
+    }
+    if (saved.photoFileAssetId !== null) {
+      await this.files.bindOwner(
+        fileActor(resolved.householdId, actorId),
+        saved.photoFileAssetId,
+        {
+          ownerModuleId: resolved.moduleId,
+          ownerResourceType: RECIPE_RESOURCE,
+          ownerResourceId: saved.id,
+          sensitivity: saved.sensitivity,
+        },
+      );
+    }
+    await recordChange(this.audit, {
+      actorUserId: actorId,
+      action: 'UPDATED',
+      resourceType: 'recipe',
+      resourceId: saved.id,
+      moduleId: resolved.moduleId,
+      householdId: resolved.householdId,
+      sensitivity: saved.sensitivity,
+    });
+    return saved;
+  }
+
   async nutrition(
     scope: RecipeScopeInput,
     id: string,
@@ -387,6 +452,26 @@ export class RecipeService {
       }
       throw error;
     }
+  }
+
+  private async recordSensitiveRead(
+    householdId: string,
+    actorUserId: string,
+    recipe: RecipeRecord,
+  ): Promise<void> {
+    if (!isSensitive(recipe.sensitivity)) {
+      return;
+    }
+    await auditRecorder(this.audit).recordRead({
+      actor: userActor(actorUserId),
+      resourceType: 'recipe',
+      resourceId: recipe.id,
+      moduleId: 'recipes',
+      householdId,
+      ownerUserId: recipe.privacyControllerUserId,
+      sensitivity: 'SENSITIVE',
+      readKind: 'sensitive',
+    });
   }
 
   private async readLinkedFoods(recipe: RecipeRecord): Promise<FoodRecord[]> {

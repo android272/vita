@@ -13,6 +13,7 @@ import {
 import { UnsafeStorageKeyError } from '../../files/file-storage.js';
 import { FileAssetRejectedError } from '../../files/image-bytes.js';
 import { rethrowAuthorizationChange } from '../../authorization/change-http.js';
+import { SensitivityChangeError } from '../../sensitivity/sensitivity-rule.js';
 import { rethrowPlatform } from '../../platform/platform-http.js';
 import {
   RecipeInputError,
@@ -26,7 +27,10 @@ export function rethrowRecipe(error: unknown): never {
   if (error instanceof HttpException) {
     throw error;
   }
-  if (error instanceof RecipeInputError) {
+  if (
+    error instanceof RecipeInputError ||
+    error instanceof SensitivityChangeError
+  ) {
     throw new BadRequestException(error.message);
   }
   if (

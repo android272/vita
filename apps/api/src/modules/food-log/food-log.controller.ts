@@ -27,6 +27,7 @@ import {
 } from '../../files/file-asset-http.js';
 import { ImageUploadInterceptor, readUpload } from '../../files/file-upload.js';
 import { RequireModule } from '../../registry/require-module.js';
+import { parseSensitivityChange } from '../../authorization/sensitivity-body.js';
 import { allowFoodLog } from './food-log-access.js';
 import {
   parseCreateEntry,
@@ -229,6 +230,34 @@ export class FoodLogController {
         actor.householdId,
         entryId,
         actor.userId,
+      );
+      return this.respond(actor, entry);
+    } catch (error: unknown) {
+      rethrowFoodLog(error);
+    }
+  }
+
+  @Post(':id/sensitivity')
+  @HttpCode(HttpStatus.OK)
+  async changeSensitivity(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<FoodLogEntryResponse> {
+    try {
+      const entryId = parseEntryId(id);
+      const parsed = parseSensitivityChange(body);
+      const actor = await allowFoodLog(
+        this.authorization,
+        request,
+        'food_log:write',
+        parsed.clientHouseholdId,
+      );
+      const entry = await this.logs.changeSensitivity(
+        actor.householdId,
+        entryId,
+        actor.userId,
+        parsed.sensitivity,
       );
       return this.respond(actor, entry);
     } catch (error: unknown) {

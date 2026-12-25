@@ -2,6 +2,8 @@ import type {
   JsonObject,
   ModuleManifest,
   PermissionResource,
+  RecordOwnership,
+  RecordSensitivity,
   WidgetContract,
 } from '@vita/contracts';
 import type { AuthorizationPrincipal } from '../authorization/authorization.service.js';
@@ -15,6 +17,9 @@ export interface WidgetCandidate {
   /** Household that owns the row. Core drops every other household. */
   householdId: string | null;
   resource?: PermissionResource;
+  ownership?: RecordOwnership;
+  sensitivity?: RecordSensitivity;
+  ownerUserId?: string | null;
 }
 
 export interface WidgetProviderResult {

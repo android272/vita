@@ -24,6 +24,7 @@ import { bindSearchProviders } from '../../search/search-registration.js';
 import { SEARCH_PROVIDERS } from '../../search/search-catalog.js';
 import { bindWidgets } from '../../widgets/widget-registration.js';
 import { WIDGET_PROVIDERS } from '../../widgets/widget-catalog.js';
+import { sampleWidgets } from './sample.widgets.js';
 import { WidgetRegistry } from '../../widgets/widget-registry.service.js';
 import { WidgetService } from '../../widgets/widget-service.js';
 import {
@@ -63,11 +64,16 @@ describe('sample nine contracts', () => {
       manifest.commands.length,
     );
     expect(bindWidgets(manifests, WIDGET_PROVIDERS).list()).toHaveLength(
-      manifest.widgets.length,
+      manifests.reduce((count, entry) => count + entry.widgets.length, 0),
     );
     expect(
       bindSearchProviders(manifests, SEARCH_PROVIDERS).list(),
-    ).toHaveLength(manifest.searchProviders.length);
+    ).toHaveLength(
+      manifests.reduce(
+        (count, entry) => count + entry.searchProviders.length,
+        0,
+      ),
+    );
     const events = bindEvents(manifests, EVENT_PUBLISHERS, EVENT_SUBSCRIBERS);
     expect(
       events.requirePublisher('sample', 'sample.note.saved', 1).moduleId,
@@ -91,6 +97,7 @@ describe('sample nine contracts', () => {
         householdId: 'home-1',
         title: 'Reference loaf',
         fileAssetId: null,
+        sensitivity: 'STANDARD',
       },
     ]);
     useSampleDirectory(notes);
@@ -184,12 +191,14 @@ describe('sample nine contracts', () => {
           householdId: 'home-1',
           title: 'Home note',
           fileAssetId: null,
+          sensitivity: 'STANDARD',
         },
         {
           id: 'note-other',
           householdId: 'other',
           title: 'Other household note',
           fileAssetId: null,
+          sensitivity: 'STANDARD',
         },
       ]),
     );
@@ -228,7 +237,7 @@ function widgetService(): WidgetService {
   const manifest = sampleManifest();
   const registry = new WidgetRegistry({
     manifests: () => [manifest],
-    providers: () => WIDGET_PROVIDERS,
+    providers: () => sampleWidgets(),
   });
   registry.onModuleInit();
   return new WidgetService(registry, authorizer());
@@ -289,6 +298,7 @@ function memoryDirectory(seed: readonly SampleNote[]): SampleNoteDirectory & {
         householdId: draft.householdId,
         title: draft.title,
         fileAssetId: draft.fileAssetId,
+        sensitivity: 'STANDARD',
       };
       notes.push(note);
       return Promise.resolve(note);

@@ -16,7 +16,9 @@ describe('meal planning manifest', () => {
     ]);
     expect(manifest.commands).toEqual([]);
     expect(manifest.widgets).toEqual([]);
-    expect(manifest.searchProviders).toEqual([]);
+    expect(manifest.searchProviders.map((provider) => provider.id)).toEqual([
+      'meal-planning.entries',
+    ]);
     expect(manifest.settings).toEqual([]);
     expect(manifest.events).toEqual({ publishes: [], subscribes: [] });
   });

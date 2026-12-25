@@ -170,6 +170,14 @@ export class MealPlanRepository {
     return rows.map(toEntry).sort(compareEntries);
   }
 
+  async listAllEntries(householdId: string): Promise<MealPlanEntryRecord[]> {
+    const rows = await this.prisma.mealPlanEntry.findMany({
+      where: whereNotDeleted({ householdId }),
+      include: entryInclude,
+    });
+    return rows.map(toEntry).sort(compareEntries);
+  }
+
   async findEntry(
     householdId: string,
     id: string,
@@ -397,6 +405,7 @@ function toEntry(row: EntryRow): MealPlanEntryRecord {
     ownershipScope: row.ownershipScope,
     visibility: row.visibility,
     privacyControllerUserId: row.privacyControllerUserId,
+    sensitivity: row.sensitivity,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

@@ -13,4 +13,6 @@ export const MODULE_MANIFEST_DEFAULTS = {
   platformVersion: CURRENT_PLATFORM_VERSION,
   icon: DEFAULT_MODULE_ICON,
   defaultEnabled: false,
+  defaultSensitivity: 'STANDARD',
+  mandatorySensitivity: 'STANDARD',
 } as const;

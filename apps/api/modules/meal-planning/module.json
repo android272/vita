@@ -9,6 +9,8 @@
   "categories": ["kitchen"],
   "aliases": ["meal prep", "meals"],
   "permissions": ["meal_plan:read", "meal_plan:write"],
+  "defaultSensitivity": "STANDARD",
+  "mandatorySensitivity": "STANDARD",
   "routes": [
     {
       "id": "meal-planning.calendar",
@@ -22,7 +24,16 @@
   ],
   "commands": [],
   "widgets": [],
-  "searchProviders": [],
+  "searchProviders": [
+    {
+      "id": "meal-planning.entries",
+      "moduleId": "meal-planning",
+      "recordType": "meal-plan-entry",
+      "permission": "meal_plan:read",
+      "fields": ["title"],
+      "aliases": ["meals", "calendar"]
+    }
+  ],
   "settings": [],
   "events": { "publishes": [], "subscribes": [] }
 }

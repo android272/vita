@@ -102,6 +102,25 @@ export class FoodLogRepository {
     return toEntry(row);
   }
 
+  async setSensitivity(
+    householdId: string,
+    id: string,
+    sensitivity: FoodLogEntryRecord['sensitivity'],
+    updatedById: string,
+  ): Promise<FoodLogEntryRecord | null> {
+    const existing = await this.prisma.foodLogEntry.findFirst({
+      where: whereNotDeleted({ id, householdId }),
+    });
+    if (existing === null) {
+      return null;
+    }
+    const row = await this.prisma.foodLogEntry.update({
+      where: { id: existing.id },
+      data: { sensitivity, updatedById },
+    });
+    return toEntry(row);
+  }
+
   async setPhoto(
     householdId: string,
     id: string,
@@ -177,6 +196,7 @@ function toEntry(row: EntryRow): FoodLogEntryRecord {
     householdId: row.householdId,
     userId: row.userId,
     ownershipScope: row.ownershipScope,
+    sensitivity: row.sensitivity,
     eatenAt: row.eatenAt,
     recipeId: row.recipeId,
     foodId: row.foodId,

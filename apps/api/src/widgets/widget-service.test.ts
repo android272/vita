@@ -96,7 +96,7 @@ describe('widget registration', () => {
       )
         .list()
         .map((entry) => entry.contract.id),
-    ).toEqual(['sample.notes']);
+    ).toEqual(['food-log.recent', 'recipes.recent', 'sample.notes']);
   });
 });
 

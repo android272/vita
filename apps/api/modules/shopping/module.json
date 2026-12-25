@@ -9,6 +9,8 @@
   "categories": ["kitchen"],
   "aliases": ["groceries", "grocery list"],
   "permissions": ["shopping:read", "shopping:write"],
+  "defaultSensitivity": "STANDARD",
+  "mandatorySensitivity": "STANDARD",
   "routes": [
     {
       "id": "shopping.lists",
@@ -32,7 +34,16 @@
   ],
   "commands": [],
   "widgets": [],
-  "searchProviders": [],
+  "searchProviders": [
+    {
+      "id": "shopping.items",
+      "moduleId": "shopping",
+      "recordType": "shopping-item",
+      "permission": "shopping:read",
+      "fields": ["title"],
+      "aliases": ["groceries", "grocery"]
+    }
+  ],
   "settings": [
     {
       "key": "shopping.restockPantry",

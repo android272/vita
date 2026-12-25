@@ -10,6 +10,7 @@ const entry: FoodLogEntryRecord = {
   householdId: 'home',
   userId: 'eater',
   ownershipScope: 'PERSONAL',
+  sensitivity: 'STANDARD',
   eatenAt: new Date('2026-12-25T12:00:00.000Z'),
   recipeId: 'recipe-1',
   foodId: null,

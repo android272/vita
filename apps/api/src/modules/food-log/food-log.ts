@@ -39,6 +39,7 @@ export interface FoodLogEntryRecord {
   householdId: string;
   userId: string;
   ownershipScope: 'HOUSEHOLD' | 'PERSONAL';
+  sensitivity: 'STANDARD' | 'SENSITIVE';
   eatenAt: Date;
   recipeId: string | null;
   foodId: string | null;

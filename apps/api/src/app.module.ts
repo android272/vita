@@ -21,6 +21,8 @@ import { ShoppingModule } from './modules/shopping/shopping.module.js';
 import { SampleModule } from './modules/sample/sample.module.js';
 import { RegistryModule } from './registry/registry.module.js';
 import { SearchModule } from './search/search.module.js';
+import { SensitivityModule } from './sensitivity/sensitivity.module.js';
+import { ExportsModule } from './exports/exports.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { SetupModule } from './setup/setup.module.js';
 import { UnitSystemModule } from './units/unit-system.module.js';
@@ -51,6 +53,8 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
     UsersModule,
     UnitSystemModule,
     SearchModule,
+    SensitivityModule,
+    ExportsModule,
     SettingsModule,
     WidgetsModule,
     WorkspaceModule,

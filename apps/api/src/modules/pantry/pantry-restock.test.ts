@@ -112,6 +112,7 @@ function item(
     ownershipScope: 'HOUSEHOLD',
     visibility: 'HOUSEHOLD',
     privacyControllerUserId: null,
+    sensitivity: 'STANDARD',
     createdAt: new Date('2026-12-01T00:00:00.000Z'),
     updatedAt: new Date(updatedAt),
   };

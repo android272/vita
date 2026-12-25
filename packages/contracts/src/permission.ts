@@ -37,6 +37,8 @@ export interface RecordOwnership {
   privacyControllerUserId?: string;
   visibility?: HouseholdRecordVisibility;
   selectedUserIds?: readonly string[];
+  /** Record-level Standard or Sensitive. Omitted means Standard. */
+  sensitivity?: 'STANDARD' | 'SENSITIVE';
 }
 
 /**
@@ -50,4 +52,5 @@ export interface AuthorizationRequest {
   permission: string;
   resource?: PermissionResource;
   ownership?: RecordOwnership;
+  sensitivity?: 'STANDARD' | 'SENSITIVE';
 }

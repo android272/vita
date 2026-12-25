@@ -31,9 +31,9 @@ export function shoppingItemPurchasedPayload(input: {
   check: ShoppingCheckOff;
   restockEnabled: boolean;
 }): ShoppingItemPurchasedPayload {
-  const householdVisible = shoppingItemIsHouseholdVisible(
-    input.item.visibility,
-  );
+  const householdVisible =
+    shoppingItemIsHouseholdVisible(input.item.visibility) &&
+    input.item.sensitivity !== 'SENSITIVE';
   if (!householdVisible) {
     return {
       eventId: input.eventId,

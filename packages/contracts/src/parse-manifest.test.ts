@@ -25,6 +25,8 @@ describe('parseModuleManifest v1 defaults', () => {
       categories: [],
       aliases: [],
       permissions: [],
+      defaultSensitivity: 'STANDARD',
+      mandatorySensitivity: 'STANDARD',
       capabilities: [],
       accessProfiles: [],
       routes: [],
@@ -38,6 +40,8 @@ describe('parseModuleManifest v1 defaults', () => {
       platformVersion: '1',
       icon: 'box',
       defaultEnabled: false,
+      defaultSensitivity: 'STANDARD',
+      mandatorySensitivity: 'STANDARD',
     });
   });
 
@@ -106,7 +110,11 @@ describe('parseModuleManifest v1 defaults', () => {
 
 describe('parseModuleManifest v2 fields', () => {
   it('accepts the manifest fields from MODULES.md sections 3 to 12', () => {
-    expect(parseModuleManifest(fullManifest(), source)).toEqual(fullManifest());
+    expect(parseModuleManifest(fullManifest(), source)).toEqual({
+      ...fullManifest(),
+      defaultSensitivity: 'STANDARD',
+      mandatorySensitivity: 'STANDARD',
+    });
   });
 
   it('lets a module subscribe to another module event', () => {

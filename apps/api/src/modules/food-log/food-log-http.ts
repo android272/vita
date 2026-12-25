@@ -19,6 +19,7 @@ import {
 import { UnsafeStorageKeyError } from '../../files/file-storage.js';
 import { FileAssetRejectedError } from '../../files/image-bytes.js';
 import { rethrowPlatform } from '../../platform/platform-http.js';
+import { SensitivityChangeError } from '../../sensitivity/sensitivity-rule.js';
 import {
   FoodLogEntryNotFoundError,
   FoodLogInputError,
@@ -33,7 +34,10 @@ export function rethrowFoodLog(error: unknown): never {
   if (error instanceof HttpException) {
     throw error;
   }
-  if (error instanceof FoodLogInputError) {
+  if (
+    error instanceof FoodLogInputError ||
+    error instanceof SensitivityChangeError
+  ) {
     throw new BadRequestException(error.message);
   }
   if (

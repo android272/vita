@@ -20,7 +20,9 @@ describe('pantry manifest', () => {
     ]);
     expect(manifest.commands).toEqual([]);
     expect(manifest.widgets).toEqual([]);
-    expect(manifest.searchProviders).toEqual([]);
+    expect(manifest.searchProviders.map((provider) => provider.id)).toEqual([
+      'pantry.items',
+    ]);
     expect(manifest.settings).toEqual([]);
     expect(manifest.events.publishes).toEqual([]);
     expect(manifest.events.subscribes.map((event) => event.name)).toEqual([

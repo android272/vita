@@ -175,6 +175,7 @@ function recipeOf(
     ownershipScope: 'HOUSEHOLD',
     visibility: 'HOUSEHOLD',
     privacyControllerUserId: 'user',
+    sensitivity: 'STANDARD',
     createdAt: new Date('2026-12-24T00:00:00.000Z'),
     updatedAt: new Date('2026-12-24T00:00:00.000Z'),
   };

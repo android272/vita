@@ -37,6 +37,9 @@ export class HouseholdMembersService {
         displayName: user.displayName,
         role: membership.role,
       });
+      // Roster rows stay limited to id, display name, and household role.
+      // Emails, credentials, food-log notes, and private record titles are
+      // not household-member fields.
     }
     members.sort((left, right) =>
       left.displayName.localeCompare(right.displayName),

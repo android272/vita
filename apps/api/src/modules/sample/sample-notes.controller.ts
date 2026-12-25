@@ -45,7 +45,8 @@ export class SampleNotesController {
   ): Promise<{ notes: SampleNoteBody[] }> {
     try {
       const householdId = await this.allow(request, 'sample:read');
-      const notes = await this.notes.list(householdId);
+      const user = requireAuthenticatedUser(request);
+      const notes = await this.notes.list(householdId, user.id);
       return { notes: notes.map(toBody) };
     } catch (error: unknown) {
       rethrowSample(error);

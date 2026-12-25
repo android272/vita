@@ -19,8 +19,12 @@ describe('food log manifest', () => {
       'food_log:read',
     ]);
     expect(manifest.commands).toEqual([]);
-    expect(manifest.widgets).toEqual([]);
-    expect(manifest.searchProviders).toEqual([]);
+    expect(manifest.widgets.map((widget) => widget.id)).toEqual([
+      'food-log.recent',
+    ]);
+    expect(manifest.searchProviders.map((provider) => provider.id)).toEqual([
+      'food-log.entries',
+    ]);
     expect(manifest.settings).toEqual([]);
     expect(manifest.events).toEqual({ publishes: [], subscribes: [] });
   });

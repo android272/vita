@@ -72,6 +72,13 @@ export {
   type PermissionResource,
   type RecordOwnership,
 } from './permission.js';
+export {
+  RECORD_SENSITIVITIES,
+  isRecordSensitivity,
+  maxSensitivity,
+  sensitivityRank,
+  type RecordSensitivity,
+} from './sensitivity.js';
 export { type PersistenceContract } from './persistence.js';
 export { type SearchContract } from './search.js';
 export {
