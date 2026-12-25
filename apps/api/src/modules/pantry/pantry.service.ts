@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { AuditService } from '../../audit/audit.service.js';
+import { recordChange } from '../../audit/record-change.js';
 import type { PantryDrawResponse, PantryRollupResponse } from '@vita/types';
 import { FoodNotFoundError } from '../../catalog/food.repository.js';
 import { FoodService } from '../../catalog/food.service.js';
@@ -74,6 +76,7 @@ export class PantryService {
   constructor(
     private readonly pantry: PantryRepository,
     private readonly foods: FoodService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async listLocations(householdId: string): Promise<PantryLocationList> {
@@ -101,7 +104,20 @@ export class PantryService {
     createdById: string,
   ): Promise<PantryLocationRecord> {
     await this.pantry.ensureDefaultLocations(householdId);
-    return this.pantry.createLocation(householdId, draft, createdById);
+    const created = await this.pantry.createLocation(
+      householdId,
+      draft,
+      createdById,
+    );
+    await recordChange(this.audit, {
+      actorUserId: createdById,
+      action: 'CREATED',
+      resourceType: 'pantry-location',
+      resourceId: created.id,
+      moduleId: 'pantry',
+      householdId,
+    });
+    return created;
   }
 
   async updateLocation(
@@ -120,6 +136,14 @@ export class PantryService {
     if (location === null) {
       throw new PantryLocationNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'UPDATED',
+      resourceType: 'pantry-location',
+      resourceId: location.id,
+      moduleId: 'pantry',
+      householdId,
+    });
     return location;
   }
 
@@ -139,6 +163,14 @@ export class PantryService {
     if (!removed) {
       throw new PantryLocationNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'DELETED',
+      resourceType: 'pantry-location',
+      resourceId: id,
+      moduleId: 'pantry',
+      householdId,
+    });
   }
 
   async listItems(
@@ -185,7 +217,20 @@ export class PantryService {
     createdById: string,
   ): Promise<PantryItemRecord> {
     await this.requireFood(householdId, draft.foodId);
-    return this.pantry.createItem(householdId, draft, createdById);
+    const created = await this.pantry.createItem(
+      householdId,
+      draft,
+      createdById,
+    );
+    await recordChange(this.audit, {
+      actorUserId: createdById,
+      action: 'CREATED',
+      resourceType: 'pantry-item',
+      resourceId: created.id,
+      moduleId: 'pantry',
+      householdId,
+    });
+    return created;
   }
 
   async updateItem(
@@ -208,6 +253,14 @@ export class PantryService {
     if (item === null) {
       throw new PantryNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'UPDATED',
+      resourceType: 'pantry-item',
+      resourceId: item.id,
+      moduleId: 'pantry',
+      householdId,
+    });
     return item;
   }
 
@@ -220,6 +273,14 @@ export class PantryService {
     if (!removed) {
       throw new PantryNotFoundError();
     }
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'DELETED',
+      resourceType: 'pantry-item',
+      resourceId: id,
+      moduleId: 'pantry',
+      householdId,
+    });
   }
 
   async consumeItem(
@@ -235,6 +296,14 @@ export class PantryService {
       drawn,
       updatedById,
     );
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'UPDATED',
+      resourceType: 'pantry-item',
+      resourceId: item.id,
+      moduleId: 'pantry',
+      householdId,
+    });
     return consumeResult(item, request, drawn, items);
   }
 
@@ -267,6 +336,14 @@ export class PantryService {
       drawn,
       updatedById,
     );
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'UPDATED',
+      resourceType: 'pantry-item',
+      resourceId: first.id,
+      moduleId: 'pantry',
+      householdId,
+    });
     return consumeResult(first, request, drawn, items);
   }
 
@@ -335,6 +412,15 @@ export class PantryService {
       expiresAt: purchase.expiryDate,
       mergeItemId: merge === null ? null : merge.id,
       mergeQuantity,
+    });
+    await recordChange(this.audit, {
+      actorUserId: purchase.actorUserId,
+      action: merge === null ? 'CREATED' : 'UPDATED',
+      resourceType: 'pantry-item',
+      resourceId: merge === null ? purchase.shoppingItemId : merge.id,
+      moduleId: 'pantry',
+      householdId: purchase.householdId,
+      context: 'AUTOMATED',
     });
   }
 

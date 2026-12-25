@@ -67,7 +67,11 @@ export class FoodLogController {
         'food_log:read',
         parsed.clientHouseholdId,
       );
-      const entries = await this.logs.list(actor.householdId, parsed.filter);
+      const entries = await this.logs.list(
+        actor.householdId,
+        parsed.filter,
+        actor.userId,
+      );
       return { entries: await this.respondMany(actor, entries) };
     } catch (error: unknown) {
       rethrowFoodLog(error);
@@ -133,7 +137,11 @@ export class FoodLogController {
         'food_log:read',
         parsed.clientHouseholdId,
       );
-      const entry = await this.logs.get(actor.householdId, entryId);
+      const entry = await this.logs.get(
+        actor.householdId,
+        entryId,
+        actor.userId,
+      );
       return this.respond(actor, entry);
     } catch (error: unknown) {
       rethrowFoodLog(error);

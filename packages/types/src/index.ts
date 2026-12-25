@@ -1,3 +1,11 @@
+export {
+  AUDIT_NAVIGATION_STATUSES,
+  type AuditEventRecord,
+  type AuditHistoryResponse,
+  type AuditNavigationDescriptor,
+  type AuditNavigationStatus,
+} from './audit.js';
+
 export const VITA_SERVICE_NAME = 'vita' as const;
 
 export type VitaServiceName = typeof VITA_SERVICE_NAME;

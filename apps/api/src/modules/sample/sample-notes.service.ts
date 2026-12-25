@@ -1,4 +1,6 @@
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Optional, type OnModuleInit } from '@nestjs/common';
+import { AuditService } from '../../audit/audit.service.js';
+import { recordChange } from '../../audit/record-change.js';
 import { AuthorizationDeniedError } from '../../authorization/authorization-decision.js';
 import { EventBus } from '../../events/event-bus.service.js';
 import {
@@ -24,6 +26,7 @@ export class SampleNotesService implements OnModuleInit {
     private readonly files: FileAssetService,
     private readonly events: EventBus,
     private readonly registry: ModuleRegistryService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   onModuleInit(): void {
@@ -57,6 +60,14 @@ export class SampleNotesService implements OnModuleInit {
       await this.requireReadyFile(draft);
     }
     const note = await this.notes.create({ ...draft, title });
+    await recordChange(this.audit, {
+      actorUserId: draft.createdById,
+      action: 'CREATED',
+      resourceType: 'sample-note',
+      resourceId: note.id,
+      moduleId: 'sample',
+      householdId: note.householdId,
+    });
     const event = sampleManifest().events.publishes[0];
     if (event === undefined) {
       throw new Error('Sample note.saved is not declared.');
@@ -79,12 +90,23 @@ export class SampleNotesService implements OnModuleInit {
     return note;
   }
 
-  remove(
+  async remove(
     householdId: string,
     id: string,
     updatedById: string,
   ): Promise<boolean> {
-    return this.notes.remove(householdId, id, updatedById);
+    const removed = await this.notes.remove(householdId, id, updatedById);
+    if (removed) {
+      await recordChange(this.audit, {
+        actorUserId: updatedById,
+        action: 'DELETED',
+        resourceType: 'sample-note',
+        resourceId: id,
+        moduleId: 'sample',
+        householdId,
+      });
+    }
+    return removed;
   }
 
   private async moduleEnabled(moduleId: string): Promise<boolean> {

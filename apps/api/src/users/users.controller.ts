@@ -15,6 +15,8 @@ import type {
   UserAccount,
 } from '@vita/types';
 import { AuthGuard } from '../auth/auth.guard.js';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CurrentUser } from '../auth/current-user.js';
 import { AdminGuard } from '../registry/admin.guard.js';
 import { accountHttpException } from './account-http.js';
 import { UsersService } from './users.service.js';
@@ -40,9 +42,12 @@ export class UsersController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  async create(@Body() body: unknown): Promise<CreatedUserResult> {
+  async create(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: unknown,
+  ): Promise<CreatedUserResult> {
     try {
-      return await this.users.create(body);
+      return await this.users.create(body, actor.id);
     } catch (error: unknown) {
       throw accountHttpException(error);
     }
@@ -50,11 +55,12 @@ export class UsersController {
 
   @Patch(':id')
   async update(
+    @CurrentUser() actor: AuthenticatedUser,
     @Param('id') id: string,
     @Body() body: unknown,
   ): Promise<UserAccount> {
     try {
-      return await this.users.update(id, body);
+      return await this.users.update(id, body, actor.id);
     } catch (error: unknown) {
       throw accountHttpException(error);
     }
@@ -62,9 +68,12 @@ export class UsersController {
 
   @Post(':id/deactivate')
   @HttpCode(HttpStatus.OK)
-  async deactivate(@Param('id') id: string): Promise<UserAccount> {
+  async deactivate(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<UserAccount> {
     try {
-      return await this.users.deactivate(id);
+      return await this.users.deactivate(id, new Date(), actor.id);
     } catch (error: unknown) {
       throw accountHttpException(error);
     }
@@ -72,9 +81,12 @@ export class UsersController {
 
   @Post(':id/reactivate')
   @HttpCode(HttpStatus.OK)
-  async reactivate(@Param('id') id: string): Promise<UserAccount> {
+  async reactivate(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<UserAccount> {
     try {
-      return await this.users.reactivate(id);
+      return await this.users.reactivate(id, actor.id);
     } catch (error: unknown) {
       throw accountHttpException(error);
     }
@@ -83,11 +95,12 @@ export class UsersController {
   @Post(':id/password')
   @HttpCode(HttpStatus.OK)
   async resetPassword(
+    @CurrentUser() actor: AuthenticatedUser,
     @Param('id') id: string,
     @Body() body: unknown,
   ): Promise<PasswordResetResult> {
     try {
-      return await this.users.resetPassword(id, body);
+      return await this.users.resetPassword(id, body, new Date(), actor.id);
     } catch (error: unknown) {
       throw accountHttpException(error);
     }

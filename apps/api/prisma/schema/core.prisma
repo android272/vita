@@ -534,6 +534,68 @@ model NutritionImport {
   usdaBrandedFoods  UsdaBrandedFood[]
 }
 
+/// Who caused an audit event. USER is a signed-in or attributed identity.
+/// SYSTEM is a background job, subscriber, or other automated process.
+enum AuditActorKind {
+  USER
+  SYSTEM
+}
+
+/// Whether the event was a direct user action, an automated process,
+/// an integration, or an administrative operation.
+enum AuditContext {
+  DIRECT
+  AUTOMATED
+  INTEGRATION
+  ADMIN
+}
+
+/// Outcome stored on the audit row. Denied attempts may be recorded
+/// without copying the resource contents.
+enum AuditOutcome {
+  SUCCESS
+  DENIED
+}
+
+/// Record-level sensitivity at the time of the event.
+enum AuditSensitivity {
+  STANDARD
+  SENSITIVE
+}
+
+/// Mandatory Core audit row. Append-only: PostgreSQL rejects UPDATE and
+/// DELETE. There is no updatedAt and no deletedAt. Actor and household ids
+/// are stored as scalars so later identity cleanup cannot erase history
+/// and so test teardown of users is not blocked by audit rows.
+/// metadata holds only non-sensitive keys. Record bodies, notes, passwords,
+/// and tokens are never copied here.
+model AuditEvent {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  occurredAt    DateTime         @default(now()) @db.Timestamptz(6)
+  actorUserId   String?          @db.Uuid
+  actorKind     AuditActorKind
+  /// Job, subscriber, or process name when actorKind is SYSTEM, or when a
+  /// user action was completed by an automated subscriber.
+  actorProcess  String?
+  action        String
+  resourceType  String
+  resourceId    String?
+  moduleId      String
+  householdId   String?          @db.Uuid
+  /// Personal-record owner, or the food-log subject. Null for household records.
+  ownerUserId   String?          @db.Uuid
+  sensitivity   AuditSensitivity
+  outcome       AuditOutcome
+  context       AuditContext
+  metadata      Json?            @db.JsonB
+
+  @@index([actorUserId, occurredAt])
+  @@index([ownerUserId, occurredAt])
+  @@index([householdId, occurredAt])
+  @@index([resourceType, resourceId])
+  @@index([moduleId, occurredAt])
+}
+
 /// USDA food.csv, one row per fdc_id in one import.
 /// Cells are stored as text in USDA's columns. Translation parses them later.
 /// marketCountry, tradeChannel, and microbeData are null when that CSV column

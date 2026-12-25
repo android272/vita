@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { isAuthenticatedUser } from '../auth/auth-user.js';
 import { AdminGuard } from './admin.guard.js';
 import { rethrowAsHttp } from './http-errors.js';
 import {
@@ -24,13 +33,17 @@ export class ModulesController {
   @Patch(':id')
   @UseGuards(AdminGuard)
   async setEnabled(
+    @Req() request: { user?: unknown },
     @Param('id') id: string,
     @Body() body: unknown,
   ): Promise<ModuleSummary> {
     try {
       const moduleId = parseModuleId(id);
       const enabled = parseEnabledUpdate(body);
-      return await this.registry.setEnabled(moduleId, enabled);
+      const actorUserId = isAuthenticatedUser(request.user)
+        ? request.user.id
+        : undefined;
+      return await this.registry.setEnabled(moduleId, enabled, actorUserId);
     } catch (error: unknown) {
       rethrowAsHttp(error);
     }

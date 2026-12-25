@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
+import { recordChange } from '../audit/record-change.js';
 import type { FoodRecord, FoodSearchPage } from '@vita/types';
 import type { CreateFoodDraft, UpdateFoodDraft } from './food-body.js';
 import { toFoodRecord } from './food-record.js';
@@ -15,7 +17,10 @@ export interface CatalogActor {
 
 @Injectable()
 export class FoodService {
-  constructor(private readonly foods: FoodRepository) {}
+  constructor(
+    private readonly foods: FoodRepository,
+    @Optional() private readonly audit?: AuditService,
+  ) {}
 
   async create(
     actor: CatalogActor,
@@ -26,6 +31,14 @@ export class FoodService {
       householdId: actor.householdId,
       createdById: actor.userId,
       sourceId: crypto.randomUUID(),
+    });
+    await recordChange(this.audit, {
+      actorUserId: actor.userId,
+      action: 'CREATED',
+      resourceType: 'food',
+      resourceId: food.id,
+      moduleId: 'core',
+      householdId: actor.householdId,
     });
     return toFoodRecord(food);
   }
@@ -61,6 +74,14 @@ export class FoodService {
     updatedById: string,
   ): Promise<FoodRecord> {
     const food = await this.foods.update(id, householdId, input, updatedById);
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'UPDATED',
+      resourceType: 'food',
+      resourceId: food.id,
+      moduleId: 'core',
+      householdId,
+    });
     return toFoodRecord(food);
   }
 
@@ -70,6 +91,14 @@ export class FoodService {
     updatedById: string,
   ): Promise<FoodRecord> {
     const food = await this.foods.softDelete(id, householdId, updatedById);
+    await recordChange(this.audit, {
+      actorUserId: updatedById,
+      action: 'DELETED',
+      resourceType: 'food',
+      resourceId: food.id,
+      moduleId: 'core',
+      householdId,
+    });
     return toFoodRecord(food);
   }
 }

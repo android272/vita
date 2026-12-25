@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
 import type { Prisma, User } from '../generated/prisma/client.js';
 import { PasswordHasher } from '../auth/password-hasher.js';
 import { resolveNewPassword } from '../auth/password-policy.js';
@@ -59,9 +60,13 @@ export class IdentityService {
     private readonly prisma: PrismaService,
     private readonly users: UserRepository,
     private readonly passwords: PasswordHasher,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
-  async createIdentity(input: CreateIdentityInput): Promise<User> {
+  async createIdentity(
+    input: CreateIdentityInput,
+    actorUserId?: string,
+  ): Promise<User> {
     const data = normalizeNewIdentity({
       displayName: input.displayName,
       email: input.email,
@@ -93,6 +98,32 @@ export class IdentityService {
             },
           });
         }
+        if (this.audit !== undefined) {
+          await this.audit.record(
+            {
+              actor:
+                actorUserId === undefined
+                  ? {
+                      userId: null,
+                      kind: 'SYSTEM',
+                      process: 'identity.provision',
+                    }
+                  : { userId: actorUserId, kind: 'USER' },
+              action: 'ADMIN_ACTION',
+              resourceType: 'user',
+              resourceId: user.id,
+              moduleId: 'core',
+              householdId: input.householdId ?? null,
+              ownerUserId: user.id,
+              context: 'ADMIN',
+              metadata: {
+                adminAction: 'provision_identity',
+                accountState: 'IDENTITY_ONLY',
+              },
+            },
+            tx,
+          );
+        }
         return user;
       });
     } catch (error: unknown) {
@@ -110,6 +141,7 @@ export class IdentityService {
   async activateLogin(
     id: string,
     input: ActivateLoginInput,
+    actorUserId?: string,
   ): Promise<ActivateLoginResult> {
     const userId = requireUserId(id);
     const existing = await this.users.findById(userId);
@@ -164,6 +196,27 @@ export class IdentityService {
           },
         });
         await upsertPasswordCredential(tx, userId, passwordHash);
+        if (this.audit !== undefined) {
+          await this.audit.record(
+            {
+              actor:
+                actorUserId === undefined
+                  ? { userId: userId, kind: 'USER' }
+                  : { userId: actorUserId, kind: 'USER' },
+              action: 'ADMIN_ACTION',
+              resourceType: 'user',
+              resourceId: userId,
+              moduleId: 'core',
+              ownerUserId: userId,
+              context: 'ADMIN',
+              metadata: {
+                adminAction: 'activate_login',
+                accountState: 'LOGIN_ENABLED',
+              },
+            },
+            tx,
+          );
+        }
         return updated;
       });
       const result: ActivateLoginResult = { user };

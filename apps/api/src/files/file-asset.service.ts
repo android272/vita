@@ -1,4 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
+import { auditRecorder, recordChange } from '../audit/record-change.js';
+import { userActor } from '../audit/audit-types.js';
 import type { FileAssetRecord } from '@vita/types';
 import { isFileAssetStatus } from '@vita/types';
 import { AuthorizationDeniedError } from '../authorization/authorization-decision.js';
@@ -61,6 +64,7 @@ export class FileAssetService {
     private readonly assets: FileAssetRepository,
     private readonly authorization: AuthorizationService,
     @Inject(FILE_STORAGE) private readonly storage: FileStorageBackend,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async createUpload(
@@ -80,6 +84,15 @@ export class FileAssetService {
       userId: options.personal ? owner.userId : null,
       storageKey: fileStorageKey(owner.householdId, id, 'original'),
       createdById: owner.userId,
+    });
+    await recordChange(this.audit, {
+      actorUserId: owner.userId,
+      action: 'CREATED',
+      resourceType: 'file',
+      resourceId: row.id,
+      moduleId: 'core',
+      householdId: owner.householdId,
+      ownerUserId: row.userId,
     });
     return toRecord(row);
   }
@@ -185,6 +198,7 @@ export class FileAssetService {
         throw new FileAssetStateError('This file has no thumbnail.');
       }
       const bytes = await this.storage.read(row.thumbnailKey);
+      await this.recordFileDownload(actor, row, variant);
       return {
         bytes,
         mimeType: 'image/webp',
@@ -198,11 +212,29 @@ export class FileAssetService {
         'Stored file checksum does not match the FileAsset record.',
       );
     }
+    await this.recordFileDownload(actor, row, variant);
     return {
       bytes,
       mimeType: row.mimeType,
       filename: `${row.id}.${extensionForMime(row.mimeType)}`,
     };
+  }
+
+  private async recordFileDownload(
+    actor: FileActor,
+    row: FileAsset,
+    variant: FileVariant,
+  ): Promise<void> {
+    await auditRecorder(this.audit).recordDownload({
+      actor: userActor(actor.userId),
+      resourceType: 'file',
+      resourceId: row.id,
+      moduleId: 'core',
+      householdId: row.householdId,
+      ownerUserId: row.userId,
+      personal: row.userId !== null,
+      metadata: { variant, personal: row.userId !== null },
+    });
   }
 
   async delete(
@@ -224,6 +256,15 @@ export class FileAssetService {
       await this.storage.delete(key);
     }
     const deleted = await this.assets.softDelete(row.id, actor.userId);
+    await recordChange(this.audit, {
+      actorUserId: actor.userId,
+      action: 'DELETED',
+      resourceType: 'file',
+      resourceId: deleted.id,
+      moduleId: 'core',
+      householdId: deleted.householdId,
+      ownerUserId: deleted.userId,
+    });
     return toRecord(deleted);
   }
 

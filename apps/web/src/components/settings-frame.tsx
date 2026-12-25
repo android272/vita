@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { useSession } from './vita-context';
 
-export type SettingsSection = 'modules' | 'units';
+export type SettingsSection = 'modules' | 'units' | 'privacy';
 
 export interface SettingsFrameProps {
   section: SettingsSection;
@@ -52,6 +52,13 @@ export function SettingsFrame({
     href: '/settings/units',
     label: 'Units',
     section: 'units',
+  });
+  tabs.push({
+    id: 'settings-tab-privacy',
+    panelId: 'settings-privacy',
+    href: '/settings/privacy',
+    label: 'Privacy',
+    section: 'privacy',
   });
   const selected = tabs.find((tab) => tab.section === section) ?? tabs[0];
   if (selected === undefined) {
@@ -134,6 +141,9 @@ function frameDescription(section: SettingsSection, admin: boolean): string {
   }
   if (section === 'units') {
     return 'Volume, weight, and length for this household. An instance admin can change them.';
+  }
+  if (section === 'privacy') {
+    return 'Access history for your own actions and your Personal records. Hiding the list does not stop recording.';
   }
   return 'Instance settings for this Vita server.';
 }
