@@ -4,6 +4,7 @@ import { MealPlanScreen } from './meal-plan/meal-plan-screen';
 import { PantryScreen } from './pantry/pantry-screen';
 import { RecipesScreen } from './recipes/recipe-list';
 import { SampleScreen } from './sample/sample-screen';
+import { ShoppingScreen } from './shopping/shopping-screen';
 
 export interface ModuleScreenViewProps {
   module: ModuleSummary;
@@ -20,6 +21,7 @@ const MODULE_SCREENS: Readonly<
   pantry: PantryScreen,
   recipes: RecipesScreen,
   sample: SampleScreen,
+  shopping: ShoppingScreen,
 };
 
 export function moduleScreenElement(

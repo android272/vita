@@ -131,6 +131,22 @@ export interface HouseholdMembership {
 }
 
 /**
+ * One active member of the signed-in household.
+ * `GET /household/members` returns this list for pickers such as shopping
+ * visibility. Email and username stay off this response.
+ */
+export interface HouseholdMemberSummary {
+  id: string;
+  displayName: string;
+  role: HouseholdRole;
+}
+
+/** `GET /household/members`. */
+export interface HouseholdMemberListResponse {
+  members: HouseholdMemberSummary[];
+}
+
+/**
  * Signed-in user returned by `POST /auth/login` and `GET /auth/me`.
  * `user.role` is the instance role. `householdRole` is the role in
  * `activeHousehold`. The password hash is never part of this type.

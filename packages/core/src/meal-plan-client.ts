@@ -3,6 +3,8 @@ import type {
   CopyMealPlanWeekResponse,
   CreateMealPlanEntryRequest,
   CreateMealSlotRequest,
+  GenerateShoppingListFromMealPlanRequest,
+  GenerateShoppingListFromMealPlanResponse,
   MealPlanEntryResponse,
   MealPlanRangeResponse,
   MealPlanRecipeSummary,
@@ -13,6 +15,7 @@ import type {
   UpdateMealSlotRequest,
 } from '@vita/types';
 import { ApiClientError, isAbortError } from './api-error.js';
+import { parseShoppingItem } from './shopping-client.js';
 
 type FetchImpl = (
   input: RequestInfo | URL,
@@ -68,6 +71,10 @@ export function createMealPlanClient(deps: MealPlanClientDeps): {
     input: CopyMealPlanWeekRequest,
     signal?: AbortSignal,
   ) => Promise<CopyMealPlanWeekResponse>;
+  generateShoppingListFromMealPlan: (
+    input: GenerateShoppingListFromMealPlanRequest,
+    signal?: AbortSignal,
+  ) => Promise<GenerateShoppingListFromMealPlanResponse>;
 } {
   return {
     async listMealPlan(start, end, signal) {
@@ -200,6 +207,20 @@ export function createMealPlanClient(deps: MealPlanClientDeps): {
           signal,
         },
         parseCopyWeek,
+      );
+    },
+
+    async generateShoppingListFromMealPlan(input, signal) {
+      return readJson(
+        deps,
+        '/meal-plan/generate-shopping-list',
+        'POST /meal-plan/generate-shopping-list',
+        {
+          method: 'POST',
+          body: JSON.stringify(generateShoppingBody(deps.baseUrl, input)),
+          signal,
+        },
+        parseGenerateShopping,
       );
     },
   };
@@ -375,6 +396,22 @@ function copyWeekBody(
   return { sourceWeekStart, targetWeekStart };
 }
 
+function generateShoppingBody(
+  baseUrl: string,
+  input: GenerateShoppingListFromMealPlanRequest,
+): Record<string, unknown> {
+  const range = dateRange(baseUrl, input.start, input.end);
+  const body: Record<string, unknown> = {
+    listId: mealPlanId(baseUrl, input.listId, 'Shopping list'),
+    start: range.start,
+    end: range.end,
+  };
+  if (input.subtractPantry !== undefined) {
+    body.subtractPantry = input.subtractPantry;
+  }
+  return body;
+}
+
 function parseRange(
   body: unknown,
   url: string,
@@ -434,6 +471,44 @@ function parseCopyWeek(
     sourceWeekStart: readDate(record, 'sourceWeekStart', label, url, status),
     targetWeekStart: readDate(record, 'targetWeekStart', label, url, status),
     copied: record.copied.map((entry) => parseEntry(entry, label, url, status)),
+  };
+}
+
+function parseGenerateShopping(
+  body: unknown,
+  url: string,
+  status: number,
+): GenerateShoppingListFromMealPlanResponse {
+  const label = 'POST /meal-plan/generate-shopping-list';
+  const record = objectBody(body, label, url, status);
+  if (typeof record.subtractPantry !== 'boolean') {
+    throw parseError(
+      label,
+      url,
+      status,
+      'returned subtractPantry that is not true or false.',
+    );
+  }
+  if (typeof record.created !== 'boolean') {
+    throw parseError(
+      label,
+      url,
+      status,
+      'returned created that is not true or false.',
+    );
+  }
+  if (!Array.isArray(record.items)) {
+    throw parseError(label, url, status, 'returned items that are not a list.');
+  }
+  return {
+    listId: readId(record, 'listId', label, url, status),
+    start: readDate(record, 'start', label, url, status),
+    end: readDate(record, 'end', label, url, status),
+    subtractPantry: record.subtractPantry,
+    created: record.created,
+    items: record.items.map((entry) =>
+      parseShoppingItem(entry, label, url, status),
+    ),
   };
 }
 

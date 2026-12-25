@@ -40,11 +40,19 @@ import type {
   CopyMealPlanWeekResponse,
   CreateMealPlanEntryRequest,
   CreateMealSlotRequest,
+  GenerateShoppingListFromMealPlanRequest,
+  GenerateShoppingListFromMealPlanResponse,
+  HouseholdMemberListResponse,
   MealPlanEntryResponse,
   MealPlanRangeResponse,
   MealSlotListResponse,
   MealSlotResponse,
   MoveMealPlanEntryRequest,
+  ShoppingClearCheckedResponse,
+  ShoppingItemListResponse,
+  ShoppingItemResponse,
+  ShoppingListCollectionResponse,
+  ShoppingListResponse,
   UpdateMealPlanEntryRequest,
   UpdateMealSlotRequest,
 } from '@vita/types';
@@ -72,6 +80,16 @@ import {
   type PantryLocationUpdateInput,
 } from './pantry-client.js';
 import { createMealPlanClient } from './meal-plan-client.js';
+import { createHouseholdClient } from './household-client.js';
+import {
+  createShoppingClient,
+  type ShoppingItemCheckInput,
+  type ShoppingItemCreateInput,
+  type ShoppingItemListQuery,
+  type ShoppingItemUpdateInput,
+  type ShoppingListCreateInput,
+  type ShoppingListUpdateInput,
+} from './shopping-client.js';
 import {
   parseRecipe,
   parseRecipeList,
@@ -344,6 +362,63 @@ export interface ApiClient {
     input: CopyMealPlanWeekRequest,
     signal?: AbortSignal,
   ): Promise<CopyMealPlanWeekResponse>;
+  generateShoppingListFromMealPlan(
+    input: GenerateShoppingListFromMealPlanRequest,
+    signal?: AbortSignal,
+  ): Promise<GenerateShoppingListFromMealPlanResponse>;
+  listHouseholdMembers(
+    signal?: AbortSignal,
+  ): Promise<HouseholdMemberListResponse>;
+  listShoppingLists(
+    signal?: AbortSignal,
+  ): Promise<ShoppingListCollectionResponse>;
+  createShoppingList(
+    input: ShoppingListCreateInput,
+    signal?: AbortSignal,
+  ): Promise<ShoppingListResponse>;
+  getShoppingList(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ShoppingListResponse>;
+  updateShoppingList(
+    id: string,
+    input: ShoppingListUpdateInput,
+    signal?: AbortSignal,
+  ): Promise<ShoppingListResponse>;
+  deleteShoppingList(id: string, signal?: AbortSignal): Promise<void>;
+  listShoppingItems(
+    listId: string,
+    query?: ShoppingItemListQuery,
+    signal?: AbortSignal,
+  ): Promise<ShoppingItemListResponse>;
+  addShoppingItem(
+    listId: string,
+    input: ShoppingItemCreateInput,
+    signal?: AbortSignal,
+  ): Promise<ShoppingItemResponse>;
+  clearCheckedShoppingItems(
+    listId: string,
+    signal?: AbortSignal,
+  ): Promise<ShoppingClearCheckedResponse>;
+  getShoppingItem(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ShoppingItemResponse>;
+  updateShoppingItem(
+    id: string,
+    input: ShoppingItemUpdateInput,
+    signal?: AbortSignal,
+  ): Promise<ShoppingItemResponse>;
+  checkShoppingItem(
+    id: string,
+    input?: ShoppingItemCheckInput,
+    signal?: AbortSignal,
+  ): Promise<ShoppingItemResponse>;
+  uncheckShoppingItem(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ShoppingItemResponse>;
+  deleteShoppingItem(id: string, signal?: AbortSignal): Promise<void>;
   /** Multipart field `file`. JPEG, PNG, or WebP. Replaces any current photo. */
   attachRecipePhoto(
     id: string,
@@ -1146,6 +1221,8 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
     },
     ...createPantryClient({ baseUrl, fetchImpl }),
     ...createMealPlanClient({ baseUrl, fetchImpl }),
+    ...createShoppingClient({ baseUrl, fetchImpl }),
+    ...createHouseholdClient({ baseUrl, fetchImpl }),
   };
 }
 

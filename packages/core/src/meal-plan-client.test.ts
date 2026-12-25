@@ -95,6 +95,64 @@ describe('meal plan API client', () => {
     );
   });
 
+  it('generates a shopping list from a meal plan date range', async () => {
+    const calls: Array<{ url: string; body: string | undefined }> = [];
+    const fetchImpl: ApiFetch = async (input, init) => {
+      calls.push({
+        url: String(input),
+        body: typeof init?.body === 'string' ? init.body : undefined,
+      });
+      return jsonResponse({
+        listId: SLOT,
+        start: '2026-12-21',
+        end: '2026-12-27',
+        subtractPantry: true,
+        created: true,
+        items: [
+          {
+            id: ENTRY,
+            householdId: 'home',
+            listId: SLOT,
+            foodId: null,
+            name: 'Milk',
+            nameKey: 'milk',
+            quantity: '1',
+            unit: 'gallon',
+            checked: false,
+            checkedBy: null,
+            checkedAt: null,
+            source: 'MEAL_PLAN',
+            sourceModule: 'meal-planning',
+            store: null,
+            category: null,
+            visibility: 'HOUSEHOLD',
+            visibleUserIds: [],
+            createdBy: 'member',
+            createdAt: '2026-12-22T00:00:00.000Z',
+            updatedAt: '2026-12-22T00:00:00.000Z',
+          },
+        ],
+      });
+    };
+    const client = createApiClient({
+      baseUrl: 'http://127.0.0.1:3001',
+      fetch: fetchImpl,
+    });
+
+    const generated = await client.generateShoppingListFromMealPlan({
+      listId: SLOT,
+      start: '2026-12-21',
+      end: '2026-12-27',
+      subtractPantry: true,
+    });
+
+    expect(calls[0]?.url).toBe(
+      'http://127.0.0.1:3001/meal-plan/generate-shopping-list',
+    );
+    expect(generated.created).toBe(true);
+    expect(generated.items[0]?.sourceModule).toBe('meal-planning');
+  });
+
   it('rejects a meal with neither a recipe nor a title before calling the API', async () => {
     const client = createApiClient({
       baseUrl: 'http://127.0.0.1:3001',
