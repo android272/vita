@@ -80,7 +80,7 @@ export function Sheet({
         {error === undefined ? null : (
           <FieldError id={errorId}>{error}</FieldError>
         )}
-        <div className="mt-4 min-h-0 flex-1">
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-2">
           {children === undefined ? (
             <p role="status" className="text-muted">
               Nothing to show.
@@ -89,7 +89,7 @@ export function Sheet({
             children
           )}
         </div>
-        <div className="mt-4 flex justify-end">
+        <div className="mt-4 flex shrink-0 justify-end">
           <Button type="button" variant="secondary" onClick={onClose}>
             Close
           </Button>

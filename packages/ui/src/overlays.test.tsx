@@ -61,6 +61,7 @@ describe('Sheet', () => {
     await user.click(screen.getByRole('button', { name: 'Open sheet' }));
     const sheet = await screen.findByRole('dialog', { name: 'Filters' });
     expect(sheet.className).toContain('h-dvh');
+    expect(sheet.className).toContain('overflow-hidden');
     expect(screen.getByRole('alert').textContent).toContain('Filters failed.');
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();

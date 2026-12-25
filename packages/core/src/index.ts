@@ -14,6 +14,10 @@ export type {
   UpdateUserInput,
 } from './api-client.js';
 export type {
+  FoodLogListQuery,
+  FoodLogTotalsQuery,
+} from './food-log-client.js';
+export type {
   PantryConsumeInput,
   PantryHouseholdConsumeInput,
   PantryItemCreateInput,
@@ -159,4 +163,18 @@ export type {
   MoveMealPlanEntryRequest,
   UpdateMealPlanEntryRequest,
   UpdateMealSlotRequest,
+  FoodLogEntryResponse,
+  FoodLogFoodSummary,
+  FoodLogListResponse,
+  FoodLogNutrientTotal,
+  FoodLogNutritionIssue,
+  FoodLogNutritionSnapshot,
+  FoodLogNutritionSource,
+  FoodLogNutritionStatus,
+  FoodLogPhoto,
+  FoodLogRecipeSummary,
+  FoodLogTotalsEntry,
+  FoodLogTotalsResponse,
+  FoodLogUpdateInput,
+  FoodLogWriteInput,
 } from '@vita/types';
