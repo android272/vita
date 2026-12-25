@@ -14,6 +14,7 @@ export const AUTHORIZATION_DENIAL_REASONS = [
   'not-household-member',
   'shopping-item-hidden',
   'file-asset-hidden',
+  'record-hidden',
   'permission-not-declared',
 ] as const;
 
@@ -72,6 +73,7 @@ export class AuthorizationDeniedError extends Error {
  * A missing session stays 401. A disabled or unknown module stays 404.
  * A shopping item the caller cannot see stays 404, the same as a missing row.
  * A file the caller cannot see stays 404, the same as a missing file.
+ * A personal or private record the caller cannot see stays 404.
  * Membership, household mismatch, and an undeclared permission are 403.
  */
 export function authorizationHttpException(
@@ -84,6 +86,7 @@ export function authorizationHttpException(
     case 'module-not-registered':
     case 'shopping-item-hidden':
     case 'file-asset-hidden':
+    case 'record-hidden':
       return new NotFoundException(denial.message);
     case 'household-mismatch':
     case 'not-household-member':

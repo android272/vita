@@ -1,5 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
+import { ManagementService } from '../authorization/management.service.js';
+import type { ProvisionManagerInput } from '../authorization/management.service.js';
 import type { Prisma, User } from '../generated/prisma/client.js';
 import { PasswordHasher } from '../auth/password-hasher.js';
 import { resolveNewPassword } from '../auth/password-policy.js';
@@ -33,8 +35,9 @@ export interface CreateIdentityInput {
   householdId?: string;
   householdRole?: 'ADMIN' | 'MEMBER';
   /**
-   * Placeholder for the initial management relationship. The management
-   * model itself is a later Core v2 step.
+   * Initial managers for an IDENTITY_ONLY identity. Each entry is a user
+   * id or `{ managerUserId }`. Relationships are flagged for review when
+   * the person activates login.
    */
   provisioning?: Prisma.InputJsonValue;
 }
@@ -61,6 +64,7 @@ export class IdentityService {
     private readonly users: UserRepository,
     private readonly passwords: PasswordHasher,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly management?: ManagementService,
   ) {}
 
   async createIdentity(
@@ -123,6 +127,22 @@ export class IdentityService {
             },
             tx,
           );
+        }
+        if (this.management !== undefined) {
+          const managers = parseProvisionManagers(input.provisioning);
+          if (managers.length > 0) {
+            const grantedById = actorUserId ?? managers[0]?.managerUserId;
+            if (grantedById === undefined) {
+              throw new IdentityActivationError(
+                'Initial managers require a grantor.',
+              );
+            }
+            await this.management.establishInitialManagers(tx, {
+              subjectUserId: user.id,
+              grantedById,
+              managers,
+            });
+          }
         }
         return user;
       });
@@ -196,6 +216,13 @@ export class IdentityService {
           },
         });
         await upsertPasswordCredential(tx, userId, passwordHash);
+        if (this.management !== undefined) {
+          await this.management.flagForLoginReview(
+            tx,
+            userId,
+            actorUserId ?? userId,
+          );
+        }
         if (this.audit !== undefined) {
           await this.audit.record(
             {
@@ -232,4 +259,39 @@ export class IdentityService {
       throw error;
     }
   }
+}
+
+function parseProvisionManagers(
+  value: Prisma.InputJsonValue | undefined,
+): ProvisionManagerInput[] {
+  if (value === undefined || value === null || typeof value !== 'object') {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return [];
+  }
+  const record = value as { managers?: unknown };
+  if (!Array.isArray(record.managers)) {
+    return [];
+  }
+  const managers: ProvisionManagerInput[] = [];
+  for (const entry of record.managers) {
+    if (typeof entry === 'string' && entry.trim() !== '') {
+      managers.push({ managerUserId: entry.trim() });
+      continue;
+    }
+    if (typeof entry === 'object' && entry !== null && !Array.isArray(entry)) {
+      const item = entry as { userId?: unknown; managerUserId?: unknown };
+      const id =
+        typeof item.managerUserId === 'string'
+          ? item.managerUserId
+          : typeof item.userId === 'string'
+            ? item.userId
+            : '';
+      if (id.trim() !== '') {
+        managers.push({ managerUserId: id.trim() });
+      }
+    }
+  }
+  return managers;
 }

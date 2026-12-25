@@ -5,6 +5,25 @@ import type { SettingsContract } from './settings.js';
 import type { WidgetContract } from './widget.js';
 
 /**
+ * User-facing module action. Maps onto internal `<module>:read` /
+ * `<module>:write` primitives. It is not a second permission vocabulary.
+ */
+export interface ModuleCapability {
+  id: string;
+  label: string;
+  permissions: readonly string[];
+}
+
+/**
+ * User-facing access profile. Maps onto this module's capabilities.
+ */
+export interface AccessProfile {
+  id: string;
+  label: string;
+  capabilities: readonly string[];
+}
+
+/**
  * Platform contract version stored on the manifest.
  * Add a value here only when Vita Core can load it. Anything else fails startup.
  */
@@ -69,6 +88,10 @@ export interface ApplicationContract {
   categories: readonly string[];
   aliases: readonly string[];
   permissions: readonly string[];
+  /** Optional user-facing capabilities. Empty when the manifest omits them. */
+  capabilities: readonly ModuleCapability[];
+  /** Optional user-facing access profiles. Empty when omitted. */
+  accessProfiles: readonly AccessProfile[];
   routes: readonly RouteDeclaration[];
   commands: readonly CommandContract[];
   widgets: readonly WidgetContract[];

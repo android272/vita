@@ -85,25 +85,35 @@ model User {
   /// truth. Kept nullable so existing logins and tests keep working.
   /// Null when the identity has no password.
   passwordHash String?
-  /// Placeholder for the initial management relationship recorded when a
-  /// non-login identity is provisioned. The management model is a later step.
+  /// Provisioning notes, including initial managers recorded for an
+  /// IDENTITY_ONLY identity. Management rows live on ManagementRelationship.
   metadata     Json?            @db.JsonB
   createdAt    DateTime         @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime         @updatedAt @db.Timestamptz(6)
 
-  memberships       HouseholdMember[]
-  credentials       AuthCredential[]
-  createdRecords    UserDataRecord[]    @relation("UserDataRecordCreator")
-  updatedRecords    UserDataRecord[]    @relation("UserDataRecordUpdater")
-  sessions          Session[]
-  createdFoods      Food[]              @relation("FoodCreator")
-  updatedFoods      Food[]              @relation("FoodUpdater")
-  userSettings      UserSetting[]
-  modulePrivacy     UserModulePrivacy[]
-  workspaceStates   WorkspaceState[]
-  ownedFiles        FileAsset[]         @relation("FileAssetOwner")
-  createdFiles      FileAsset[]         @relation("FileAssetCreator")
-  updatedFiles      FileAsset[]         @relation("FileAssetUpdater")
+  memberships            HouseholdMember[]
+  credentials            AuthCredential[]
+  createdRecords         UserDataRecord[]          @relation("UserDataRecordCreator")
+  updatedRecords         UserDataRecord[]          @relation("UserDataRecordUpdater")
+  sessions               Session[]
+  createdFoods           Food[]                    @relation("FoodCreator")
+  updatedFoods           Food[]                    @relation("FoodUpdater")
+  userSettings           UserSetting[]
+  modulePrivacy          UserModulePrivacy[]
+  workspaceStates        WorkspaceState[]
+  ownedFiles             FileAsset[]               @relation("FileAssetOwner")
+  createdFiles           FileAsset[]               @relation("FileAssetCreator")
+  updatedFiles           FileAsset[]               @relation("FileAssetUpdater")
+  grantsGiven            AccessGrant[]             @relation("AccessGrantGrantor")
+  grantsReceived         AccessGrant[]             @relation("AccessGrantGrantee")
+  ownedAccessGrants      AccessGrant[]             @relation("AccessGrantOwner")
+  managedPeople          ManagementRelationship[]  @relation("ManagementManager")
+  managers               ManagementRelationship[]  @relation("ManagementSubject")
+  grantedManagement      ManagementRelationship[]  @relation("ManagementGrantedBy")
+  privacyControlled      RecordPrivacyController[] @relation("PrivacyController")
+  subjectRestrictions    SubjectRestriction[]
+  guardianshipsHeld      GuardianshipArrangement[] @relation("GuardianUser")
+  guardianshipsAsSubject GuardianshipArrangement[] @relation("GuardianshipSubject")
 }
 
 /// Authentication secret for one User. Separate from identity so a
@@ -131,13 +141,15 @@ model Household {
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 
-  members           HouseholdMember[]
-  sessions          Session[]
-  foods             Food[]
-  householdSettings HouseholdSetting[]
-  userSettings      UserSetting[]
-  modulePrivacy     UserModulePrivacy[]
-  files             FileAsset[]
+  members            HouseholdMember[]
+  sessions           Session[]
+  foods              Food[]
+  householdSettings  HouseholdSetting[]
+  userSettings       UserSetting[]
+  modulePrivacy      UserModulePrivacy[]
+  files              FileAsset[]
+  accessGrants       AccessGrant[]
+  privacyControllers RecordPrivacyController[]
 }
 
 /// Links a user to a household. userId plus householdId is unique.
@@ -396,32 +408,32 @@ enum FoodSource {
 /// `deletedAt` soft-deletes a USER food. Imports are replaced by their
 /// translator and are not soft-deleted.
 model Food {
-  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id           String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   /// Set for USER. Null for USDA_FDC and VITA.
-  householdId String?    @db.Uuid
-  name        String
-  description String?
-  source      FoodSource
+  householdId  String?                  @db.Uuid
+  name         String
+  description  String?
+  source       FoodSource
   /// Stable id within `source`. The API generates one for USER.
   /// Unique together with `source`. Importers set the source's own id.
-  sourceId    String
+  sourceId     String
   /// Free-form label such as "herbs" or "cleaning supplies". Not an enum.
-  category    String?
-  brand       String?
+  category     String?
+  brand        String?
   /// Full-text document for food search. `simple` config over name,
   /// description, brand, and category. The food_search_vector trigger
   /// writes it. The API does not.
   searchVector Unsupported("tsvector")?
-  createdAt   DateTime   @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime   @updatedAt @db.Timestamptz(6)
-  deletedAt   DateTime?  @db.Timestamptz(6)
-  createdById String?    @db.Uuid
-  updatedById String?    @db.Uuid
-  household   Household? @relation(fields: [householdId], references: [id], onDelete: Restrict)
-  createdBy   User?      @relation("FoodCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  updatedBy   User?      @relation("FoodUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
-  nutrients   FoodNutrient[]
-  portions    FoodPortion[]
+  createdAt    DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime                 @updatedAt @db.Timestamptz(6)
+  deletedAt    DateTime?                @db.Timestamptz(6)
+  createdById  String?                  @db.Uuid
+  updatedById  String?                  @db.Uuid
+  household    Household?               @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  createdBy    User?                    @relation("FoodCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy    User?                    @relation("FoodUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  nutrients    FoodNutrient[]
+  portions     FoodPortion[]
 
   @@unique([source, sourceId])
   @@index([householdId])
@@ -500,38 +512,38 @@ enum NutritionImportStatus {
 /// Instance-wide reference import: no householdId and no deletedAt.
 /// Recipes, the pantry, and the food log do not read this row. They read Food.
 model NutritionImport {
-  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  source            NutritionImportSource
+  id                 String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source             NutritionImportSource
   /// Label of the dataset that was loaded, such as "FoodData Central December 2025".
-  datasetVersion    String
-  loadedAt          DateTime               @db.Timestamptz(6)
-  translationStatus NutritionImportStatus
+  datasetVersion     String
+  loadedAt           DateTime              @db.Timestamptz(6)
+  translationStatus  NutritionImportStatus
   /// When translation last succeeded. Null until the first success.
-  translatedAt      DateTime?              @db.Timestamptz(6)
+  translatedAt       DateTime?             @db.Timestamptz(6)
   /// Message from the latest failed attempt. Null after success and before the first attempt.
-  errorMessage      String?
+  errorMessage       String?
   /// File, column, and row detail from the latest failed attempt.
-  errorDetails      String?
+  errorDetails       String?
   /// When raw staging rows for this import were deleted.
   /// Null while those rows are still stored. The audit row itself stays.
-  stagingPurgedAt   DateTime?              @db.Timestamptz(6)
+  stagingPurgedAt    DateTime?             @db.Timestamptz(6)
   /// Catalog foods written by the last successful translation. Null until then.
-  foodCount         Int?
+  foodCount          Int?
   /// Catalog nutrients used by that translation. Null until then.
-  nutrientCount     Int?
+  nutrientCount      Int?
   /// Catalog portions written by that translation. Null until then.
-  portionCount      Int?
+  portionCount       Int?
   /// Staging rows deleted when stagingPurgedAt was set. Null until a purge.
-  stagingRowCount   Int?
-  createdAt         DateTime               @default(now()) @db.Timestamptz(6)
-  updatedAt         DateTime               @updatedAt @db.Timestamptz(6)
-  usdaFoods         UsdaFood[]
-  usdaNutrients     UsdaNutrient[]
-  usdaFoodNutrients UsdaFoodNutrient[]
-  usdaFoodPortions  UsdaFoodPortion[]
-  usdaMeasureUnits  UsdaMeasureUnit[]
+  stagingRowCount    Int?
+  createdAt          DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime              @updatedAt @db.Timestamptz(6)
+  usdaFoods          UsdaFood[]
+  usdaNutrients      UsdaNutrient[]
+  usdaFoodNutrients  UsdaFoodNutrient[]
+  usdaFoodPortions   UsdaFoodPortion[]
+  usdaMeasureUnits   UsdaMeasureUnit[]
   usdaFoodCategories UsdaFoodCategory[]
-  usdaBrandedFoods  UsdaBrandedFood[]
+  usdaBrandedFoods   UsdaBrandedFood[]
 }
 
 /// Who caused an audit event. USER is a signed-in or attributed identity.
@@ -570,24 +582,24 @@ enum AuditSensitivity {
 /// metadata holds only non-sensitive keys. Record bodies, notes, passwords,
 /// and tokens are never copied here.
 model AuditEvent {
-  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  occurredAt    DateTime         @default(now()) @db.Timestamptz(6)
-  actorUserId   String?          @db.Uuid
-  actorKind     AuditActorKind
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  occurredAt   DateTime         @default(now()) @db.Timestamptz(6)
+  actorUserId  String?          @db.Uuid
+  actorKind    AuditActorKind
   /// Job, subscriber, or process name when actorKind is SYSTEM, or when a
   /// user action was completed by an automated subscriber.
-  actorProcess  String?
-  action        String
-  resourceType  String
-  resourceId    String?
-  moduleId      String
-  householdId   String?          @db.Uuid
+  actorProcess String?
+  action       String
+  resourceType String
+  resourceId   String?
+  moduleId     String
+  householdId  String?          @db.Uuid
   /// Personal-record owner, or the food-log subject. Null for household records.
-  ownerUserId   String?          @db.Uuid
-  sensitivity   AuditSensitivity
-  outcome       AuditOutcome
-  context       AuditContext
-  metadata      Json?            @db.JsonB
+  ownerUserId  String?          @db.Uuid
+  sensitivity  AuditSensitivity
+  outcome      AuditOutcome
+  context      AuditContext
+  metadata     Json?            @db.JsonB
 
   @@index([actorUserId, occurredAt])
   @@index([ownerUserId, occurredAt])
@@ -601,8 +613,8 @@ model AuditEvent {
 /// marketCountry, tradeChannel, and microbeData are null when that CSV column
 /// was not in the file. This table has no householdId and no deletedAt.
 model UsdaFood {
-  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId        String           @db.Uuid
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId        String          @db.Uuid
   /// food.csv fdc_id
   fdcId           String
   /// food.csv data_type
@@ -619,28 +631,28 @@ model UsdaFood {
   tradeChannel    String?
   /// food.csv microbe_data, present on the full download
   microbeData     String?
-  createdAt       DateTime         @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime         @updatedAt @db.Timestamptz(6)
-  import          NutritionImport  @relation(fields: [importId], references: [id], onDelete: Cascade)
+  createdAt       DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(6)
+  import          NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, fdcId])
 }
 
 /// USDA nutrient.csv. `usdaId` is nutrient.id. `nutrientNbr` is nutrient_nbr.
 model UsdaNutrient {
-  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId     String          @db.Uuid
-  usdaId       String
-  name         String
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId    String          @db.Uuid
+  usdaId      String
+  name        String
   /// nutrient.csv unit_name
-  unitName     String
+  unitName    String
   /// nutrient.csv nutrient_nbr. Null when the cell is empty.
-  nutrientNbr  String?
+  nutrientNbr String?
   /// nutrient.csv rank
-  rank         String?
-  createdAt    DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt    DateTime        @updatedAt @db.Timestamptz(6)
-  import       NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  rank        String?
+  createdAt   DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(6)
+  import      NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, usdaId])
 }
@@ -672,22 +684,22 @@ model UsdaFoodNutrient {
 
 /// USDA food_portion.csv. Gram weight stays text until translation.
 model UsdaFoodPortion {
-  id                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId            String          @db.Uuid
-  usdaId              String
-  fdcId               String
-  seqNum              String?
-  amount              String?
-  measureUnitId       String?
-  portionDescription  String?
-  modifier            String?
-  gramWeight          String?
-  dataPoints          String?
-  footnote            String?
-  minYearAcquired     String?
-  createdAt           DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt           DateTime        @updatedAt @db.Timestamptz(6)
-  import              NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId           String          @db.Uuid
+  usdaId             String
+  fdcId              String
+  seqNum             String?
+  amount             String?
+  measureUnitId      String?
+  portionDescription String?
+  modifier           String?
+  gramWeight         String?
+  dataPoints         String?
+  footnote           String?
+  minYearAcquired    String?
+  createdAt          DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime        @updatedAt @db.Timestamptz(6)
+  import             NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, usdaId])
 }
@@ -719,36 +731,245 @@ model UsdaFoodCategory {
   @@unique([importId, usdaId])
 }
 
+/// Two ownership scopes only. Collaboration is not a third owner type.
+enum OwnershipScope {
+  PERSONAL
+  HOUSEHOLD
+}
+
+/// ALLOW grants access. DENY is an explicit restriction and wins over ALLOW.
+enum AccessGrantEffect {
+  ALLOW
+  DENY
+}
+
+/// ACTIVE management can authorize. PENDING_REVIEW is flagged after a
+/// non-login identity activates login. REVOKED no longer grants access.
+enum ManagementRelationshipStatus {
+  ACTIVE
+  PENDING_REVIEW
+  REVOKED
+}
+
+/// Visibility of a household-owned record. PRIVATE and SELECTED_USERS
+/// stay household-owned. The privacy controller changes this value.
+enum HouseholdRecordVisibility {
+  HOUSEHOLD
+  PRIVATE
+  SELECTED_USERS
+}
+
+/// Explicit share or deny. Personal shares are controlled by the personal
+/// data owner. A record share narrows module capabilities; it does not
+/// widen them. Live reads ignore revokedAt and deletedAt rows.
+model AccessGrant {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId    String?           @db.Uuid
+  grantorUserId  String            @db.Uuid
+  granteeUserId  String            @db.Uuid
+  /// Personal owner. Required when ownershipScope is PERSONAL.
+  ownerUserId    String?           @db.Uuid
+  ownershipScope OwnershipScope
+  moduleId       String
+  resourceType   String?
+  resourceId     String?
+  /// User-facing access profile id, such as view-only.
+  profileId      String
+  /// Internal primitives this grant maps to, such as food_log:read.
+  permissions    String[]
+  effect         AccessGrantEffect @default(ALLOW)
+  canDelegate    Boolean           @default(false)
+  createdById    String?           @db.Uuid
+  updatedById    String?           @db.Uuid
+  createdAt      DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @db.Timestamptz(6)
+  deletedAt      DateTime?         @db.Timestamptz(6)
+  revokedAt      DateTime?         @db.Timestamptz(6)
+  metadata       Json?             @db.JsonB
+  household      Household?        @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  grantor        User              @relation("AccessGrantGrantor", fields: [grantorUserId], references: [id], onDelete: Restrict)
+  grantee        User              @relation("AccessGrantGrantee", fields: [granteeUserId], references: [id], onDelete: Restrict)
+  owner          User?             @relation("AccessGrantOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@index([granteeUserId, moduleId])
+  @@index([ownerUserId])
+  @@index([householdId])
+  @@index([resourceType, resourceId])
+  @@index([deletedAt])
+  @@index([revokedAt])
+}
+
+/// Delegated management of one subject by one manager.
+/// Managers receive only explicitly granted module profiles.
+/// A manager is not the owner. createdById on records stays attribution.
+model ManagementRelationship {
+  id             String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  managerUserId  String                       @db.Uuid
+  subjectUserId  String                       @db.Uuid
+  status         ManagementRelationshipStatus @default(ACTIVE)
+  grantedById    String                       @db.Uuid
+  /// True when this manager may grant a subset of their own authority.
+  canDelegate    Boolean                      @default(false)
+  /// Set when an IDENTITY_ONLY subject activates login.
+  reviewRequired Boolean                      @default(false)
+  createdById    String?                      @db.Uuid
+  updatedById    String?                      @db.Uuid
+  createdAt      DateTime                     @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime                     @updatedAt @db.Timestamptz(6)
+  deletedAt      DateTime?                    @db.Timestamptz(6)
+  revokedAt      DateTime?                    @db.Timestamptz(6)
+  metadata       Json?                        @db.JsonB
+  manager        User                         @relation("ManagementManager", fields: [managerUserId], references: [id], onDelete: Restrict)
+  subject        User                         @relation("ManagementSubject", fields: [subjectUserId], references: [id], onDelete: Restrict)
+  grantedBy      User                         @relation("ManagementGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+  moduleGrants   ManagementModuleGrant[]
+
+  @@index([managerUserId, status])
+  @@index([subjectUserId, status])
+  @@index([grantedById])
+  @@index([deletedAt])
+}
+
+/// Per-module access profile granted on one management relationship.
+model ManagementModuleGrant {
+  id             String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  relationshipId String                 @db.Uuid
+  moduleId       String
+  profileId      String
+  permissions    String[]
+  canDelegate    Boolean                @default(false)
+  createdAt      DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime               @updatedAt @db.Timestamptz(6)
+  relationship   ManagementRelationship @relation(fields: [relationshipId], references: [id], onDelete: Cascade)
+
+  @@unique([relationshipId, moduleId])
+  @@index([moduleId])
+}
+
+/// Privacy controller for a household-owned record that has been made private.
+/// The record stays household-owned. The controller is initially the creator
+/// unless designated otherwise. Only that controller, or an authorized
+/// delegate, can change visibility.
+model RecordPrivacyController {
+  id                      String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId             String                      @db.Uuid
+  moduleId                String
+  resourceType            String
+  resourceId              String
+  privacyControllerUserId String                      @db.Uuid
+  visibility              HouseholdRecordVisibility   @default(HOUSEHOLD)
+  createdById             String?                     @db.Uuid
+  updatedById             String?                     @db.Uuid
+  createdAt               DateTime                    @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime                    @updatedAt @db.Timestamptz(6)
+  deletedAt               DateTime?                   @db.Timestamptz(6)
+  metadata                Json?                       @db.JsonB
+  household               Household                   @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  privacyController       User                        @relation("PrivacyController", fields: [privacyControllerUserId], references: [id], onDelete: Restrict)
+  selectedUsers           RecordPrivacySelectedUser[]
+
+  @@unique([moduleId, resourceType, resourceId])
+  @@index([householdId])
+  @@index([privacyControllerUserId])
+  @@index([deletedAt])
+}
+
+/// Members who may see a household record with SELECTED_USERS visibility.
+model RecordPrivacySelectedUser {
+  id        String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  privacyId String                  @db.Uuid
+  userId    String                  @db.Uuid
+  createdAt DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime                @updatedAt @db.Timestamptz(6)
+  privacy   RecordPrivacyController @relation(fields: [privacyId], references: [id], onDelete: Cascade)
+
+  @@unique([privacyId, userId])
+  @@index([userId])
+}
+
+/// A restriction recorded by or for a subject. Precedence against a
+/// guardianship arrangement is still open, so this row does not encode one.
+model SubjectRestriction {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subjectUserId String    @db.Uuid
+  moduleId      String?
+  kind          String
+  createdById   String?   @db.Uuid
+  updatedById   String?   @db.Uuid
+  createdAt     DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt     DateTime? @db.Timestamptz(6)
+  metadata      Json?     @db.JsonB
+  subject       User      @relation(fields: [subjectUserId], references: [id], onDelete: Restrict)
+
+  @@index([subjectUserId])
+  @@index([deletedAt])
+}
+
+/// A legal or guardianship arrangement. Precedence against a subject
+/// restriction is still open. Conflicts are flagged, not resolved here.
+model GuardianshipArrangement {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  guardianUserId String    @db.Uuid
+  subjectUserId  String    @db.Uuid
+  kind           String
+  createdById    String?   @db.Uuid
+  updatedById    String?   @db.Uuid
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt      DateTime? @db.Timestamptz(6)
+  metadata       Json?     @db.JsonB
+  guardian       User      @relation("GuardianUser", fields: [guardianUserId], references: [id], onDelete: Restrict)
+  subject        User      @relation("GuardianshipSubject", fields: [subjectUserId], references: [id], onDelete: Restrict)
+
+  @@index([guardianUserId])
+  @@index([subjectUserId])
+  @@index([deletedAt])
+}
+
+/// Recorded when a subject restriction and a guardianship arrangement both
+/// exist. No precedence rule is applied.
+model AuthorizationConflict {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subjectUserId String   @db.Uuid
+  kind          String
+  details       Json?    @db.JsonB
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(6)
+
+  @@index([subjectUserId])
+}
+
 /// USDA branded_food.csv. Loaded when the file is part of the dataset.
 /// The translator writes these foods only when includeBranded is set.
 /// materialCode is null when that column is absent from the file.
 model UsdaBrandedFood {
-  id                        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId                  String          @db.Uuid
-  fdcId                     String
-  brandOwner                String?
-  brandName                 String?
-  subbrandName              String?
-  gtinUpc                   String?
-  ingredients               String?
-  notASignificantSourceOf   String?
-  servingSize               String?
-  servingSizeUnit           String?
-  householdServingFulltext  String?
-  brandedFoodCategory       String?
-  dataSource                String?
-  packageWeight             String?
-  modifiedDate              String?
-  availableDate             String?
-  marketCountry             String?
-  discontinuedDate          String?
-  preparationStateCode      String?
-  tradeChannel              String?
-  shortDescription          String?
-  materialCode              String?
-  createdAt                 DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt                 DateTime        @updatedAt @db.Timestamptz(6)
-  import                    NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  id                       String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId                 String          @db.Uuid
+  fdcId                    String
+  brandOwner               String?
+  brandName                String?
+  subbrandName             String?
+  gtinUpc                  String?
+  ingredients              String?
+  notASignificantSourceOf  String?
+  servingSize              String?
+  servingSizeUnit          String?
+  householdServingFulltext String?
+  brandedFoodCategory      String?
+  dataSource               String?
+  packageWeight            String?
+  modifiedDate             String?
+  availableDate            String?
+  marketCountry            String?
+  discontinuedDate         String?
+  preparationStateCode     String?
+  tradeChannel             String?
+  shortDescription         String?
+  materialCode             String?
+  createdAt                DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime        @updatedAt @db.Timestamptz(6)
+  import                   NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, fdcId])
 }

@@ -28,6 +28,8 @@ describe('parseModuleManifest', () => {
       categories: [],
       aliases: [],
       permissions: [],
+      capabilities: [],
+      accessProfiles: [],
       routes: [],
       commands: [],
       widgets: [],

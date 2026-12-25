@@ -13,6 +13,32 @@ export interface PermissionResource {
   id: string;
 }
 
+/** Locked ownership scopes. Collaboration is not a third owner type. */
+export const OWNERSHIP_SCOPES = ['PERSONAL', 'HOUSEHOLD'] as const;
+export type OwnershipScope = (typeof OWNERSHIP_SCOPES)[number];
+
+export const HOUSEHOLD_RECORD_VISIBILITIES = [
+  'HOUSEHOLD',
+  'PRIVATE',
+  'SELECTED_USERS',
+] as const;
+export type HouseholdRecordVisibility =
+  (typeof HOUSEHOLD_RECORD_VISIBILITIES)[number];
+
+/**
+ * Optional record ownership for a Core v2 check.
+ * Call sites that omit this keep the household collaborative default
+ * until the module adopts Core v2.
+ */
+export interface RecordOwnership {
+  scope: OwnershipScope;
+  ownerUserId?: string;
+  householdId?: string;
+  privacyControllerUserId?: string;
+  visibility?: HouseholdRecordVisibility;
+  selectedUserIds?: readonly string[];
+}
+
 /**
  * Input to `AuthorizationService.authorize`.
  * The API fills `userId` and `householdId` from the server session.
@@ -23,4 +49,5 @@ export interface AuthorizationRequest {
   moduleId: string;
   permission: string;
   resource?: PermissionResource;
+  ownership?: RecordOwnership;
 }

@@ -32,6 +32,9 @@ const ALLOWED_METADATA_KEYS = new Set([
   'windowMs',
   'variant',
   'personal',
+  'permissionChange',
+  'managementChange',
+  'profileId',
 ]);
 
 export class AuditPayloadError extends Error {

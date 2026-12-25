@@ -32,6 +32,7 @@ export default defineConfig({
       'test/usda-import-http.e2e-spec.ts',
       'test/identity-credentials.e2e-spec.ts',
       'test/audit.e2e-spec.ts',
+      'test/authorization-v2.e2e-spec.ts',
     ],
     fileParallelism: false,
     hookTimeout: 30_000,

@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AuthorizationRequest, PermissionResource } from '@vita/contracts';
+import type {
+  AuthorizationRequest,
+  PermissionResource,
+  RecordOwnership,
+} from '@vita/contracts';
 import { isAuthenticatedUser } from '../auth/auth-user.js';
 import { rethrowAsHttp } from '../registry/http-errors.js';
 import { CORE_SETTING_OWNER } from '../settings/setting-key.js';
@@ -56,6 +60,7 @@ export interface AuthorizationCheck {
   moduleId: string;
   permission: string;
   resource?: PermissionResource;
+  ownership?: RecordOwnership;
   clientHouseholdId?: string;
 }
 
@@ -72,8 +77,8 @@ export interface FileAccessCheck {
 
 /**
  * Vita Core authorization.
- * `authorize` evaluates `OpenHouseholdPolicy`. Call sites stay on these
- * methods when Phase 2 swaps the policy.
+ * `authorize` evaluates the policy bound to `AUTHORIZATION_POLICY`.
+ * Call sites stay on these methods when Core v2 swaps the policy.
  * `@RequireModule` remains the HTTP enablement gate. This service does not
  * replace it and does not replace `AdminGuard`.
  */
@@ -410,6 +415,9 @@ function callFromPrincipal(
   };
   if (check.resource !== undefined) {
     request.resource = check.resource;
+  }
+  if (check.ownership !== undefined) {
+    request.ownership = check.ownership;
   }
   const session: SessionAuthorization = {
     activeHouseholdId: principal.activeHouseholdId,
