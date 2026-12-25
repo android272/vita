@@ -1,17 +1,25 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module.js';
 import { ShoppingItemVisibilityService } from '../modules/shopping/shopping-item-visibility.service.js';
 import { ShoppingVisibilityModule } from '../modules/shopping/shopping-visibility.module.js';
 import { RegistryModule } from '../registry/registry.module.js';
+import { AccessGrantService } from './access-grant.service.js';
+import { AuthorizationController } from './authorization.controller.js';
 import { AuthorizationService } from './authorization.service.js';
+import { CoreV2AuthorizationPolicy } from './core-v2-policy.js';
+import { AUTHORIZATION_GRANT_STORE } from './grant-store.js';
 import {
   HOUSEHOLD_ACCESS,
   HouseholdMembershipAccess,
 } from './household-access.js';
+import { ManagementService } from './management.service.js';
 import { MODULE_ACCESS, RegistryModuleAccess } from './module-access.js';
 import {
   AUTHORIZATION_POLICY,
   OpenHouseholdPolicy,
 } from './open-household-policy.js';
+import { PrismaAuthorizationGrantStore } from './prisma-grant-store.js';
+import { PrivacyControllerService } from './privacy-controller.service.js';
 import { SHOPPING_VISIBILITY } from './shopping-visibility.js';
 
 /**
@@ -19,9 +27,13 @@ import { SHOPPING_VISIBILITY } from './shopping-visibility.js';
  * stays on `AuthGuard`, `AdminGuard`, and `@RequireModule`.
  * Handlers call `AuthorizationService`. `SHOPPING_VISIBILITY` is the shopping
  * module rule for HOUSEHOLD, PRIVATE, and SELECTED_USERS.
+ * Core v2 policy evaluates ownership, sharing, and management from the
+ * database on every request. Kitchen call sites that omit ownership keep
+ * the collaborative household default.
  */
 @Module({
-  imports: [RegistryModule, ShoppingVisibilityModule],
+  imports: [AuthModule, RegistryModule, ShoppingVisibilityModule],
+  controllers: [AuthorizationController],
   providers: [
     RegistryModuleAccess,
     {
@@ -38,12 +50,27 @@ import { SHOPPING_VISIBILITY } from './shopping-visibility.js';
       useExisting: ShoppingItemVisibilityService,
     },
     OpenHouseholdPolicy,
+    PrismaAuthorizationGrantStore,
+    {
+      provide: AUTHORIZATION_GRANT_STORE,
+      useExisting: PrismaAuthorizationGrantStore,
+    },
+    CoreV2AuthorizationPolicy,
     {
       provide: AUTHORIZATION_POLICY,
-      useExisting: OpenHouseholdPolicy,
+      useExisting: CoreV2AuthorizationPolicy,
     },
     AuthorizationService,
+    AccessGrantService,
+    ManagementService,
+    PrivacyControllerService,
   ],
-  exports: [AuthorizationService, SHOPPING_VISIBILITY],
+  exports: [
+    AuthorizationService,
+    SHOPPING_VISIBILITY,
+    AccessGrantService,
+    ManagementService,
+    PrivacyControllerService,
+  ],
 })
 export class AuthorizationModule {}

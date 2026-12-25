@@ -299,6 +299,8 @@ function manifest(
     categories: [],
     aliases: [],
     permissions: [setting.writePermission],
+    capabilities: [],
+    accessProfiles: [],
     routes: [],
     commands: [],
     widgets: [],

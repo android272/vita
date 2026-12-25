@@ -121,6 +121,26 @@ describe('identity credentials and attribution', () => {
       });
       const ids = owned.map((user) => user.id);
       if (ids.length > 0) {
+        await prisma.managementModuleGrant.deleteMany({
+          where: {
+            relationship: {
+              OR: [
+                { managerUserId: { in: ids } },
+                { subjectUserId: { in: ids } },
+                { grantedById: { in: ids } },
+              ],
+            },
+          },
+        });
+        await prisma.managementRelationship.deleteMany({
+          where: {
+            OR: [
+              { managerUserId: { in: ids } },
+              { subjectUserId: { in: ids } },
+              { grantedById: { in: ids } },
+            ],
+          },
+        });
         await prisma.session.deleteMany({ where: { userId: { in: ids } } });
         await prisma.householdMember.deleteMany({
           where: { userId: { in: ids } },

@@ -1,6 +1,8 @@
 import {
   isPlatformVersion,
   PLATFORM_VERSIONS,
+  type AccessProfile,
+  type ModuleCapability,
   type ModuleManifest,
   type RouteDeclaration,
   WORKSPACE_RESTORE_MODES,
@@ -57,6 +59,8 @@ const MANIFEST_FIELDS = new Set([
   'categories',
   'aliases',
   'permissions',
+  'capabilities',
+  'accessProfiles',
   'routes',
   'commands',
   'widgets',
@@ -131,6 +135,10 @@ const EVENT_FIELDS = new Set([
 
 const EVENT_OBJECT_FIELDS = new Set(['publishes', 'subscribes']);
 
+const CAPABILITY_FIELDS = new Set(['id', 'label', 'permissions']);
+
+const ACCESS_PROFILE_FIELDS = new Set(['id', 'label', 'capabilities']);
+
 /**
  * Parse a module manifest. v1 objects keep loading: omitted v2 fields use
  * `MODULE_MANIFEST_DEFAULTS` and empty capability lists. Unknown fields,
@@ -156,6 +164,10 @@ export function parseModuleManifest(
 
   const permissions = parsePermissions(record, source);
   const declared = new Set(permissions);
+  const capabilities = parseCapabilities(record, source, declared);
+  const capabilityIds = new Set(
+    capabilities.map((capability) => capability.id),
+  );
 
   return {
     id,
@@ -168,6 +180,13 @@ export function parseModuleManifest(
     categories: parseOptionalKebabList(record, 'categories', source),
     aliases: parseOptionalPhrases(record, 'aliases', source),
     permissions,
+    capabilities,
+    accessProfiles: parseAccessProfiles(
+      record,
+      source,
+      capabilityIds,
+      capabilities.length > 0,
+    ),
     routes: parseRoutes(optionalValue(record, 'routes'), source, id, declared),
     commands: parseCommands(
       optionalValue(record, 'commands'),
@@ -294,6 +313,149 @@ function parsePermissions(
     permissions.push(entry);
   }
   return permissions;
+}
+
+function parseCapabilities(
+  record: Record<string, unknown>,
+  source: string,
+  declared: ReadonlySet<string>,
+): ModuleCapability[] {
+  if (!hasOwn(record, 'capabilities')) {
+    return [];
+  }
+  const records = parseRecordArray(record.capabilities, source, 'capabilities');
+  const capabilities: ModuleCapability[] = [];
+  const ids = new Set<string>();
+  for (let index = 0; index < records.length; index += 1) {
+    const item = requireItem(records, index, source, 'capabilities');
+    const path = `capabilities[${index}]`;
+    rejectUnknown(item, CAPABILITY_FIELDS, source, path);
+    const id = parseKebabValue(
+      requireKey(item, 'id', source, path),
+      source,
+      `${path}.id`,
+    );
+    rememberId(ids, id, source, `${path}.id`);
+    const permissions = parsePermissionList(
+      requireKey(item, 'permissions', source, path),
+      source,
+      `${path}.permissions`,
+    );
+    for (const permission of permissions) {
+      assertDeclaredPermission(
+        permission,
+        declared,
+        source,
+        `${path}.permissions`,
+      );
+    }
+    capabilities.push({
+      id,
+      label: parseText(
+        requireKey(item, 'label', source, path),
+        source,
+        `${path}.label`,
+      ),
+      permissions,
+    });
+  }
+  return capabilities;
+}
+
+function parseAccessProfiles(
+  record: Record<string, unknown>,
+  source: string,
+  capabilityIds: ReadonlySet<string>,
+  capabilitiesDeclared: boolean,
+): AccessProfile[] {
+  if (!hasOwn(record, 'accessProfiles')) {
+    return [];
+  }
+  const records = parseRecordArray(
+    record.accessProfiles,
+    source,
+    'accessProfiles',
+  );
+  const profiles: AccessProfile[] = [];
+  const ids = new Set<string>();
+  for (let index = 0; index < records.length; index += 1) {
+    const item = requireItem(records, index, source, 'accessProfiles');
+    const path = `accessProfiles[${index}]`;
+    rejectUnknown(item, ACCESS_PROFILE_FIELDS, source, path);
+    const id = parseKebabValue(
+      requireKey(item, 'id', source, path),
+      source,
+      `${path}.id`,
+    );
+    rememberId(ids, id, source, `${path}.id`);
+    const capabilities = parseKebabList(
+      requireKey(item, 'capabilities', source, path),
+      source,
+      `${path}.capabilities`,
+      true,
+    );
+    if (capabilitiesDeclared) {
+      for (const capability of capabilities) {
+        if (!capabilityIds.has(capability)) {
+          throw new ModuleManifestParseError(
+            source,
+            `${path}.capabilities "${capability}" is not declared in capabilities.`,
+          );
+        }
+      }
+    }
+    profiles.push({
+      id,
+      label: parseText(
+        requireKey(item, 'label', source, path),
+        source,
+        `${path}.label`,
+      ),
+      capabilities,
+    });
+  }
+  return profiles;
+}
+
+function parsePermissionList(
+  value: unknown,
+  source: string,
+  path: string,
+): string[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new ModuleManifestParseError(
+      source,
+      `${path} must be a non-empty array of permission ids.`,
+    );
+  }
+  const permissions: string[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < value.length; index += 1) {
+    const permission = parsePermissionValue(
+      value[index],
+      source,
+      `${path}[${index}]`,
+    );
+    if (seen.has(permission)) {
+      throw new ModuleManifestParseError(
+        source,
+        `${path} lists "${permission}" more than once.`,
+      );
+    }
+    seen.add(permission);
+    permissions.push(permission);
+  }
+  return permissions;
+}
+
+function parseKebabValue(value: unknown, source: string, path: string): string {
+  if (typeof value !== 'string' || !isKebabId(value)) {
+    throw new ModuleManifestParseError(
+      source,
+      `${path} ${JSON.stringify(value)} must be lowercase kebab-case.`,
+    );
+  }
+  return value;
 }
 
 function parseRoutes(

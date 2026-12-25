@@ -159,6 +159,9 @@ export class OpenHouseholdPolicy implements AuthorizationPolicy {
     if (resource !== undefined) {
       allowed.resource = resource;
     }
+    if (facts.request.ownership !== undefined) {
+      allowed.ownership = facts.request.ownership;
+    }
     return { allowed: true, request: allowed };
   }
 

@@ -4,7 +4,9 @@ export {
   PLATFORM_VERSIONS,
   WORKSPACE_RESTORE_MODES,
   isPlatformVersion,
+  type AccessProfile,
   type ApplicationContract,
+  type ModuleCapability,
   type ModuleManifest,
   type PlatformVersion,
   type RouteDeclaration,
@@ -61,9 +63,14 @@ export {
 export { ModuleManifestParseError } from './manifest-error.js';
 export { parseModuleManifest } from './parse-manifest.js';
 export {
+  HOUSEHOLD_RECORD_VISIBILITIES,
+  OWNERSHIP_SCOPES,
   type AuthorizationRequest,
+  type HouseholdRecordVisibility,
+  type OwnershipScope,
   type PermissionContract,
   type PermissionResource,
+  type RecordOwnership,
 } from './permission.js';
 export { type PersistenceContract } from './persistence.js';
 export { type SearchContract } from './search.js';

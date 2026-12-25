@@ -351,6 +351,28 @@ describe('Prisma migrations', () => {
     expect(sql).not.toContain('"deletedAt"');
   });
 
+  it('adds Core v2 sharing grants and management relationships', () => {
+    const sql = readFileSync(
+      join(
+        migrationsDir,
+        '20261225130000_authorization_v2_grants',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain(
+      `CREATE TYPE "OwnershipScope" AS ENUM ('PERSONAL', 'HOUSEHOLD')`,
+    );
+    expect(sql).toContain('CREATE TABLE "AccessGrant"');
+    expect(sql).toContain('CREATE TABLE "ManagementRelationship"');
+    expect(sql).toContain('CREATE TABLE "ManagementModuleGrant"');
+    expect(sql).toContain('"managerUserId" UUID NOT NULL');
+    expect(sql).toContain('"subjectUserId" UUID NOT NULL');
+    expect(sql).toContain('"grantedById" UUID NOT NULL');
+    expect(sql).toContain('"revokedAt" TIMESTAMPTZ(6)');
+    expect(sql).not.toContain('COLLABORATIVE');
+  });
+
   it('makes existing food log photos personal to the entry user', () => {
     const sql = readFileSync(
       join(

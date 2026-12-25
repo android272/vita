@@ -43,7 +43,9 @@ This is the Phase 1 registry on `main`. It is not a plugin loader. External pack
 | `defaultEnabled`  | no       | `false`                                 | Initial `InstanceModule.enabled` when that row does not exist yet.                                  |
 | `categories`      | no       | `[]`                                    | Discovery categories, lowercase kebab-case.                                                         |
 | `aliases`         | no       | `[]`                                    | Alternate names and phrases used in search.                                                         |
-| `permissions`     | no       | `[]`                                    | Lowercase capabilities such as `food_log:read` or `camera`. Duplicates are rejected.                |
+| `permissions`     | no       | `[]`                                    | Internal primitives such as `food_log:read` or `camera`. Duplicates are rejected.                   |
+| `capabilities`    | no       | `[]`                                    | Optional user-facing actions mapped onto declared permission primitives.                            |
+| `accessProfiles`  | no       | `[]`                                    | Optional user-facing profiles mapped onto `capabilities`.                                           |
 | `routes`          | no       | `[]`                                    | Route declarations. See section 3.                                                                  |
 | `commands`        | no       | `[]`                                    | Command declarations. See section 6.                                                                |
 | `widgets`         | no       | `[]`                                    | Widget declarations. See section 7.                                                                 |
@@ -312,7 +314,7 @@ interface AuthorizationRequest {
 }
 ```
 
-`PermissionContract` and `AuthorizationRequest` are exported from `@vita/contracts`. `AuthorizationService` in the API is the only check. `OpenHouseholdPolicy` is the Phase 1 decision. Core v2 replaces that class with ownership, sharing, access profiles, and delegated management. Internal `<module>:read` / `<module>:write` primitives remain beneath those profiles. Call sites stay on the service.
+`PermissionContract` and `AuthorizationRequest` are exported from `@vita/contracts`. `AuthorizationService` in the API is the only check. Core v2 evaluates ownership, sharing, access profiles, and delegated management behind that service. Internal `<module>:read` / `<module>:write` primitives remain beneath those profiles. Call sites stay on the service. A call that omits record ownership keeps the household collaborative default until the module adopts Core v2.
 
 `AuthorizationService.authorize` takes an `AuthorizationRequest` whose `userId` and `householdId` come from the server session, plus the session's active household. A client `householdId` that differs is rejected. Do not copy a client household id into the request.
 

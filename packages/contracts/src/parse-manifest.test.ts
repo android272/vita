@@ -25,6 +25,8 @@ describe('parseModuleManifest v1 defaults', () => {
       categories: [],
       aliases: [],
       permissions: [],
+      capabilities: [],
+      accessProfiles: [],
       routes: [],
       commands: [],
       widgets: [],
@@ -54,6 +56,38 @@ describe('parseModuleManifest v1 defaults', () => {
     expect(parsed.defaultEnabled).toBe(false);
     expect(parsed.platformVersion).toBe('1');
     expect(parsed.routes).toEqual([]);
+  });
+
+  it('parses optional capabilities and access profiles onto primitives', () => {
+    const parsed = parseModuleManifest(
+      {
+        ...v1,
+        permissions: ['sample:read', 'sample:write'],
+        capabilities: [
+          {
+            id: 'view-notes',
+            label: 'View notes',
+            permissions: ['sample:read'],
+          },
+        ],
+        accessProfiles: [
+          {
+            id: 'view-only',
+            label: 'View only',
+            capabilities: ['view-notes'],
+          },
+        ],
+      },
+      source,
+    );
+    expect(parsed.capabilities).toEqual([
+      {
+        id: 'view-notes',
+        label: 'View notes',
+        permissions: ['sample:read'],
+      },
+    ]);
+    expect(parsed.accessProfiles[0]?.id).toBe('view-only');
   });
 
   it('does not share default arrays between parses', () => {
@@ -307,6 +341,8 @@ function fullManifest(): Record<string, unknown> {
     categories: ['kitchen'],
     aliases: ['cookbook', 'cooking'],
     permissions: ['recipes:read', 'recipes:write'],
+    capabilities: [],
+    accessProfiles: [],
     routes: [
       {
         id: 'recipes.list',
