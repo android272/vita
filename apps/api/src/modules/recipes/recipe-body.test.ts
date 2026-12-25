@@ -2,6 +2,7 @@ import { UNIT_IDS } from '@vita/units';
 import { describe, expect, it } from 'vitest';
 import { RecipeInputError } from './recipe.error.js';
 import {
+  parseCookRecipe,
   parseCreateRecipe,
   parseNutritionQuery,
   parseRecipeId,
@@ -214,6 +215,33 @@ describe('recipe request validation', () => {
     expect(() => parseNutritionQuery({ servings: ['1', '2'] })).toThrow(
       /single values/,
     );
+  });
+
+  it('defaults cook to preview and applies on confirm or mode', () => {
+    expect(parseCookRecipe({ servings: '2' })).toMatchObject({
+      servings: '2',
+      mode: 'preview',
+      createFoodLog: false,
+    });
+    expect(parseCookRecipe({ servings: '2', confirm: true })).toMatchObject({
+      mode: 'apply',
+    });
+    expect(
+      parseCookRecipe({
+        servings: '2',
+        mode: 'apply',
+        createFoodLog: true,
+      }),
+    ).toMatchObject({
+      mode: 'apply',
+      createFoodLog: true,
+    });
+    expect(() =>
+      parseCookRecipe({ servings: '2', createFoodLog: true }),
+    ).toThrow(/applied/);
+    expect(() =>
+      parseCookRecipe({ servings: '2', mode: 'preview', confirm: true }),
+    ).toThrow(/do not agree/);
   });
 
   it('requires a UUID recipe id', () => {

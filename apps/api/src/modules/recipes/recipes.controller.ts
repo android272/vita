@@ -15,6 +15,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import type {
+  RecipeCookResponse,
   RecipeListResponse,
   RecipeNutritionResponse,
   RecipeResponse,
@@ -30,12 +31,14 @@ import {
 import { ImageUploadInterceptor, readUpload } from '../../files/file-upload.js';
 import { RequireModule } from '../../registry/require-module.js';
 import {
+  parseCookRecipe,
   parseCreateRecipe,
   parseNutritionQuery,
   parseRecipeId,
   parseRecipeSearch,
   parseUpdateRecipe,
 } from './recipe-body.js';
+import { RecipeCookService } from './recipe-cook.service.js';
 import { rethrowRecipe } from './recipe-http.js';
 import { toRecipeResponse } from './recipe-response.js';
 import type { RecipeRecord } from './recipe.js';
@@ -52,6 +55,7 @@ import { RecipeService } from './recipe.service.js';
 export class RecipesController {
   constructor(
     private readonly recipes: RecipeService,
+    private readonly cookRecipes: RecipeCookService,
     private readonly authorization: AuthorizationService,
   ) {}
 
@@ -130,6 +134,44 @@ export class RecipesController {
         actor.userId,
       );
       return this.respond(actor, recipe);
+    } catch (error: unknown) {
+      rethrowRecipe(error);
+    }
+  }
+
+  @Post(':id/cook')
+  @HttpCode(HttpStatus.OK)
+  async cook(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<RecipeCookResponse> {
+    try {
+      const recipeId = parseRecipeId(id);
+      const parsed = parseCookRecipe(body);
+      const actor = await this.allow(
+        request,
+        'recipes:read',
+        parsed.clientHouseholdId,
+      );
+      await this.allowPantry(
+        request,
+        parsed.mode === 'apply' ? 'pantry:write' : 'pantry:read',
+        parsed.clientHouseholdId,
+      );
+      if (parsed.createFoodLog) {
+        await this.allowFoodLog(request, parsed.clientHouseholdId);
+      }
+      return await this.cookRecipes.cook(
+        { householdId: actor.householdId },
+        recipeId,
+        {
+          servings: parsed.servings,
+          mode: parsed.mode,
+          createFoodLog: parsed.createFoodLog,
+        },
+        actor,
+      );
     } catch (error: unknown) {
       rethrowRecipe(error);
     }
@@ -348,6 +390,29 @@ export class RecipesController {
         ? 'ADMIN'
         : 'MEMBER';
     return { householdId, userId: allowance.request.userId, householdRole };
+  }
+
+  private async allowPantry(
+    request: { user?: unknown },
+    permission: 'pantry:read' | 'pantry:write',
+    clientHouseholdId?: string,
+  ): Promise<void> {
+    await this.authorization.authorizeHandler(request, {
+      moduleId: 'pantry',
+      permission,
+      ...(clientHouseholdId === undefined ? {} : { clientHouseholdId }),
+    });
+  }
+
+  private async allowFoodLog(
+    request: { user?: unknown },
+    clientHouseholdId?: string,
+  ): Promise<void> {
+    await this.authorization.authorizeHandler(request, {
+      moduleId: 'food-log',
+      permission: 'food_log:write',
+      ...(clientHouseholdId === undefined ? {} : { clientHouseholdId }),
+    });
   }
 
   private async respond(

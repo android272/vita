@@ -1,4 +1,4 @@
-import { Module, type OnModuleInit } from '@nestjs/common';
+import { Module, forwardRef, type OnModuleInit } from '@nestjs/common';
 import { AuthorizationModule } from '../../authorization/authorization.module.js';
 import { CatalogModule } from '../../catalog/catalog.module.js';
 import { FilesModule } from '../../files/files.module.js';
@@ -20,7 +20,7 @@ import { FoodLogService } from './food-log.service.js';
     AuthorizationModule,
     CatalogModule,
     FilesModule,
-    RecipesModule,
+    forwardRef(() => RecipesModule),
     RegistryModule,
     SensitivityModule,
   ],

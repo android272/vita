@@ -17,6 +17,11 @@ import { FoodService } from '../../catalog/food.service.js';
 import { itemMatchesCategory } from './pantry-categories.js';
 import { planConsumption } from './pantry-consumption.js';
 import {
+  planRecipeDeduction,
+  type RecipeDeductionPlan,
+  type RecipeDeductionRequest,
+} from './pantry-recipe-deduction.js';
+import {
   buildLocationTree,
   flattenLocationTree,
 } from './pantry-location-tree.js';
@@ -79,7 +84,8 @@ export interface PantryConsumeResult {
 /**
  * Household inventory.
  * Foods are read through FoodService. The household id comes from the session.
- * Recipe cooking deduction is a later caller of `consumeHousehold`.
+ * Recipe cooking deduction calls `previewRecipeDeduction` and
+ * `applyRecipeDeduction` with the recipe book's `moduleId`.
  */
 @Injectable()
 export class PantryService {
@@ -376,6 +382,56 @@ export class PantryService {
   }
 
   /**
+   * Plans recipe or formula deductions against stock the caller can read.
+   * Private rows the caller cannot see are omitted and are not named.
+   */
+  async previewRecipeDeduction(
+    householdId: string,
+    request: RecipeDeductionRequest,
+    actorUserId: string,
+  ): Promise<RecipeDeductionPlan> {
+    const stock = await this.accessibleStock(
+      householdId,
+      actorUserId,
+      'pantry:read',
+    );
+    return planRecipeDeduction(stock, request);
+  }
+
+  /**
+   * Applies a previously planned deduction. Re-plans against current stock
+   * the caller can write, then subtracts through `applyConsumption`.
+   */
+  async applyRecipeDeduction(
+    householdId: string,
+    request: RecipeDeductionRequest,
+    actorUserId: string,
+  ): Promise<RecipeDeductionPlan> {
+    const stock = await this.accessibleStock(
+      householdId,
+      actorUserId,
+      'pantry:write',
+    );
+    const plan = planRecipeDeduction(stock, request);
+    if (plan.draws.length === 0) {
+      return plan;
+    }
+    await this.pantry.applyConsumption(householdId, plan.draws, actorUserId);
+    const drawnIds = [...new Set(plan.draws.map((draw) => draw.itemId))];
+    for (const itemId of drawnIds) {
+      await recordChange(this.audit, {
+        actorUserId,
+        action: 'UPDATED',
+        resourceType: 'pantry-item',
+        resourceId: itemId,
+        moduleId: 'pantry',
+        householdId,
+      });
+    }
+    return plan;
+  }
+
+  /**
    * Adds bought shopping stock in one location. A repeated `eventId` is a
    * no-op. Other locations stay unchanged.
    */
@@ -509,10 +565,21 @@ export class PantryService {
     return saved;
   }
 
+  private async accessibleStock(
+    householdId: string,
+    actorUserId: string,
+    permission: 'pantry:read' | 'pantry:write',
+  ): Promise<PantryItemRecord[]> {
+    await this.pantry.ensureDefaultLocations(householdId);
+    const stored = await this.pantry.listItems(householdId);
+    return this.visibleItems(householdId, stored, actorUserId, permission);
+  }
+
   private async visibleItems(
     householdId: string,
     items: readonly PantryItemRecord[],
     actorUserId?: string,
+    permission: 'pantry:read' | 'pantry:write' = 'pantry:read',
   ): Promise<PantryItemRecord[]> {
     if (this.authorization === undefined || actorUserId === undefined) {
       return [...items];
@@ -521,7 +588,7 @@ export class PantryService {
       userId: actorUserId,
       householdId,
       moduleId: 'pantry',
-      permission: 'pantry:read',
+      permission,
       resourceType: PANTRY_ITEM_RESOURCE,
       records: items,
     });

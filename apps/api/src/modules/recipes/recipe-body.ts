@@ -1,5 +1,6 @@
 import { readClientHouseholdId } from '../../authorization/client-household.js';
 import { RecipeInputError } from './recipe.error.js';
+import type { RecipeCookMode } from '@vita/types';
 import type { RecipeDraft, RecipeSearch, RecipeUpdate } from './recipe.js';
 import {
   readDescription,
@@ -47,6 +48,14 @@ const UPDATE_KEYS = [
 const SEARCH_KEYS = ['q', 'tag', 'maxTotalMinutes', 'householdId'] as const;
 
 const NUTRITION_KEYS = ['servings', 'householdId'] as const;
+
+const COOK_KEYS = [
+  'servings',
+  'mode',
+  'confirm',
+  'createFoodLog',
+  'householdId',
+] as const;
 
 const RECIPE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -177,6 +186,35 @@ export function parseNutritionQuery(query: {
   return parsed;
 }
 
+export interface ParsedRecipeCook {
+  servings: string;
+  mode: RecipeCookMode;
+  createFoodLog: boolean;
+  clientHouseholdId?: string;
+}
+
+/**
+ * `POST /recipes/:id/cook`.
+ * Preview is the default. `confirm: true` applies. `mode` and `confirm`
+ * must agree when both are sent.
+ */
+export function parseCookRecipe(body: unknown): ParsedRecipeCook {
+  const record = requireObject(body, 'Cook body must be a JSON object.');
+  rejectOutsideFields(record, COOK_KEYS, 'Cook body');
+  const servings = readServings(record.servings);
+  const mode = readCookMode(record);
+  const createFoodLog = readOptionalBoolean(
+    record.createFoodLog,
+    'createFoodLog',
+  );
+  if (createFoodLog && mode === 'preview') {
+    throw new RecipeInputError(
+      'A Food Log entry is created only when cooking is applied.',
+    );
+  }
+  return { servings, mode, createFoodLog, ...claim(record) };
+}
+
 export function parseRecipeId(id: string): string {
   if (!RECIPE_ID.test(id)) {
     throw new RecipeInputError('Recipe id must be a UUID.');
@@ -206,6 +244,37 @@ function optional(record: Record<string, unknown>, key: string): unknown {
 
 function has(record: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+function readCookMode(record: Record<string, unknown>): RecipeCookMode {
+  const mode = record.mode;
+  const confirm = record.confirm;
+  if (mode !== undefined && mode !== 'preview' && mode !== 'apply') {
+    throw new RecipeInputError('mode must be preview or apply.');
+  }
+  if (confirm !== undefined && typeof confirm !== 'boolean') {
+    throw new RecipeInputError('confirm must be true or false.');
+  }
+  if (mode === 'apply' && confirm === false) {
+    throw new RecipeInputError('confirm and mode do not agree.');
+  }
+  if (mode === 'preview' && confirm === true) {
+    throw new RecipeInputError('confirm and mode do not agree.');
+  }
+  if (mode === 'apply' || confirm === true) {
+    return 'apply';
+  }
+  return 'preview';
+}
+
+function readOptionalBoolean(value: unknown, label: string): boolean {
+  if (value === undefined) {
+    return false;
+  }
+  if (typeof value !== 'boolean') {
+    throw new RecipeInputError(`${label} must be true or false.`);
+  }
+  return value;
 }
 
 function requireObject(

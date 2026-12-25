@@ -42,6 +42,33 @@ export function subtractDecimal(left: string, right: string): string {
 }
 
 /**
+ * Scale a stored quantity by cooked servings over the recipe's servings.
+ * Uses the same 6-decimal integers as the rest of pantry arithmetic.
+ */
+export function scaleQuantity(
+  quantity: string,
+  cookedServings: string,
+  recipeServings: string,
+): string {
+  const amount = parseScaled(quantity);
+  const cooked = parseScaled(cookedServings);
+  const stored = parseScaled(recipeServings);
+  if (stored === 0n) {
+    throw new PantryQuantityError('Recipe servings must be greater than zero.');
+  }
+  if (cooked === 0n) {
+    throw new PantryQuantityError('Cooked servings must be greater than zero.');
+  }
+  const scaled = (amount * cooked + stored / 2n) / stored;
+  if (scaled === 0n) {
+    throw new PantryQuantityError(
+      'Scaled ingredient quantity is smaller than the stored precision.',
+    );
+  }
+  return formatScaled(scaled);
+}
+
+/**
  * Convert `amount` from `from` to `to` and round to the stored scale.
  * Same-unit values are returned unchanged. Incompatible units throw.
  */
