@@ -25,6 +25,8 @@ describe('redirectFor', () => {
     expect(redirectFor('member', '/recipes')).toBeNull();
     expect(redirectFor('admin', '/users')).toBeNull();
     expect(redirectFor('admin', '/settings')).toBeNull();
+    expect(redirectFor('member', '/settings/nutrition')).toBe('/');
+    expect(redirectFor('admin', '/settings/nutrition')).toBeNull();
     expect(redirectFor('admin', '/login')).toBe('/');
     expect(redirectFor('member', '/setup')).toBe('/');
   });

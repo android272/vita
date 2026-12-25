@@ -62,6 +62,10 @@ import type {
   FoodLogTotalsResponse,
   FoodLogUpdateInput,
   FoodLogWriteInput,
+  UsdaDatasetId,
+  UsdaNutritionOverview,
+  UsdaPruneSummary,
+  UsdaQueuedBatch,
 } from '@vita/types';
 import {
   parseCreatedUser,
@@ -74,6 +78,11 @@ import {
 import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuditHistory, parseAuditNavigation } from './audit-response.js';
+import {
+  parseUsdaOverview,
+  parseUsdaPrune,
+  parseUsdaQueuedBatch,
+} from './nutrition-import-response.js';
 import { parseAuthProfile } from './auth-profile.js';
 import { parseFoodRecord, parseFoodSearchPage } from './food-response.js';
 import {
@@ -523,6 +532,26 @@ export interface ApiClient {
     eventId: string,
     signal?: AbortSignal,
   ): Promise<AuditNavigationDescriptor>;
+  /** `GET /nutrition/imports/usda/overview`. Instance admin only. */
+  getUsdaNutritionOverview(
+    signal?: AbortSignal,
+  ): Promise<UsdaNutritionOverview>;
+  /** `POST /nutrition/imports/usda/download`. Queues official USDA CSV zips. */
+  startUsdaDownload(
+    datasets: UsdaDatasetId[],
+    signal?: AbortSignal,
+  ): Promise<UsdaQueuedBatch>;
+  /** `POST /nutrition/imports/usda/upload`. Offline zip fallback. */
+  uploadUsdaZip(
+    file: Blob,
+    datasetVersion?: string,
+    signal?: AbortSignal,
+  ): Promise<UsdaQueuedBatch>;
+  /** `POST /nutrition/imports/usda/prune`. */
+  pruneUsdaStaging(
+    importId?: string,
+    signal?: AbortSignal,
+  ): Promise<UsdaPruneSummary>;
 }
 
 export interface CreateApiClientOptions {
@@ -1304,6 +1333,100 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
         },
       );
       return parseAuditNavigation(loaded.body, url, loaded.status);
+    },
+
+    async getUsdaNutritionOverview(
+      signal?: AbortSignal,
+    ): Promise<UsdaNutritionOverview> {
+      const url = `${baseUrl}/nutrition/imports/usda/overview`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'GET /nutrition/imports/usda/overview',
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseUsdaOverview(loaded.body, url, loaded.status);
+    },
+
+    async startUsdaDownload(
+      datasets: UsdaDatasetId[],
+      signal?: AbortSignal,
+    ): Promise<UsdaQueuedBatch> {
+      const url = `${baseUrl}/nutrition/imports/usda/download`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/imports/usda/download',
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ datasets }),
+          signal,
+        },
+      );
+      return parseUsdaQueuedBatch(loaded.body, url, loaded.status);
+    },
+
+    async uploadUsdaZip(
+      file: Blob,
+      datasetVersion?: string,
+      signal?: AbortSignal,
+    ): Promise<UsdaQueuedBatch> {
+      const url = `${baseUrl}/nutrition/imports/usda/upload`;
+      const body = new FormData();
+      body.append('file', file);
+      if (datasetVersion !== undefined && datasetVersion.trim() !== '') {
+        body.append('datasetVersion', datasetVersion.trim());
+      }
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/imports/usda/upload',
+        {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          body,
+          signal,
+        },
+      );
+      return parseUsdaQueuedBatch(loaded.body, url, loaded.status);
+    },
+
+    async pruneUsdaStaging(
+      importId?: string,
+      signal?: AbortSignal,
+    ): Promise<UsdaPruneSummary> {
+      const url = `${baseUrl}/nutrition/imports/usda/prune`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/imports/usda/prune',
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify(importId === undefined ? {} : { importId }),
+          signal,
+        },
+      );
+      return parseUsdaPrune(loaded.body, url, loaded.status);
     },
     ...createPantryClient({ baseUrl, fetchImpl }),
     ...createMealPlanClient({ baseUrl, fetchImpl }),

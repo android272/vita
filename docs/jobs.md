@@ -2,7 +2,7 @@
 
 Background work runs in the API process through [BullMQ](https://docs.bullmq.io/) and the Redis service from Docker Compose. PostgreSQL stays the source of truth. Redis only holds the queue.
 
-The USDA import job uses this runner. [nutrition-ingestion.md](nutrition-ingestion.md) is the staging and translation pipeline it calls. The job reads CSV files that are already on the server. It does not download nutrition data.
+The USDA import job uses this runner. [nutrition-ingestion.md](nutrition-ingestion.md) is the staging and translation pipeline it calls. A server-path job reads CSV files that are already on the server. An admin download or zip-upload job fetches or unpacks a zip only after that admin action, then calls the same importer. Catalog reads never download nutrition data.
 
 ## Configuration
 
@@ -64,15 +64,15 @@ Redis must use `maxmemory-policy noeviction`, or it can delete queue data. That 
 
 ## USDA import
 
-|          |                                                                                                     |
-| -------- | --------------------------------------------------------------------------------------------------- |
-| Queue    | `nutrition-import`                                                                                  |
-| Prefix   | `vita`                                                                                              |
-| Job name | `usda-fdc`                                                                                          |
-| Payload  | `path`, `datasetVersion`, `includeBranded`, `keepStaging`, `requestedByUserId`, `activeHouseholdId` |
-| Attempts | 1                                                                                                   |
+|          |                                                                                                                                                                                   |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Queue    | `nutrition-import`                                                                                                                                                                |
+| Prefix   | `vita`                                                                                                                                                                            |
+| Job name | `usda-fdc` for a server path. `usda-fdc-acquire` for an admin download or zip upload.                                                                                             |
+| Payload  | Path jobs: `path`, `datasetVersion`, `includeBranded`, `keepStaging`, `requestedByUserId`, `activeHouseholdId`. Acquire jobs add `source`, `datasetId`, `workDir`, and `batchId`. |
+| Attempts | 1                                                                                                                                                                                 |
 
-`includeBranded` and `keepStaging` default to false. The worker checks that `requestedByUserId` is still an active instance admin and calls `AuthorizationService` before it reads files. The path must stay inside `USDA_IMPORT_ROOT`. Progress is stored on the job. The HTTP route and the result fields are in [nutrition-ingestion.md](nutrition-ingestion.md).
+`includeBranded` and `keepStaging` default to false. The worker checks that `requestedByUserId` is still an active instance admin and calls `AuthorizationService` before it reads files. A path job must stay inside `USDA_IMPORT_ROOT`. An acquire job downloads or unpacks inside its managed temp directory, then deletes that directory. Progress is stored on the job. The HTTP route and the result fields are in [nutrition-ingestion.md](nutrition-ingestion.md).
 
 Completed and failed USDA import jobs are kept up to 100 each. A failure is logged with the job id and the processor error. The import does not retry, so a failed translation stays on `NutritionImport` for prune instead of being loaded again in the same job.
 

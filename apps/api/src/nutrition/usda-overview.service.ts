@@ -1,0 +1,212 @@
+import { Injectable } from '@nestjs/common';
+import {
+  USDA_ACQUIRE_JOB_NAME,
+  type UsdaAcquireJobData,
+  type UsdaAcquireProgress,
+} from '../jobs/usda-import-job.js';
+import type { UsdaListedJob } from '../jobs/usda-import-queue.service.js';
+import { UsdaImportQueueService } from '../jobs/usda-import-queue.service.js';
+import type { NutritionImportRecord } from './nutrition-ingestion.service.js';
+import { UsdaBulkImportService } from './usda-bulk-import.service.js';
+import {
+  USDA_OFFICIAL_DATASETS,
+  officialUsdaDataset,
+  type UsdaDatasetId,
+} from './usda-datasets.js';
+
+export type UsdaUiStatus =
+  | 'Queued'
+  | 'Downloading'
+  | 'Extracting'
+  | 'Importing'
+  | 'Completed'
+  | 'Failed';
+
+export interface UsdaOverviewDataset {
+  id: UsdaDatasetId;
+  label: string;
+  datasetVersion: string;
+  description: string;
+}
+
+export interface UsdaBatchItem {
+  datasetId: string;
+  label: string;
+  jobId: string;
+  status: UsdaUiStatus;
+  message: string | null;
+  error: string | null;
+  foodCount: number | null;
+  nutrientCount: number | null;
+  portionCount: number | null;
+}
+
+export interface UsdaActiveBatch {
+  batchId: string;
+  active: boolean;
+  canStartAnother: boolean;
+  currentDatasetId: string | null;
+  queuedDatasetIds: string[];
+  items: UsdaBatchItem[];
+}
+
+export interface UsdaNutritionOverview {
+  catalog: {
+    lastDatasetVersion: string | null;
+    lastImportedAt: string | null;
+    foodCount: number;
+    nutrientCount: number;
+    portionCount: number;
+  };
+  history: NutritionImportRecord[];
+  retainedStaging: NutritionImportRecord[];
+  datasets: UsdaOverviewDataset[];
+  batch: UsdaActiveBatch | null;
+}
+
+@Injectable()
+export class UsdaOverviewService {
+  constructor(
+    private readonly imports: UsdaBulkImportService,
+    private readonly queue: UsdaImportQueueService,
+  ) {}
+
+  async overview(): Promise<UsdaNutritionOverview> {
+    const [catalog, history, retainedStaging, jobs] = await Promise.all([
+      this.imports.catalogStatus(),
+      this.imports.listImports(20),
+      this.imports.retainedStaging(),
+      this.queue.listJobs(),
+    ]);
+    return {
+      catalog,
+      history,
+      retainedStaging,
+      datasets: USDA_OFFICIAL_DATASETS.map((dataset) => ({
+        id: dataset.id,
+        label: dataset.label,
+        datasetVersion: dataset.datasetVersion,
+        description: dataset.description,
+      })),
+      batch: batchFromJobs(jobs),
+    };
+  }
+}
+
+export function batchFromJobs(jobs: UsdaListedJob[]): UsdaActiveBatch | null {
+  const acquire = jobs.filter(
+    (job): job is UsdaListedJob & { data: UsdaAcquireJobData } =>
+      job.name === USDA_ACQUIRE_JOB_NAME && isAcquireData(job.data),
+  );
+  const active = acquire.filter((job) => isActiveState(job.state));
+  if (active.length === 0) {
+    return null;
+  }
+  const batchId = (active[0]?.data as UsdaAcquireJobData).batchId;
+  const items = acquire
+    .filter((job) => job.data.batchId === batchId)
+    .sort((left, right) => left.data.datasetIndex - right.data.datasetIndex)
+    .map(toBatchItem);
+  const current = items.find(
+    (item) =>
+      item.status === 'Downloading' ||
+      item.status === 'Extracting' ||
+      item.status === 'Importing',
+  );
+  const queued = items
+    .filter((item) => item.status === 'Queued')
+    .map((item) => item.datasetId);
+  return {
+    batchId,
+    active: true,
+    canStartAnother: false,
+    currentDatasetId: current?.datasetId ?? queued[0] ?? null,
+    queuedDatasetIds: queued,
+    items,
+  };
+}
+
+function toBatchItem(
+  job: UsdaListedJob & { data: UsdaAcquireJobData },
+): UsdaBatchItem {
+  const dataset = safeDataset(job.data.datasetId);
+  const progress = isAcquireProgress(job.progress) ? job.progress : null;
+  const status = uiStatus(job.state, progress);
+  const counts = job.result?.datasets[0];
+  return {
+    datasetId: job.data.datasetId,
+    label: dataset,
+    jobId: job.jobId,
+    status,
+    message: progress?.message ?? null,
+    error: job.error,
+    foodCount: counts?.foodCount ?? null,
+    nutrientCount: counts?.nutrientCount ?? null,
+    portionCount: counts?.portionCount ?? null,
+  };
+}
+
+function uiStatus(
+  state: string,
+  progress: UsdaAcquireProgress | null,
+): UsdaUiStatus {
+  if (state === 'failed') {
+    return 'Failed';
+  }
+  if (state === 'completed') {
+    return 'Completed';
+  }
+  if (state === 'waiting' || state === 'delayed') {
+    return 'Queued';
+  }
+  if (progress?.phase === 'downloading') {
+    return 'Downloading';
+  }
+  if (progress?.phase === 'extracting') {
+    return 'Extracting';
+  }
+  if (progress?.phase === 'failed') {
+    return 'Failed';
+  }
+  if (progress?.phase === 'completed') {
+    return 'Completed';
+  }
+  return 'Importing';
+}
+
+function isActiveState(state: string): boolean {
+  return (
+    state === 'waiting' ||
+    state === 'active' ||
+    state === 'delayed' ||
+    state === 'waiting-children'
+  );
+}
+
+function isAcquireData(value: unknown): value is UsdaAcquireJobData {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'batchId' in value &&
+    'datasetId' in value
+  );
+}
+
+function isAcquireProgress(value: unknown): value is UsdaAcquireProgress {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'datasetId' in value &&
+    'phase' in value
+  );
+}
+
+function safeDataset(id: string): string {
+  if (id === 'foundation' || id === 'sr_legacy') {
+    return officialUsdaDataset(id).label;
+  }
+  if (id === 'upload') {
+    return 'Uploaded zip';
+  }
+  return id;
+}

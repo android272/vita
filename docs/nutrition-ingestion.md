@@ -1,8 +1,8 @@
 # Nutrition ingestion
 
-Nutrition imports use three layers. Recipes, the pantry, and the food log read only the third. The running app does not call USDA, or any other nutrition service, and this pipeline does not download files.
+Nutrition imports use three layers. Recipes, the pantry, and the food log read only the third. The running app does not call USDA, or any other nutrition service, during search or catalog reads.
 
-The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls the pipeline below. It reads CSV files that are already on the server.
+The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls the pipeline below. An instance admin can also start a one-click download or a zip upload from Settings → Nutrition. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer.
 
 ## The three layers
 
@@ -109,7 +109,9 @@ Recipes, the pantry, and the food log keep reading the catalog. They do not read
 
 ## USDA bulk import
 
-Download the CSV files from [FoodData Central](https://fdc.nal.usda.gov/download-datasets). Vita does not download them. Use the Foundation Foods CSV and the SR Legacy CSV. Extract each zip. The importer reads the folder that contains `food.csv`, or a parent folder whose children are those extracts. It does not read the zip.
+Download the CSV files from [FoodData Central](https://fdc.nal.usda.gov/download-datasets) when you use the CLI or the server-path HTTP route. Use the Foundation Foods CSV and the SR Legacy CSV. Extract each zip. The importer reads the folder that contains `food.csv`, or a parent folder whose children are those extracts. It does not read the zip.
+
+Settings → Nutrition can download those same official CSV zips, or accept a zip upload, when an instance admin starts the job. The worker extracts the zip to a managed temporary directory, runs this importer, and deletes the zip and extracted CSVs when the job finishes, including on failure.
 
 Record the release in `--dataset-version`, for example `FoodData Central December 2025`. That label is stored on `NutritionImport`. Importing again uses the same `Food.source` `USDA_FDC` and `Food.sourceId` (`fdc_id`). Matching foods are updated. A second food row is not inserted. Each run still adds its own `NutritionImport` audit row.
 
@@ -157,16 +159,26 @@ When `USDA_IMPORT_ROOT` is set, the path must resolve inside that directory. Sym
 
 The routes require a session whose instance role is `ADMIN` (`AuthGuard` and `AdminGuard`). The handler loads that user again and calls `AuthorizationService` (`nutrition:import` on Core, plus an active household membership). A household member is `403` `Admin role is required.` No session is `401`.
 
-`USDA_IMPORT_ROOT` must be set. The `path` in the body is resolved inside it. A path outside that directory is `400`. The API does not accept a file upload and does not fetch a URL.
+`USDA_IMPORT_ROOT` must be set for the server-path route. The `path` in the body is resolved inside it. A path outside that directory is `400`. Download and upload do not need `USDA_IMPORT_ROOT`. They write to a `vita-usda` directory under the process temp folder, or to `USDA_IMPORT_TEMP` when that variable is set.
 
-| Method | Path                                  | Effect                                                                                                                                                         |
-| ------ | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST` | `/nutrition/imports/usda`             | Queue an import. `202` and `{ "jobId", "state": "queued" }`. Body: `path`, `datasetVersion`, optional `includeBranded` and `keepStaging` (both default false). |
-| `GET`  | `/nutrition/imports/usda/jobs/:jobId` | Job state, progress, result, and error text.                                                                                                                   |
-| `GET`  | `/nutrition/imports/:id`              | The `NutritionImport` audit row.                                                                                                                               |
-| `POST` | `/nutrition/imports/usda/prune`       | Purge staging. Optional body `{ "importId" }`. Omit it to purge every USDA import that still has staging.                                                      |
+| Method | Path                                  | Effect                                                                                                                                                       |
+| ------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`  | `/nutrition/imports/usda/overview`    | Catalog counts, recent `NutritionImport` rows, retained staging, official datasets, and the active batch.                                                    |
+| `POST` | `/nutrition/imports/usda/download`    | Queue official Foundation Foods and/or SR Legacy downloads. Body: `{ "datasets": ["foundation", "sr_legacy"] }`. `202` and the batch job ids.                |
+| `POST` | `/nutrition/imports/usda/upload`      | Multipart zip upload (`file`, optional `datasetVersion`). Validates size, zip-slip, and CSV layout, then queues the import.                                  |
+| `POST` | `/nutrition/imports/usda`             | Queue an import from a server path. `202` and `{ "jobId", "state": "queued" }`. Body: `path`, `datasetVersion`, optional `includeBranded` and `keepStaging`. |
+| `GET`  | `/nutrition/imports/usda/jobs/:jobId` | Job state, progress, result, and error text.                                                                                                                 |
+| `GET`  | `/nutrition/imports/:id`              | The `NutritionImport` audit row.                                                                                                                             |
+| `POST` | `/nutrition/imports/usda/prune`       | Purge staging. Optional body `{ "importId" }`. Omit it to purge every USDA import that still has staging.                                                    |
 
-The queue name is `nutrition-import`, the prefix is `vita`, and the job name is `usda-fdc`. The worker checks the user row again, so a demoted or deactivated admin does not finish the import. The job is not retried. Redis holds the queue. PostgreSQL holds the import.
+The queue name is `nutrition-import`, the prefix is `vita`, and the job names are `usda-fdc` (server path) and `usda-fdc-acquire` (download or upload). Selected datasets run one after another because the worker concurrency is 1. While a batch is waiting or running, a new import returns `409`. The worker checks the user row again, so a demoted or deactivated admin does not finish the import. The job is not retried. Redis holds the queue. PostgreSQL holds the import. Admin download, upload, path import, and prune write a Core `ADMIN_ACTION` audit row.
+
+The download worker fetches only these official CSV zips, and only after an admin starts the job:
+
+- Foundation Foods: `https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_foundation_food_csv_2026-10-29.zip`
+- SR Legacy: `https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip`
+
+Zip extraction rejects path traversal, absolute entry names, and archives larger than 64 MiB compressed. Catalog search and `GET /foods` never fetch those URLs.
 
 ### Staging retention
 

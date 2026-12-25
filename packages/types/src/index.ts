@@ -504,3 +504,17 @@ export {
   type FoodLogUpdateInput,
   type FoodLogWriteInput,
 } from './food-log.js';
+export {
+  USDA_DATASET_IDS,
+  USDA_UI_STATUSES,
+  type NutritionImportSummary,
+  type UsdaActiveBatchStatus,
+  type UsdaBatchItemStatus,
+  type UsdaCatalogStatus,
+  type UsdaDatasetId,
+  type UsdaNutritionOverview,
+  type UsdaOfficialDatasetSummary,
+  type UsdaPruneSummary,
+  type UsdaQueuedBatch,
+  type UsdaUiStatus,
+} from './nutrition-import.js';

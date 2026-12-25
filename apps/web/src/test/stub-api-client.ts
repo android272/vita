@@ -122,6 +122,10 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
       }),
     listAuditHistory: async () => ({ hidden: false, events: [] }),
     resolveAuditResource: unimplemented('resolveAuditResource'),
+    getUsdaNutritionOverview: unimplemented('getUsdaNutritionOverview'),
+    startUsdaDownload: unimplemented('startUsdaDownload'),
+    uploadUsdaZip: unimplemented('uploadUsdaZip'),
+    pruneUsdaStaging: unimplemented('pruneUsdaStaging'),
     setSetting: (key, value: JsonValue) =>
       Promise.resolve({
         key,

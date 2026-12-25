@@ -6,6 +6,7 @@ export const USERS_PATH = '/users';
 export const SETTINGS_PATH = '/settings';
 export const UNITS_SETTINGS_PATH = '/settings/units';
 export const PRIVACY_SETTINGS_PATH = '/settings/privacy';
+export const NUTRITION_SETTINGS_PATH = '/settings/nutrition';
 
 export type GateKind = 'needs-setup' | 'anonymous' | 'member' | 'admin';
 

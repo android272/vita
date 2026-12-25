@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { useSession } from './vita-context';
 
-export type SettingsSection = 'modules' | 'units' | 'privacy';
+export type SettingsSection = 'modules' | 'units' | 'privacy' | 'nutrition';
 
 export interface SettingsFrameProps {
   section: SettingsSection;
@@ -32,7 +32,7 @@ export function SettingsFrame({
   const router = useRouter();
   const { profile } = useSession();
   const admin = profile.user.role === 'ADMIN';
-  if (section === 'modules' && !admin) {
+  if ((section === 'modules' || section === 'nutrition') && !admin) {
     return null;
   }
 
@@ -44,6 +44,13 @@ export function SettingsFrame({
       href: '/settings',
       label: 'Modules',
       section: 'modules',
+    });
+    tabs.push({
+      id: 'settings-tab-nutrition',
+      panelId: 'settings-nutrition',
+      href: '/settings/nutrition',
+      label: 'Nutrition',
+      section: 'nutrition',
     });
   }
   tabs.push({
@@ -144,6 +151,9 @@ function frameDescription(section: SettingsSection, admin: boolean): string {
   }
   if (section === 'privacy') {
     return 'Access history for your own actions and your Personal records. Hiding the list does not stop recording.';
+  }
+  if (section === 'nutrition') {
+    return 'Import USDA Foundation Foods and SR Legacy for this Vita server. Catalog searches never call USDA.';
   }
   return 'Instance settings for this Vita server.';
 }

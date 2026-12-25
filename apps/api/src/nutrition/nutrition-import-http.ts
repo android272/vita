@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
@@ -14,6 +15,7 @@ import { hasControlCharacter } from '../repository/plain-text.js';
 import { NutritionImportForbiddenError } from './nutrition-import.authorizer.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
 import { NutritionImportNotFoundError } from './usda-bulk-import.service.js';
+import { parseUsdaDatasetIds, type UsdaDatasetId } from './usda-datasets.js';
 
 const JOB_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const FIELDS = [
@@ -37,6 +39,15 @@ export class InvalidUsdaImportRequestError extends Error {
   }
 }
 
+export class UsdaImportBusyError extends Error {
+  constructor(
+    message = 'A USDA import is already running. Wait until it finishes before starting another.',
+  ) {
+    super(message);
+    this.name = 'UsdaImportBusyError';
+  }
+}
+
 const SHAPE =
   'USDA import request must set path and datasetVersion. includeBranded and keepStaging are optional booleans and default to false.';
 
@@ -53,6 +64,48 @@ export function parseUsdaImportRequest(body: unknown): UsdaImportHttpRequest {
     includeBranded: optionalBoolean(record, 'includeBranded'),
     keepStaging: optionalBoolean(record, 'keepStaging'),
   };
+}
+
+export function parseUsdaDownloadRequest(body: unknown): {
+  datasets: UsdaDatasetId[];
+} {
+  const record = requireRecord(
+    body,
+    'USDA download request must set datasets to foundation, sr_legacy, or both.',
+  );
+  for (const key of Object.keys(record)) {
+    if (key !== 'datasets') {
+      throw new InvalidUsdaImportRequestError(
+        'USDA download request only accepts datasets.',
+      );
+    }
+  }
+  try {
+    return { datasets: parseUsdaDatasetIds(record.datasets) };
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'USDA download request must set datasets.';
+    throw new InvalidUsdaImportRequestError(message);
+  }
+}
+
+export function parseUsdaUploadVersion(value: unknown): string {
+  if (value === undefined || value === null || value === '') {
+    return 'FoodData Central uploaded zip';
+  }
+  if (typeof value !== 'string') {
+    throw new InvalidUsdaImportRequestError(
+      'Dataset version must be a string.',
+    );
+  }
+  if (value.trim() === '' || hasControlCharacter(value)) {
+    throw new InvalidUsdaImportRequestError(
+      'Dataset version must be a string.',
+    );
+  }
+  return value.trim();
 }
 
 export function parseUsdaPruneRequest(body: unknown): { importId?: string } {
@@ -109,6 +162,9 @@ export function rethrowNutritionImport(error: unknown): never {
   }
   if (error instanceof UsdaImportUnavailableError) {
     throw new ServiceUnavailableException(error.message);
+  }
+  if (error instanceof UsdaImportBusyError) {
+    throw new ConflictException(error.message);
   }
   if (
     error instanceof NutritionIngestionError ||

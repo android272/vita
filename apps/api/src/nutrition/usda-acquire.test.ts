@@ -1,0 +1,131 @@
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { UsdaAcquireService } from './usda-acquire.service.js';
+import type { UsdaBulkImportResult } from './usda-bulk-import.service.js';
+import { FileUsdaDownloadFetcher } from './usda-download.js';
+import { writeStoredZip } from './usda-zip-write.js';
+import { usdaFixtureFiles } from './usda-fixture.js';
+
+const created: string[] = [];
+
+describe('USDA acquire', () => {
+  afterEach(async () => {
+    await Promise.all(
+      created
+        .splice(0)
+        .map((path) => rm(path, { recursive: true, force: true })),
+    );
+  });
+
+  it('imports sequentially and cleans temp files after success', async () => {
+    const fixtureZip = await writeFixtureZip();
+    const order: string[] = [];
+    const workDirs: string[] = [];
+    const service = new UsdaAcquireService(
+      {
+        importFromPath: async (request: { path: string }) => {
+          order.push(request.path);
+          return successResult();
+        },
+      } as never,
+      new FileUsdaDownloadFetcher({
+        'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_foundation_food_csv_2026-10-29.zip':
+          fixtureZip,
+        'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip':
+          fixtureZip,
+      }),
+    );
+
+    for (const datasetId of ['foundation', 'sr_legacy'] as const) {
+      const workDir = await mkdtemp(join(tmpdir(), 'vita-acquire-'));
+      created.push(workDir);
+      workDirs.push(workDir);
+      await service.acquire({
+        source: 'download',
+        datasetId,
+        datasetVersion: datasetId,
+        downloadUrl:
+          datasetId === 'foundation'
+            ? 'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_foundation_food_csv_2026-10-29.zip'
+            : 'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip',
+        zipPath: null,
+        workDir,
+        includeBranded: false,
+        keepStaging: false,
+      });
+    }
+
+    expect(order).toHaveLength(2);
+    expect(order[0]).toContain(workDirs[0] ?? '');
+    expect(order[1]).toContain(workDirs[1] ?? '');
+    await expect(access(workDirs[0] ?? '')).rejects.toThrow();
+    await expect(access(workDirs[1] ?? '')).rejects.toThrow();
+  });
+
+  it('cleans temp files after a failed import', async () => {
+    const fixtureZip = await writeFixtureZip();
+    const workDir = await mkdtemp(join(tmpdir(), 'vita-acquire-'));
+    created.push(workDir);
+    const service = new UsdaAcquireService(
+      {
+        importFromPath: async () => {
+          throw new Error('translation failed');
+        },
+      } as never,
+      new FileUsdaDownloadFetcher({
+        'https://example.test/foundation.zip': fixtureZip,
+      }),
+    );
+
+    await expect(
+      service.acquire({
+        source: 'download',
+        datasetId: 'foundation',
+        datasetVersion: 'fixture',
+        downloadUrl: 'https://example.test/foundation.zip',
+        zipPath: null,
+        workDir,
+        includeBranded: false,
+        keepStaging: false,
+      }),
+    ).rejects.toThrow(/translation failed/);
+    await expect(access(workDir)).rejects.toThrow();
+  });
+});
+
+async function writeFixtureZip(): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'vita-fixture-zip-'));
+  created.push(directory);
+  const files = usdaFixtureFiles();
+  const zipFiles: Record<string, string> = {};
+  for (const [name, text] of Object.entries(files)) {
+    zipFiles[`usda-sample/${name}`] = text;
+  }
+  const zipPath = join(directory, 'dataset.zip');
+  await mkdir(directory, { recursive: true });
+  await writeFile(zipPath, writeStoredZip(zipFiles));
+  return zipPath;
+}
+
+function successResult(): UsdaBulkImportResult {
+  return {
+    datasets: [
+      {
+        directory: 'extracted',
+        importId: '11111111-1111-4111-8111-111111111111',
+        datasetVersion: 'fixture',
+        foodCount: 2,
+        nutrientCount: 2,
+        portionCount: 2,
+        stagingPurgedAt: '2026-12-25T00:00:00.000Z',
+        stagingRowCount: 10,
+        includeBranded: false,
+        keepStaging: false,
+        skippedBrandedFoods: 1,
+      },
+    ],
+    skippedDirectories: [],
+  };
+}

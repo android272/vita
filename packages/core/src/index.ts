@@ -177,4 +177,8 @@ export type {
   FoodLogTotalsResponse,
   FoodLogUpdateInput,
   FoodLogWriteInput,
+  UsdaDatasetId,
+  UsdaNutritionOverview,
+  UsdaQueuedBatch,
+  UsdaUiStatus,
 } from '@vita/types';
