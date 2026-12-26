@@ -17,11 +17,12 @@ import {
   SectionHeader,
   Select,
 } from '@vita/ui';
-import { BookOpen, CircleAlert, Minus, Pencil, Plus } from 'lucide-react';
+import { BookOpen, Minus, Pencil, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState, type ReactElement } from 'react';
 import { ModuleAvailability } from '../../components/module-screen';
 import { useModules } from '../../components/modules-context';
+import { NutritionFacts } from '../../components/nutrition-facts';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { usePageTitle } from '../../lib/page-title';
 import { useModuleWorkspace } from '../../lib/use-module-workspace';
@@ -29,7 +30,7 @@ import {
   formatDuration,
   formatServings,
   httpUrl,
-  partialNutritionLines,
+  partialNutritionNote,
   presentIngredients,
   scaleIngredientQuantities,
   shownNutrients,
@@ -286,7 +287,8 @@ function RecipeBody({
   const minutes = totalMinutes(recipe.prepMinutes, recipe.cookMinutes);
   const nutrients =
     nutrition === null ? [] : shownNutrients(nutrition, scaled.factor);
-  const partial = nutrition === null ? [] : partialNutritionLines(nutrition);
+  const partialNote =
+    nutrition === null ? null : partialNutritionNote(nutrition);
 
   function applyServings(next: string): void {
     try {
@@ -490,62 +492,12 @@ function RecipeBody({
           />
         )}
         {nutrition === null ? null : (
-          <>
-            {nutrition.status === 'partial' ? (
-              <div role="note" aria-label="Partial nutrition">
-                <p className="flex items-start gap-2 font-medium text-foreground">
-                  <Icon
-                    icon={CircleAlert}
-                    size={20}
-                    className="mt-0.5 shrink-0 text-warning"
-                  />
-                  <span>
-                    Nutrition is partial. These ingredients or nutrients could
-                    not be calculated.
-                  </span>
-                </p>
-                <ul className="mt-2 flex list-disc flex-col gap-1 pl-5">
-                  {partial.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {nutrients.length === 0 ? (
-              <p role="status" className="text-muted">
-                No nutrient totals were calculated.
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {nutrients.map((nutrient) => (
-                  <li
-                    key={nutrient.code}
-                    className="rounded-lg border border-line bg-surface p-3"
-                  >
-                    <p className="font-medium">{nutrient.name}</p>
-                    <p>
-                      Total{' '}
-                      {nutrient.total === null
-                        ? 'unavailable'
-                        : `${nutrient.total} ${nutrient.unit}`}
-                    </p>
-                    <p>
-                      Per serving{' '}
-                      {nutrient.perServing === null
-                        ? 'unavailable'
-                        : `${nutrient.perServing} ${nutrient.unit}`}
-                    </p>
-                    {nutrient.partial ? (
-                      <p className="text-sm text-muted">
-                        Partial. Some ingredients were left out of this
-                        nutrient.
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
+          <NutritionFacts
+            nutrients={nutrients}
+            amountLabel="Per serving"
+            secondaryAmountLabel="Total"
+            partialNote={partialNote}
+          />
         )}
       </section>
     </article>

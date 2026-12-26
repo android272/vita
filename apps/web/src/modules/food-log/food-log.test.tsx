@@ -104,8 +104,8 @@ function oats(
       source: 'food',
       nutrients: [
         {
-          code: 'ENERC_KCAL',
-          name: 'Energy',
+          code: 'calories',
+          name: 'Calories',
           unit: 'kcal',
           amount: 300,
           status: 'complete',
@@ -134,7 +134,7 @@ function totalsFor(
     .map((entry) => entry.id);
   const nutrients = entries.flatMap((entry) => entry.nutrition.nutrients);
   const energy = nutrients
-    .filter((nutrient) => nutrient.code === 'ENERC_KCAL')
+    .filter((nutrient) => nutrient.code === 'calories')
     .reduce((sum, nutrient) => sum + nutrient.amount, 0);
   return {
     date: TODAY,
@@ -152,8 +152,8 @@ function totalsFor(
         ? []
         : [
             {
-              code: 'ENERC_KCAL',
-              name: 'Energy',
+              code: 'calories',
+              name: 'Calories',
               unit: 'kcal',
               amount: energy,
               status: 'complete',
@@ -320,6 +320,9 @@ describe('food log screen', () => {
     expect(screen.getByText(formatDayLabel(TODAY))).toBeTruthy();
     expect(await screen.findByText('Oats')).toBeTruthy();
     expect(screen.getByRole('heading', { name: '08:15' })).toBeTruthy();
+    expect(
+      screen.getByRole('region', { name: 'Nutrition Facts' }),
+    ).toBeTruthy();
     expect(screen.getByText('300 kcal')).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Household member' }).textContent,
@@ -348,7 +351,10 @@ describe('food log screen', () => {
       expect(api.createFoodLogEntry).toHaveBeenCalled();
     });
     expect(await screen.findByText('Mystery snack')).toBeTruthy();
-    expect(await screen.findByText(/partial/i)).toBeTruthy();
+    expect(
+      await screen.findByRole('note', { name: 'Partial nutrition' }),
+    ).toBeTruthy();
+    expect(screen.getByText(/incomplete/i)).toBeTruthy();
     expect(api.getFoodLogTotals.mock.calls.length).toBeGreaterThan(1);
 
     await user.click(
@@ -378,7 +384,9 @@ describe('food log screen', () => {
     });
     expect(await screen.findByText('Entry deleted.')).toBeTruthy();
     expect(screen.queryByText('Toast')).toBeNull();
-    expect(screen.queryByText(/partial/i)).toBeNull();
+    expect(
+      screen.queryByRole('note', { name: 'Partial nutrition' }),
+    ).toBeNull();
     expect(screen.getByText('300 kcal')).toBeTruthy();
   });
 

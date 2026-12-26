@@ -141,8 +141,8 @@ function nutrition(
     status: 'complete',
     perRecipe: [
       {
-        code: 'ENERC_KCAL',
-        name: 'Energy',
+        code: 'calories',
+        name: 'Calories',
         unit: 'kcal',
         amount: 200,
         status: 'complete',
@@ -154,8 +154,8 @@ function nutrition(
     ],
     perServing: [
       {
-        code: 'ENERC_KCAL',
-        name: 'Energy',
+        code: 'calories',
+        name: 'Calories',
         unit: 'kcal',
         amount: 50,
         status: 'complete',
@@ -305,8 +305,11 @@ describe('recipe detail', () => {
       loaded.photo?.contentUrl,
     );
     expect(screen.getByText('1 cup')).toBeTruthy();
-    expect(screen.getByText('Total 200 kcal')).toBeTruthy();
-    expect(screen.getByText('Per serving 50 kcal')).toBeTruthy();
+    expect(
+      screen.getByRole('region', { name: 'Nutrition Facts' }),
+    ).toBeTruthy();
+    expect(screen.getByText('50 kcal')).toBeTruthy();
+    expect(screen.getByText('200 kcal')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Increase servings' }));
     await user.click(screen.getByRole('button', { name: 'Increase servings' }));
@@ -323,8 +326,8 @@ describe('recipe detail', () => {
     expect(screen.getByText('4 cloves')).toBeTruthy();
     expect(screen.getByText('2 bunch')).toBeTruthy();
     expect(screen.getByText('Shown as entered.')).toBeTruthy();
-    expect(screen.getByText('Total 400 kcal')).toBeTruthy();
-    expect(screen.getByText('Per serving 50 kcal')).toBeTruthy();
+    expect(screen.getByText('50 kcal')).toBeTruthy();
+    expect(screen.getByText('400 kcal')).toBeTruthy();
     expect(screen.getByText('Showing amounts for 8 servings.')).toBeTruthy();
   });
 
@@ -357,7 +360,7 @@ describe('recipe detail', () => {
     expect(screen.getByText('Shown as entered.')).toBeTruthy();
   });
 
-  it('shows a partial nutrition note naming the missing ingredient and nutrient', async () => {
+  it('shows one quiet partial nutrition note for an ingredient gap', async () => {
     renderWithModules(
       <RecipeDetailScreen recipeId={RECIPE_ID} />,
       stubApiClient({
@@ -412,7 +415,7 @@ describe('recipe detail', () => {
                 ingredientId: 'honey',
                 ingredientName: 'Honey',
                 foodId: null,
-                nutrientCode: 'VITC',
+                nutrientCode: null,
               },
             ],
           }),
@@ -420,15 +423,16 @@ describe('recipe detail', () => {
     );
 
     const note = await screen.findByRole('note', { name: 'Partial nutrition' });
-    expect(note.textContent).toContain('Nutrition is partial.');
-    expect(note.textContent).toContain(
-      'Honey (VITC): Ingredient "Honey" has no Food link, so it was not calculated.',
+    expect(note.textContent).toBe(
+      'Honey could not be converted to grams or lacked nutrition data, so these totals are incomplete.',
     );
+    expect(note.querySelector('ul')).toBeNull();
     expect(
-      screen.getByText(
+      screen.queryByText(
         'Partial. Some ingredients were left out of this nutrient.',
       ),
-    ).toBeTruthy();
+    ).toBeNull();
+    expect(screen.queryByText(/Honey \(VITC\)/)).toBeNull();
   });
 
   it('says the module is turned off and does not load the recipe', async () => {

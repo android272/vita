@@ -7,12 +7,17 @@ import type {
   UnitSystem,
 } from '@vita/core';
 import {
+  normalizeNutritionUnit,
+  readNutritionDisplayTier,
+  type NutritionFactsNutrient,
+} from '../../lib/nutrition-facts';
+import { recipePartialNutritionNote } from '../../lib/nutrition-partial';
+import {
   IncompatibleDimensionError,
   InvalidAmountError,
   NonConvertibleUnitError,
   UnknownUnitError,
   displayQuantity,
-  formatAmount,
   formatQuantity,
   getUnit,
   isUnitId,
@@ -38,14 +43,7 @@ export interface PresentedIngredient {
   keptAsEntered: boolean;
 }
 
-export interface ShownNutrient {
-  code: string;
-  name: string;
-  unit: string;
-  total: string | null;
-  perServing: string | null;
-  partial: boolean;
-}
+export type ShownNutrient = NutritionFactsNutrient;
 
 export function emptyFilters(): RecipeListFilters {
   return { q: '', tag: '', maxTotalMinutes: '' };
@@ -314,59 +312,28 @@ export function shownNutrients(
     return {
       code: item.code,
       name: item.name,
-      unit: item.unit,
-      total: total === null ? null : formatAmount(total, 2),
-      perServing: each === undefined ? null : formatNutrientAmount(each.amount),
+      unit: normalizeNutritionUnit(item.unit),
+      displayTier: readNutritionDisplayTier(item.displayTier),
+      parentCode: item.parentCode,
+      displayOrder: item.displayOrder,
+      amount: each === undefined ? null : finiteAmount(each.amount),
+      secondaryAmount: total,
       partial: item.status === 'partial' || each?.status === 'partial',
     };
   });
 }
 
-export function partialNutritionLines(
+export function partialNutritionNote(
   nutrition: RecipeNutritionResponse,
-): string[] {
-  if (nutrition.status !== 'partial') {
-    return [];
-  }
-  const lines = nutrition.issues.map((issue) => {
-    const name = issue.ingredientName ?? 'This recipe';
-    const nutrient =
-      issue.nutrientCode === null || issue.nutrientCode === ''
-        ? ''
-        : ` (${issue.nutrientCode})`;
-    return `${name}${nutrient}: ${issue.message}`;
-  });
-  const named = new Set(
-    nutrition.issues
-      .map((issue) => issue.ingredientId)
-      .filter((id): id is string => id !== null),
-  );
-  for (const ingredient of nutrition.ingredients) {
-    if (
-      ingredient.status === 'calculated' ||
-      named.has(ingredient.ingredientId)
-    ) {
-      continue;
-    }
-    const reason =
-      ingredient.status === 'uncalculated'
-        ? 'This ingredient could not be calculated.'
-        : 'This ingredient was only partly calculated.';
-    lines.push(`${ingredient.name}: ${reason}`);
-  }
-  if (lines.length === 0) {
-    lines.push(
-      'The response did not name the missing ingredients or nutrients.',
-    );
-  }
-  return lines;
+): string | null {
+  return recipePartialNutritionNote(nutrition);
 }
 
-function formatNutrientAmount(amount: number): string | null {
+function finiteAmount(amount: number): number | null {
   if (!Number.isFinite(amount)) {
     return null;
   }
-  return formatAmount(amount, 2);
+  return amount;
 }
 
 function scaleNutrientAmount(amount: number, factor: string): number | null {

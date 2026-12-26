@@ -5,6 +5,12 @@ import type {
   JsonValue,
 } from '@vita/core';
 import { listUnits } from '@vita/units';
+import {
+  normalizeNutritionUnit,
+  readNutritionDisplayTier,
+  type NutritionFactsNutrient,
+} from '../../lib/nutrition-facts';
+import { foodLogPartialNutritionNote } from '../../lib/nutrition-partial';
 
 export const FOOD_LOG_ROUTE = '/food-log';
 
@@ -182,27 +188,28 @@ export function formatNutrient(nutrient: FoodLogNutrientTotal): string {
     Number.isInteger(nutrient.amount) || Math.abs(nutrient.amount) >= 10
       ? String(Math.round(nutrient.amount * 10) / 10)
       : String(Math.round(nutrient.amount * 100) / 100);
-  return `${amount} ${nutrient.unit}`;
+  return `${amount} ${normalizeNutritionUnit(nutrient.unit)}`;
+}
+
+export function foodLogFactsNutrients(
+  nutrients: readonly FoodLogNutrientTotal[],
+): NutritionFactsNutrient[] {
+  return nutrients.map((nutrient) => ({
+    code: nutrient.code,
+    name: nutrient.name,
+    unit: normalizeNutritionUnit(nutrient.unit),
+    displayTier: readNutritionDisplayTier(nutrient.displayTier),
+    parentCode: nutrient.parentCode,
+    displayOrder: nutrient.displayOrder,
+    amount: Number.isFinite(nutrient.amount) ? nutrient.amount : null,
+    partial: nutrient.status === 'partial',
+  }));
 }
 
 export function partialNutritionNote(
   totals: FoodLogTotalsResponse,
 ): string | null {
-  if (totals.status === 'complete') {
-    return null;
-  }
-  if (totals.status === 'missing') {
-    return 'Nutrition is missing for the entries on this day, so these totals are incomplete.';
-  }
-  const missing = totals.missingEntryIds.length;
-  const partial = totals.partialEntryIds.length;
-  if (missing > 0 && partial > 0) {
-    return 'Some entries are missing nutrition and others are only partly known, so these totals are partial.';
-  }
-  if (missing > 0) {
-    return 'Some entries have no nutrition data, so these totals are partial.';
-  }
-  return 'Some foods are missing nutrient amounts, so these totals are partial.';
+  return foodLogPartialNutritionNote(totals);
 }
 
 export function unitChoices(): SelectChoice[] {

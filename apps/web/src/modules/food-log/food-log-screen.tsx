@@ -26,6 +26,7 @@ import {
 import { ChevronLeft, ChevronRight, Plus, Utensils } from 'lucide-react';
 import { useEffect, useState, type ReactElement } from 'react';
 import { useModules } from '../../components/modules-context';
+import { NutritionFacts } from '../../components/nutrition-facts';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { usePageTitle } from '../../lib/page-title';
 import { useModuleWorkspace } from '../../lib/use-module-workspace';
@@ -34,8 +35,8 @@ import {
   entryLabel,
   entryMeasure,
   FOOD_LOG_ROUTE,
+  foodLogFactsNutrients,
   formatDayLabel,
-  formatNutrient,
   groupEntriesByTime,
   partialNutritionNote,
   utcToday,
@@ -431,29 +432,13 @@ export function FoodLogScreen({
           <Card title="Daily totals">
             {totals === undefined ? (
               <p className="text-muted">Totals are not available.</p>
-            ) : totals.nutrients.length === 0 ? (
-              <p className="text-muted">
-                No nutrition totals for this day yet.
-              </p>
             ) : (
-              <ul className="flex flex-col gap-2">
-                {totals.nutrients.map((nutrient) => (
-                  <li
-                    key={nutrient.code}
-                    className="flex items-baseline justify-between gap-3"
-                  >
-                    <span>{nutrient.name}</span>
-                    <span className="font-medium">
-                      {formatNutrient(nutrient)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {partialNote === null ? null : (
-              <p role="status" className="mt-3 text-sm text-warning">
-                {partialNote}
-              </p>
+              <NutritionFacts
+                nutrients={foodLogFactsNutrients(totals.nutrients)}
+                amountLabel="Daily total"
+                emptyMessage="No nutrition totals for this day yet."
+                partialNote={partialNote}
+              />
             )}
           </Card>
           <section aria-label="Food log entries" className="min-w-0">
@@ -511,10 +496,10 @@ export function FoodLogScreen({
                                 )}
                                 {entry.nutrition.status ===
                                 'complete' ? null : (
-                                  <p className="mt-1 text-sm text-warning">
+                                  <p className="mt-1 text-sm text-muted">
                                     {entry.nutrition.status === 'missing'
                                       ? 'Nutrition is missing for this entry.'
-                                      : 'Nutrition is partial for this entry.'}
+                                      : 'Nutrition is incomplete for this entry.'}
                                   </p>
                                 )}
                               </div>
