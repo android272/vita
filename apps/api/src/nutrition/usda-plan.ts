@@ -1,5 +1,14 @@
 import type { VolumeUnitId } from '@vita/units';
 import {
+  caloriePreference,
+  canonicalNutrientByCode,
+  canonicalNutrientByUsdaNbr,
+  isCalorieUsdaNbr,
+  normalizeNutrientUnit,
+  unmappedNutrientOrder,
+  type NutrientDisplayTier,
+} from './canonical-nutrients.js';
+import {
   isPositiveDecimal,
   normalizeDecimal,
   normalizeNutrientAmount,
@@ -40,7 +49,7 @@ export const USDA_KNOWN_DATA_TYPES = [
   'market_acquisition',
 ] as const;
 
-const NUTRIENT_CODE = /^[A-Z0-9][A-Z0-9._-]{0,63}$/;
+const NUTRIENT_CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const TEXT_MAX = 2000;
 
 /**
@@ -80,6 +89,11 @@ export interface PlannedNutrient {
   name: string;
   unit: string;
   usdaId: string;
+  displayTier: NutrientDisplayTier;
+  parentCode: string | null;
+  displayOrder: number;
+  /** Previous catalog codes this row replaces, including USDA nutrient numbers. */
+  legacyCodes: readonly string[];
 }
 
 export interface PlannedFoodNutrient {
@@ -159,10 +173,15 @@ export function buildUsdaTranslationPlan(
     });
   }
 
+  addParentNutrients(nutrientPlans);
+
   return {
-    nutrients: [...nutrientPlans.values()].sort((left, right) =>
-      left.code.localeCompare(right.code),
-    ),
+    nutrients: [...nutrientPlans.values()].sort((left, right) => {
+      if (left.displayOrder !== right.displayOrder) {
+        return left.displayOrder - right.displayOrder;
+      }
+      return left.code.localeCompare(right.code);
+    }),
     foods,
   };
 }
@@ -272,7 +291,11 @@ function nutrientsForFood(
   plans: Map<string, PlannedNutrient>,
 ): PlannedFoodNutrient[] {
   const used = new Set<string>();
+  const usedCalorieNbrs = new Set<string>();
   const planned: PlannedFoodNutrient[] = [];
+  let calorie: { preference: number; amount: string } | null = null;
+  let calorieIndex: number | null = null;
+
   for (const row of rows) {
     if (row.fdcId !== fdcId) {
       continue;
@@ -286,52 +309,141 @@ function nutrientsForFood(
         `USDA food ${fdcId} nutrient_id "${row.nutrientId}" was not in nutrient.csv.`,
       );
     }
-    const code = nutrientCode(definition);
+    const sourceNbr = sourceNutrientNbr(definition);
     const amount = nutrientAmount(
       row.amount,
-      `USDA food ${fdcId} nutrient ${code} amount`,
+      `USDA food ${fdcId} nutrient ${sourceNbr} amount`,
     );
     if (amount === null) {
       continue;
     }
-    if (used.has(code)) {
-      throw new NutritionIngestionError(
-        `USDA food ${fdcId} lists nutrient ${code} more than once.`,
-      );
-    }
-    used.add(code);
-    const existing = plans.get(code);
-    const next: PlannedNutrient = {
-      code,
-      name: boundedText(
-        definition.name,
-        `USDA nutrient ${definition.usdaId} name`,
-      ),
-      unit: boundedText(
-        definition.unitName,
-        `USDA nutrient ${definition.usdaId} unit`,
-      ),
-      usdaId: definition.usdaId,
-    };
-    if (existing !== undefined) {
-      if (existing.name !== next.name || existing.unit !== next.unit) {
+    if (
+      definition.nutrientNbr !== null &&
+      isCalorieUsdaNbr(definition.nutrientNbr)
+    ) {
+      if (usedCalorieNbrs.has(definition.nutrientNbr)) {
         throw new NutritionIngestionError(
-          `USDA nutrient ${code} is defined as both ${existing.name} (${existing.unit}) and ${next.name} (${next.unit}).`,
+          `USDA food ${fdcId} lists nutrient ${definition.nutrientNbr} more than once.`,
         );
       }
-    } else {
-      plans.set(code, next);
+      usedCalorieNbrs.add(definition.nutrientNbr);
+      rememberNutrient(plans, plannedNutrient(definition));
+      if (calorieIndex === null) {
+        calorieIndex = planned.length;
+      }
+      const preference = caloriePreference(definition.nutrientNbr);
+      if (calorie === null || preference < calorie.preference) {
+        calorie = { preference, amount };
+      }
+      continue;
     }
-    planned.push({ code, amountPer100g: amount });
+    const next = plannedNutrient(definition);
+    if (used.has(next.code)) {
+      throw new NutritionIngestionError(
+        `USDA food ${fdcId} lists nutrient ${next.code} more than once.`,
+      );
+    }
+    used.add(next.code);
+    rememberNutrient(plans, next);
+    planned.push({ code: next.code, amountPer100g: amount });
+  }
+
+  if (calorie !== null) {
+    planned.splice(calorieIndex ?? planned.length, 0, {
+      code: 'calories',
+      amountPer100g: calorie.amount,
+    });
   }
   return planned;
 }
 
-function nutrientCode(definition: UsdaNutrientRow): string {
-  const raw =
+function plannedNutrient(definition: UsdaNutrientRow): PlannedNutrient {
+  const mapped =
     definition.nutrientNbr === null
-      ? `FDC-${definition.usdaId}`
-      : definition.nutrientNbr.toUpperCase();
+      ? undefined
+      : canonicalNutrientByUsdaNbr(definition.nutrientNbr);
+  if (mapped !== undefined) {
+    return {
+      code: mapped.code,
+      name: mapped.name,
+      unit: mapped.unit,
+      usdaId: definition.usdaId,
+      displayTier: mapped.displayTier,
+      parentCode: mapped.parentCode,
+      displayOrder: mapped.displayOrder,
+      legacyCodes: mapped.usdaNbrs,
+    };
+  }
+  const code = nutrientCode(definition);
+  return {
+    code,
+    name: boundedText(
+      definition.name,
+      `USDA nutrient ${definition.usdaId} name`,
+    ),
+    unit: boundedText(
+      normalizeNutrientUnit(definition.unitName),
+      `USDA nutrient ${definition.usdaId} unit`,
+    ),
+    usdaId: definition.usdaId,
+    displayTier: 'detailed',
+    parentCode: null,
+    displayOrder: unmappedNutrientOrder(definition.rank, code),
+    legacyCodes:
+      definition.nutrientNbr === null ? [] : [definition.nutrientNbr],
+  };
+}
+
+function rememberNutrient(
+  plans: Map<string, PlannedNutrient>,
+  next: PlannedNutrient,
+): void {
+  const existing = plans.get(next.code);
+  if (existing === undefined) {
+    plans.set(next.code, next);
+    return;
+  }
+  if (existing.name !== next.name || existing.unit !== next.unit) {
+    throw new NutritionIngestionError(
+      `USDA nutrient ${next.code} is defined as both ${existing.name} (${existing.unit}) and ${next.name} (${next.unit}).`,
+    );
+  }
+}
+
+function addParentNutrients(plans: Map<string, PlannedNutrient>): void {
+  const pending = [...plans.values()];
+  for (const nutrient of pending) {
+    let parentCode = nutrient.parentCode;
+    while (parentCode !== null) {
+      if (!plans.has(parentCode)) {
+        const parent = canonicalNutrientByCode(parentCode);
+        if (parent === undefined) {
+          throw new NutritionIngestionError(
+            `Canonical nutrient ${nutrient.code} names unknown parent ${parentCode}.`,
+          );
+        }
+        plans.set(parent.code, {
+          code: parent.code,
+          name: parent.name,
+          unit: parent.unit,
+          usdaId: parent.code,
+          displayTier: parent.displayTier,
+          parentCode: parent.parentCode,
+          displayOrder: parent.displayOrder,
+          legacyCodes: parent.usdaNbrs,
+        });
+      }
+      parentCode = plans.get(parentCode)?.parentCode ?? null;
+    }
+  }
+}
+
+function sourceNutrientNbr(definition: UsdaNutrientRow): string {
+  return definition.nutrientNbr ?? `FDC-${definition.usdaId}`;
+}
+
+function nutrientCode(definition: UsdaNutrientRow): string {
+  const raw = sourceNutrientNbr(definition);
   if (!NUTRIENT_CODE.test(raw)) {
     throw new NutritionIngestionError(
       `USDA nutrient ${definition.usdaId} nutrient_nbr "${definition.nutrientNbr ?? ''}" cannot be a Vita nutrient code.`,

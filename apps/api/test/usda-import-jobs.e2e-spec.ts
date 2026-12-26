@@ -108,7 +108,7 @@ describe('USDA import job', () => {
         where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
       });
       await prisma.nutrient.deleteMany({
-        where: { code: { in: ['203', '208'] } },
+        where: { code: { in: ['203', '208', 'calories', 'protein'] } },
       });
       await prisma.nutritionImport.deleteMany({
         where: { datasetVersion: { startsWith: VERSION } },

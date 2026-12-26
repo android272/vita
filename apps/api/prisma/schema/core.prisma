@@ -493,16 +493,31 @@ model Food {
   @@index([searchVector], map: "Food_searchVector_idx", type: Gin)
 }
 
+/// Display group for a nutrient. `core` is the Nutrition Facts panel.
+/// `vitamin_mineral` is vitamins and minerals. `detailed` is everything else.
+enum NutrientDisplayTier {
+  core
+  vitamin_mineral
+  detailed
+}
+
 /// Instance-wide nutrient reference. No householdId and no deletedAt.
 /// `unit` is the unit of FoodNutrient.amountPer100g (g, kcal, mg), not a food portion unit.
+/// `parentCode` names another Nutrient.code for compound groupings. It is not a foreign key.
 model Nutrient {
-  id        String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code      String         @unique
-  name      String
-  unit      String
-  createdAt DateTime       @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime       @updatedAt @db.Timestamptz(6)
-  foods     FoodNutrient[]
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code         String              @unique
+  name         String
+  unit         String
+  displayTier  NutrientDisplayTier @default(detailed)
+  parentCode   String?
+  displayOrder Int                 @default(100000)
+  createdAt    DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime            @updatedAt @db.Timestamptz(6)
+  foods        FoodNutrient[]
+
+  @@index([displayOrder])
+  @@index([parentCode])
 }
 
 /// Amount of one nutrient in 100 g of a food. Absent rows mean the food has no nutrition data.

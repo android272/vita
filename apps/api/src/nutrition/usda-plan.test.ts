@@ -14,8 +14,26 @@ describe('USDA translation plan', () => {
       '167512',
     ]);
     expect(plan.nutrients).toEqual([
-      { code: '203', name: 'Protein', unit: 'G', usdaId: '1003' },
-      { code: '208', name: 'Energy', unit: 'KCAL', usdaId: '1008' },
+      {
+        code: 'calories',
+        name: 'Calories',
+        unit: 'kcal',
+        usdaId: '1008',
+        displayTier: 'core',
+        parentCode: null,
+        displayOrder: 10,
+        legacyCodes: ['208', '957', '958'],
+      },
+      {
+        code: 'protein',
+        name: 'Protein',
+        unit: 'g',
+        usdaId: '1003',
+        displayTier: 'core',
+        parentCode: null,
+        displayOrder: 60,
+        legacyCodes: ['203'],
+      },
     ]);
     const hummus = plan.foods[0];
     expect(hummus).toMatchObject({
@@ -25,8 +43,8 @@ describe('USDA translation plan', () => {
       brand: null,
     });
     expect(hummus?.nutrients).toEqual([
-      { code: '208', amountPer100g: '166' },
-      { code: '203', amountPer100g: '7.9' },
+      { code: 'calories', amountPer100g: '166' },
+      { code: 'protein', amountPer100g: '7.9' },
     ]);
     expect(hummus?.portions).toEqual([
       {
@@ -103,8 +121,8 @@ describe('USDA translation plan', () => {
       includeBranded: false,
     });
     expect(plan.foods[0]?.nutrients).toEqual([
-      { code: '208', amountPer100g: '0.000563' },
-      { code: '203', amountPer100g: '15.651163' },
+      { code: 'calories', amountPer100g: '0.000563' },
+      { code: 'protein', amountPer100g: '15.651163' },
     ]);
   });
 
@@ -139,4 +157,171 @@ describe('USDA translation plan', () => {
       }),
     ).toThrow(/gram_weight/);
   });
+
+  it('prefers USDA 208 calories, then 957, then 958, without Atwater rows', () => {
+    const only208 = caloriePlan({
+      nutrients: ['1008,Energy,KCAL,208,300'],
+      amounts: ['1,321358,1008,166,1,1,,,,,'],
+    });
+    expect(only208.foods[0]?.nutrients).toEqual([
+      { code: 'calories', amountPer100g: '166' },
+    ]);
+    expect(only208.nutrients.map((row) => row.code)).toEqual(['calories']);
+
+    const fallback957 = caloriePlan({
+      nutrients: [
+        '2047,Energy (Atwater General Factors),KCAL,957,280',
+        '2048,Energy (Atwater Specific Factors),KCAL,958,290',
+      ],
+      amounts: ['1,321358,2048,90,1,1,,,,,', '2,321358,2047,80,1,1,,,,,'],
+    });
+    expect(fallback957.foods[0]?.nutrients).toEqual([
+      { code: 'calories', amountPer100g: '80' },
+    ]);
+    expect(fallback957.nutrients.map((row) => row.code)).toEqual(['calories']);
+
+    const fallback958 = caloriePlan({
+      nutrients: ['2048,Energy (Atwater Specific Factors),KCAL,958,290'],
+      amounts: ['1,321358,2048,70,1,1,,,,,'],
+    });
+    expect(fallback958.foods[0]?.nutrients).toEqual([
+      { code: 'calories', amountPer100g: '70' },
+    ]);
+
+    const prefer208 = caloriePlan({
+      nutrients: [
+        '1008,Energy,KCAL,208,300',
+        '2047,Energy (Atwater General Factors),KCAL,957,280',
+        '2048,Energy (Atwater Specific Factors),KCAL,958,290',
+      ],
+      amounts: [
+        '1,321358,2047,80,1,1,,,,,',
+        '2,321358,1008,166,1,1,,,,,',
+        '3,321358,2048,70,1,1,,,,,',
+      ],
+    });
+    expect(prefer208.foods[0]?.nutrients).toEqual([
+      { code: 'calories', amountPer100g: '166' },
+    ]);
+    expect(prefer208.nutrients).toHaveLength(1);
+  });
+
+  it('keeps retinol and beta-carotene as separate rows under Vitamin A (RAE)', () => {
+    const files = usdaFixtureFiles();
+    files['food.csv'] = [
+      'fdc_id,data_type,description,food_category_id,publication_date',
+      '321358,foundation_food,"Hummus, commercial",16,2019-04-01',
+    ].join('\n');
+    files['nutrient.csv'] = [
+      'id,name,unit_name,nutrient_nbr,rank',
+      '1105,Retinol,UG,319,7430',
+      '1107,"Carotene, beta",UG,321,7440',
+    ].join('\n');
+    files['food_nutrient.csv'] = [
+      'id,fdc_id,nutrient_id,amount,data_points,derivation_id,min,max,median,footnote,min_year_acquired',
+      '1,321358,1105,12,1,1,,,,,',
+      '2,321358,1107,34,1,1,,,,,',
+    ].join('\n');
+    files['food_portion.csv'] = [
+      'id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight,data_points,footnote,min_year_acquired',
+      '10,321358,1,2.0,1001,,,33.90,21,,',
+    ].join('\n');
+    delete files['branded_food.csv'];
+    const plan = buildUsdaTranslationPlan(parseUsdaFiles(files), {
+      includeBranded: false,
+    });
+    expect(plan.foods[0]?.nutrients).toEqual([
+      { code: 'retinol', amountPer100g: '12' },
+      { code: 'beta_carotene', amountPer100g: '34' },
+    ]);
+    expect(plan.nutrients.map((row) => row.code)).toEqual([
+      'vitamin_a_rae',
+      'retinol',
+      'beta_carotene',
+    ]);
+    expect(plan.nutrients.find((row) => row.code === 'retinol')).toMatchObject({
+      name: 'Retinol (preformed)',
+      unit: 'mcg',
+      displayTier: 'detailed',
+      parentCode: 'vitamin_a_rae',
+    });
+    expect(
+      plan.nutrients.find((row) => row.code === 'beta_carotene'),
+    ).toMatchObject({
+      name: 'Beta-carotene',
+      unit: 'mcg',
+      parentCode: 'vitamin_a_rae',
+    });
+    expect(
+      plan.nutrients.find((row) => row.code === 'vitamin_a_rae'),
+    ).toMatchObject({
+      name: 'Vitamin A (RAE)',
+      unit: 'mcg',
+      displayTier: 'vitamin_mineral',
+    });
+  });
+
+  it('keeps unmapped USDA nutrients with normalized units and the detailed tier', () => {
+    const files = usdaFixtureFiles();
+    files['food.csv'] = [
+      'fdc_id,data_type,description,food_category_id,publication_date',
+      '321358,foundation_food,"Hummus, commercial",16,2019-04-01',
+    ].join('\n');
+    files['nutrient.csv'] = [
+      'id,name,unit_name,nutrient_nbr,rank',
+      '1001,Solids,G,201,200',
+    ].join('\n');
+    files['food_nutrient.csv'] = [
+      'id,fdc_id,nutrient_id,amount,data_points,derivation_id,min,max,median,footnote,min_year_acquired',
+      '1,321358,1001,40.5,1,1,,,,,',
+    ].join('\n');
+    files['food_portion.csv'] = [
+      'id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight,data_points,footnote,min_year_acquired',
+    ].join('\n');
+    delete files['branded_food.csv'];
+    const plan = buildUsdaTranslationPlan(parseUsdaFiles(files), {
+      includeBranded: false,
+    });
+    expect(plan.foods[0]?.nutrients).toEqual([
+      { code: '201', amountPer100g: '40.5' },
+    ]);
+    expect(plan.nutrients).toEqual([
+      {
+        code: '201',
+        name: 'Solids',
+        unit: 'g',
+        usdaId: '1001',
+        displayTier: 'detailed',
+        parentCode: null,
+        displayOrder: 20200,
+        legacyCodes: ['201'],
+      },
+    ]);
+  });
 });
+
+function caloriePlan(input: {
+  nutrients: string[];
+  amounts: string[];
+}): ReturnType<typeof buildUsdaTranslationPlan> {
+  const files = usdaFixtureFiles();
+  files['food.csv'] = [
+    'fdc_id,data_type,description,food_category_id,publication_date',
+    '321358,foundation_food,"Hummus, commercial",16,2019-04-01',
+  ].join('\n');
+  files['nutrient.csv'] = [
+    'id,name,unit_name,nutrient_nbr,rank',
+    ...input.nutrients,
+  ].join('\n');
+  files['food_nutrient.csv'] = [
+    'id,fdc_id,nutrient_id,amount,data_points,derivation_id,min,max,median,footnote,min_year_acquired',
+    ...input.amounts,
+  ].join('\n');
+  files['food_portion.csv'] = [
+    'id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight,data_points,footnote,min_year_acquired',
+  ].join('\n');
+  delete files['branded_food.csv'];
+  return buildUsdaTranslationPlan(parseUsdaFiles(files), {
+    includeBranded: false,
+  });
+}

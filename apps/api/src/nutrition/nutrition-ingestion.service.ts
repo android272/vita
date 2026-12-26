@@ -340,31 +340,38 @@ async function upsertNutrients(
   if (planned.length === 0) {
     return ids;
   }
+  const lookupCodes = [
+    ...new Set(
+      planned.flatMap((nutrient) => [nutrient.code, ...nutrient.legacyCodes]),
+    ),
+  ];
   const existing = await tx.nutrient.findMany({
-    where: { code: { in: planned.map((nutrient) => nutrient.code) } },
+    where: { code: { in: lookupCodes } },
   });
-  const byCode = new Map(existing.map((nutrient) => [nutrient.code, nutrient]));
+  const byCode = new Map(
+    existing.map((nutrient) => [
+      nutrient.code,
+      { id: nutrient.id, code: nutrient.code },
+    ]),
+  );
   const toCreate: PlannedNutrient[] = [];
   for (const nutrient of planned) {
-    const found = byCode.get(nutrient.code);
-    if (found === undefined) {
+    const survivor = await resolveNutrientRow(tx, nutrient, byCode);
+    if (survivor === undefined) {
       toCreate.push(nutrient);
       continue;
     }
-    if (found.name !== nutrient.name || found.unit !== nutrient.unit) {
-      throw new NutritionIngestionError(
-        `Nutrient ${nutrient.code} is already defined as ${found.name} (${found.unit}). USDA nutrient ${nutrient.usdaId} is ${nutrient.name} (${nutrient.unit}).`,
-      );
-    }
-    ids.set(nutrient.code, found.id);
+    await tx.nutrient.update({
+      where: { id: survivor.id },
+      data: nutrientWrite(nutrient),
+    });
+    ids.set(nutrient.code, survivor.id);
+    byCode.delete(survivor.code);
+    byCode.set(nutrient.code, { ...survivor, code: nutrient.code });
   }
   await createChunks(toCreate, async (data) => {
     const created = await tx.nutrient.createManyAndReturn({
-      data: data.map((nutrient) => ({
-        code: nutrient.code,
-        name: nutrient.name,
-        unit: nutrient.unit,
-      })),
+      data: data.map((nutrient) => nutrientWrite(nutrient)),
       select: { id: true, code: true },
     });
     for (const nutrient of created) {
@@ -372,6 +379,89 @@ async function upsertNutrients(
     }
   });
   return ids;
+}
+
+function nutrientWrite(nutrient: PlannedNutrient): {
+  code: string;
+  name: string;
+  unit: string;
+  displayTier: PlannedNutrient['displayTier'];
+  parentCode: string | null;
+  displayOrder: number;
+} {
+  return {
+    code: nutrient.code,
+    name: nutrient.name,
+    unit: nutrient.unit,
+    displayTier: nutrient.displayTier,
+    parentCode: nutrient.parentCode,
+    displayOrder: nutrient.displayOrder,
+  };
+}
+
+async function resolveNutrientRow(
+  tx: Prisma.TransactionClient,
+  nutrient: PlannedNutrient,
+  byCode: Map<
+    string,
+    {
+      id: string;
+      code: string;
+    }
+  >,
+): Promise<{ id: string; code: string } | undefined> {
+  const matches: { id: string; code: string }[] = [];
+  const canonical = byCode.get(nutrient.code);
+  if (canonical !== undefined) {
+    matches.push(canonical);
+  }
+  for (const legacy of nutrient.legacyCodes) {
+    if (legacy === nutrient.code) {
+      continue;
+    }
+    const found = byCode.get(legacy);
+    if (found !== undefined && !matches.some((row) => row.id === found.id)) {
+      matches.push(found);
+    }
+  }
+  if (matches.length === 0) {
+    return undefined;
+  }
+  const survivor = matches[0];
+  if (survivor === undefined) {
+    return undefined;
+  }
+  for (const extra of matches.slice(1)) {
+    await mergeNutrientRows(tx, survivor.id, extra.id);
+    byCode.delete(extra.code);
+  }
+  return survivor;
+}
+
+async function mergeNutrientRows(
+  tx: Prisma.TransactionClient,
+  survivorId: string,
+  extraId: string,
+): Promise<void> {
+  const extras = await tx.foodNutrient.findMany({
+    where: { nutrientId: extraId },
+  });
+  for (const row of extras) {
+    const existing = await tx.foodNutrient.findUnique({
+      where: {
+        foodId_nutrientId: { foodId: row.foodId, nutrientId: survivorId },
+      },
+    });
+    if (existing === null) {
+      await tx.foodNutrient.update({
+        where: { id: row.id },
+        data: { nutrientId: survivorId },
+      });
+    } else {
+      await tx.foodNutrient.delete({ where: { id: row.id } });
+    }
+  }
+  await tx.nutrient.delete({ where: { id: extraId } });
 }
 
 async function upsertFoods(

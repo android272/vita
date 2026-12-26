@@ -8,12 +8,12 @@ Imports use the three layers in [DESIGN.md](../DESIGN.md) section 7.1: staging i
 
 All four models live in `apps/api/prisma/schema/core.prisma`. The catalog is Core data. A module does not get its own food table. The migration is in `apps/api/prisma/migrations`, applied by the single Core runner.
 
-| Model          | Scope                                                          | Role                                                                                                                |
-| -------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `Food`         | Household for `USER`. Instance-wide for `USDA_FDC` and `VITA`. | One catalog item. Not every row is edible, and a row does not need nutrition.                                       |
-| `Nutrient`     | Instance                                                       | Reference row: `code`, `name`, and the unit of the amount (`g`, `kcal`, `mg`). No `householdId` and no `deletedAt`. |
-| `FoodNutrient` | Follows the food                                               | Links one food to one nutrient with `amountPer100g` (`DECIMAL(16, 6)`).                                             |
-| `FoodPortion`  | Follows the food                                               | `description`, `gramWeight` in grams, and optional `volumeAmount` plus `volumeUnit`.                                |
+| Model          | Scope                                                          | Role                                                                                                                                                                         |
+| -------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Food`         | Household for `USER`. Instance-wide for `USDA_FDC` and `VITA`. | One catalog item. Not every row is edible, and a row does not need nutrition.                                                                                                |
+| `Nutrient`     | Instance                                                       | Reference row: `code`, `name`, unit of the amount (`g`, `kcal`, `mg`, `mcg`), `displayTier`, optional `parentCode`, and `displayOrder`. No `householdId` and no `deletedAt`. |
+| `FoodNutrient` | Follows the food                                               | Links one food to one nutrient with `amountPer100g` (`DECIMAL(16, 6)`).                                                                                                      |
+| `FoodPortion`  | Follows the food                                               | `description`, `gramWeight` in grams, and optional `volumeAmount` plus `volumeUnit`.                                                                                         |
 
 `Food` columns:
 
