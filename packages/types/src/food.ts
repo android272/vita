@@ -1,3 +1,5 @@
+import type { NutrientDisplayTier } from './nutrient.js';
+
 /**
  * Shared household food catalog, including instance-wide imported foods.
  * `category` is free-form text. A food may omit nutrients and portions.
@@ -19,6 +21,10 @@ export interface FoodNutrientAmount {
   name: string;
   unit: string;
   amountPer100g: string;
+  /** Present on catalog reads after the nutrient taxonomy landed. */
+  displayTier?: NutrientDisplayTier;
+  parentCode?: string | null;
+  displayOrder?: number;
 }
 
 /**

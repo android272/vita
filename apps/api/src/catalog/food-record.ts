@@ -12,6 +12,9 @@ export interface StoredNutrientAmount {
     code: string;
     name: string;
     unit: string;
+    displayTier?: 'core' | 'vitamin_mineral' | 'detailed';
+    parentCode?: string | null;
+    displayOrder?: number;
   };
 }
 
@@ -56,6 +59,9 @@ export function toFoodRecord(food: StoredFood): FoodRecord {
       name: row.nutrient.name,
       unit: row.nutrient.unit,
       amountPer100g: decimalToApi(row.amountPer100g),
+      displayTier: row.nutrient.displayTier,
+      parentCode: row.nutrient.parentCode ?? null,
+      displayOrder: row.nutrient.displayOrder,
     })),
     portions: food.portions.map((row) => ({
       id: row.id,

@@ -1,4 +1,5 @@
 import type { FileAssetStatus } from './file-asset.js';
+import type { NutrientDisplayTier } from './nutrient.js';
 
 /**
  * Photo on a recipe response.
@@ -138,6 +139,9 @@ export interface RecipeNutrientTotal {
   amount: number;
   status: RecipeNutritionStatus;
   excludedIngredientIds: string[];
+  displayTier: NutrientDisplayTier;
+  parentCode: string | null;
+  displayOrder: number;
 }
 
 /** One recipe line in a nutrition response, including lines that were not used. */

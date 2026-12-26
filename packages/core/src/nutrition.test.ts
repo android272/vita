@@ -323,7 +323,7 @@ describe('calculateRecipeNutrition volume', () => {
       'MISSING_VOLUME_CONVERSION',
     ]);
     expect(result.issues[0]?.message).toBe(
-      'Ingredient "oil" (Olive oil) unit "mL" cannot be converted to grams. No FoodPortion supplies a volume or a matching portion weight, and the food has no density in grams per milliliter.',
+      'Ingredient "Olive oil" unit "mL" cannot be converted to grams. No FoodPortion supplies a volume or a matching portion weight, and the food has no density in grams per milliliter.',
     );
   });
 
@@ -340,7 +340,7 @@ describe('calculateRecipeNutrition volume', () => {
         ingredientId: 'oil',
         foodId: 'oil',
         message:
-          'Ingredient "oil" (Oil) density must be a finite number of grams per milliliter greater than zero, received 0.',
+          'Ingredient "Oil" density must be a finite number of grams per milliliter greater than zero, received 0.',
       }),
     ]);
   });
@@ -398,7 +398,7 @@ describe('calculateRecipeNutrition volume', () => {
     expect(result.issues[0]).toMatchObject({
       code: 'INVALID_PORTION',
       message:
-        'Ingredient "stock" (Stock) FoodPortion "scoop" has volume unit "hands", which is not a volume unit.',
+        'Ingredient "Stock" FoodPortion "scoop" has volume unit "hands", which is not a volume unit.',
     });
   });
 });
@@ -493,7 +493,7 @@ describe('calculateRecipeNutrition count and portion', () => {
         ingredientId: 'garlic',
         foodId: 'garlic',
         message:
-          'Ingredient "garlic" (Garlic) unit "clove" does not match a FoodPortion, so that count cannot be converted to grams.',
+          'Ingredient "Garlic" unit "clove" does not match a FoodPortion, so that count cannot be converted to grams.',
       }),
     ]);
   });
@@ -532,7 +532,7 @@ describe('calculateRecipeNutrition count and portion', () => {
     expect(result.issues[0]).toMatchObject({
       code: 'INVALID_PORTION',
       message:
-        'Ingredient "garlic" (Garlic) FoodPortion "clove" has gram weight "nope", which must be a finite number greater than zero.',
+        'Ingredient "Garlic" FoodPortion "clove" has gram weight "nope", which must be a finite number greater than zero.',
     });
     expect(result.perRecipe).toEqual([]);
   });
@@ -767,7 +767,7 @@ describe('calculateRecipeNutrition partial results', () => {
           code: 'INVALID_QUANTITY',
           ingredientId: 'flour',
           foodId: 'flour',
-          message: `Ingredient "flour" (Flour) quantity must be a finite number greater than zero, received ${received}.`,
+          message: `Ingredient "Flour" quantity must be a finite number greater than zero, received ${received}.`,
         }),
       ]);
     },
@@ -884,7 +884,7 @@ describe('calculateRecipeNutrition partial results', () => {
       {
         code: 'MISSING_NUTRIENT',
         message:
-          'Ingredient "butter" (Butter) is missing nutrient PROCNT (Protein), so that total does not include this ingredient.',
+          'Ingredient "Butter" is missing Protein, so that total does not include this ingredient.',
         ingredientId: 'butter',
         foodId: 'butter',
         nutrientCode: 'PROCNT',
@@ -909,7 +909,7 @@ describe('calculateRecipeNutrition partial results', () => {
     expect(result.issues[0]).toMatchObject({
       code: 'MISSING_NUTRIENTS',
       message:
-        'Ingredient "salt" (Salt) food "Salt" has no nutrient amounts, so its nutrition cannot be included.',
+        'Ingredient "Salt" has no nutrient amounts, so its nutrition cannot be included.',
     });
   });
 
@@ -1014,8 +1014,129 @@ describe('calculateRecipeNutrition partial results', () => {
 
     expect(result.status).toBe('complete');
     expect(result.perRecipe).toEqual([
-      nutrient('PROCNT', 'Protein', 'g', 15, 'complete', []),
+      nutrient('procnt', 'Protein', 'g', 15, 'complete', []),
     ]);
+  });
+
+  it('does not warn when an ingredient lacks a detailed or vitamin nutrient', () => {
+    const result = calculateRecipeNutrition({
+      foods: [
+        {
+          id: 'beef',
+          name: 'Ground beef',
+          nutrients: [
+            {
+              ...nutrientInput('calories', 'Calories', 'kcal', 250),
+              displayTier: 'core',
+            },
+            {
+              ...nutrientInput('protein', 'Protein', 'g', 20),
+              displayTier: 'core',
+            },
+          ],
+        },
+        {
+          id: 'sugar',
+          name: 'Sugar',
+          nutrients: [
+            {
+              ...nutrientInput('calories', 'Calories', 'kcal', 400),
+              displayTier: 'core',
+            },
+            {
+              ...nutrientInput('protein', 'Protein', 'g', 0),
+              displayTier: 'core',
+            },
+            {
+              ...nutrientInput('sucrose', 'Sucrose', 'g', 100),
+              displayTier: 'detailed',
+            },
+            {
+              ...nutrientInput('vitamin_c', 'Vitamin C', 'mg', 0),
+              displayTier: 'vitamin_mineral',
+            },
+          ],
+        },
+      ],
+      ingredients: [
+        { id: 'beef', foodId: 'beef', quantity: 100, unit: 'g', name: 'beef' },
+        {
+          id: 'sugar',
+          foodId: 'sugar',
+          quantity: 10,
+          unit: 'g',
+          name: 'sugar',
+        },
+      ],
+      servings: 1,
+    });
+
+    expect(result.status).toBe('complete');
+    expect(result.issues).toEqual([]);
+    expect(result.ingredients.map((line) => line.status)).toEqual([
+      'calculated',
+      'calculated',
+    ]);
+    expect(
+      result.perRecipe.find((total) => total.code === 'sucrose'),
+    ).toMatchObject({
+      amount: 10,
+      status: 'partial',
+      excludedIngredientIds: ['beef'],
+    });
+  });
+
+  it('summarizes missing core nutrients by ingredient and uses readable names', () => {
+    const result = calculateRecipeNutrition({
+      foods: [
+        {
+          id: 'flour-id',
+          name: 'Flour',
+          nutrients: [
+            nutrientInput('calories', 'Calories', 'kcal', 360),
+            nutrientInput('protein', 'Protein', 'g', 10),
+          ],
+        },
+        {
+          id: 'butter-id',
+          name: 'Butter',
+          nutrients: [nutrientInput('calories', 'Calories', 'kcal', 700)],
+        },
+      ],
+      ingredients: [
+        {
+          id: '7aac1a43-1111-4111-8111-111111111111',
+          foodId: 'flour-id',
+          quantity: 100,
+          unit: 'g',
+          name: 'flour',
+        },
+        {
+          id: '7aac1a43-2222-4222-8222-222222222222',
+          foodId: 'butter-id',
+          quantity: 50,
+          unit: 'g',
+          name: 'butter',
+        },
+      ],
+      servings: 1,
+    });
+
+    expect(result.status).toBe('partial');
+    expect(result.issues).toEqual([
+      {
+        code: 'MISSING_NUTRIENT',
+        message:
+          'Ingredient "butter" is missing Protein, so that total does not include this ingredient.',
+        ingredientId: '7aac1a43-2222-4222-8222-222222222222',
+        foodId: 'butter-id',
+        nutrientCode: 'protein',
+      },
+    ]);
+    expect(result.issues[0]?.message).not.toMatch(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
+    );
+    expect(result.issues[0]?.message).not.toMatch(/\b210\b/);
   });
 
   it('reports a missing food and a duplicate food without choosing a row', () => {
@@ -1039,8 +1160,8 @@ describe('calculateRecipeNutrition partial results', () => {
       'MISSING_FOOD',
     ]);
     expect(result.issues[0]?.message).toContain('does not pick a row');
-    expect(result.issues[1]?.message).toContain('was not in the foods');
-    expect(result.issues[2]?.message).toContain('missing a food id');
+    expect(result.issues[1]?.message).toContain('has no readable Food');
+    expect(result.issues[2]?.message).toContain('missing a Food link');
   });
 
   it('reports a length and an unknown unit', () => {
@@ -1051,10 +1172,10 @@ describe('calculateRecipeNutrition partial results', () => {
 
     expect(result.perRecipe).toEqual([]);
     expect(result.issues[0]?.message).toBe(
-      'Ingredient "length" (Noodle) unit "cm" is a length and cannot be converted to grams.',
+      'Ingredient "Noodle" unit "cm" is a length and cannot be converted to grams.',
     );
     expect(result.issues[1]?.message).toBe(
-      'Ingredient "unknown" (Noodle) unit "handful" is not a known unit and does not match a FoodPortion.',
+      'Ingredient "Noodle" unit "handful" is not a known unit and does not match a FoodPortion.',
     );
   });
 

@@ -487,6 +487,18 @@ export {
   type UpdateFoodInput,
 } from './food.js';
 export {
+  DEFAULT_NUTRIENT_DISPLAY,
+  NUTRIENT_DISPLAY_TIERS,
+  compareNutrientDisplay,
+  isCoreNutrientCode,
+  isCoreWarningNutrient,
+  isNutrientDisplayTier,
+  isUsdaNutrientNumber,
+  readNutrientDisplayMetadata,
+  type NutrientDisplayMetadata,
+  type NutrientDisplayTier,
+} from './nutrient.js';
+export {
   FOOD_LOG_NUTRITION_SOURCES,
   FOOD_LOG_NUTRITION_STATUSES,
   type FoodLogEntryResponse,

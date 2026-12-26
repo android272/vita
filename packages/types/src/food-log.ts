@@ -1,4 +1,5 @@
 import type { FileAssetStatus } from './file-asset.js';
+import type { NutrientDisplayTier } from './nutrient.js';
 
 /**
  * Photo on a food log response.
@@ -53,6 +54,9 @@ export interface FoodLogNutrientTotal {
   unit: string;
   amount: number;
   status: 'complete' | 'partial';
+  displayTier: NutrientDisplayTier;
+  parentCode: string | null;
+  displayOrder: number;
 }
 
 /**

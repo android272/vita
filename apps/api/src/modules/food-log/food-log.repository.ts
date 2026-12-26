@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import type { FoodLogNutritionSnapshot } from '@vita/types';
+import {
+  readNutrientDisplayMetadata,
+  type FoodLogNutritionSnapshot,
+  type FoodLogNutrientTotal,
+} from '@vita/types';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { whereNotDeleted } from '../../repository/where-active.js';
@@ -251,7 +255,31 @@ function readSnapshot(value: Prisma.JsonValue): FoodLogNutritionSnapshot {
   return {
     status,
     source,
-    nutrients: record.nutrients as FoodLogNutritionSnapshot['nutrients'],
+    nutrients: record.nutrients.map(readNutrientTotal),
     issues: record.issues as FoodLogNutritionSnapshot['issues'],
+  };
+}
+
+function readNutrientTotal(value: unknown): FoodLogNutrientTotal {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Food log nutrition snapshot could not be read.');
+  }
+  const nutrient = value as Record<string, unknown>;
+  if (
+    typeof nutrient.code !== 'string' ||
+    typeof nutrient.name !== 'string' ||
+    typeof nutrient.unit !== 'string' ||
+    typeof nutrient.amount !== 'number' ||
+    (nutrient.status !== 'complete' && nutrient.status !== 'partial')
+  ) {
+    throw new Error('Food log nutrition snapshot could not be read.');
+  }
+  return {
+    code: nutrient.code,
+    name: nutrient.name,
+    unit: nutrient.unit,
+    amount: nutrient.amount,
+    status: nutrient.status,
+    ...readNutrientDisplayMetadata(nutrient),
   };
 }

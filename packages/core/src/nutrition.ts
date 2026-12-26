@@ -14,6 +14,8 @@ import {
   type VolumeUnitId,
 } from '@vita/units';
 
+type NutrientDisplayTier = 'core' | 'vitamin_mineral' | 'detailed';
+
 /**
  * Pure recipe nutrition totals.
  *
@@ -70,6 +72,7 @@ export interface NutritionNutrientInput {
   readonly name: string;
   readonly unit: string;
   readonly amountPer100g: string | number;
+  readonly displayTier?: NutrientDisplayTier;
 }
 
 /**
@@ -107,6 +110,8 @@ export interface NutritionIngredientInput {
   readonly foodId: string;
   readonly quantity: string | number;
   readonly unit: string;
+  /** Readable ingredient name for warning strings. Falls back to the food name. */
+  readonly name?: string;
 }
 
 export interface NutritionCalculationInput {
@@ -176,18 +181,22 @@ interface RejectedDecimal {
 
 interface NutrientAddition {
   readonly code: string;
+  readonly codeKey: string;
   readonly name: string;
   readonly unit: string;
   readonly unitKey: string;
   readonly amount: number;
+  readonly displayTier: NutrientDisplayTier | null;
 }
 
 interface TotalDraft {
   code: string;
+  codeKey: string;
   name: string;
   unit: string;
   unitKey: string;
   amount: number;
+  displayTier: NutrientDisplayTier | null;
 }
 
 interface IngredientDraft {
@@ -355,7 +364,7 @@ function prepareIngredient(
   const foodId =
     typeof ingredient.foodId === 'string' ? ingredient.foodId.trim() : '';
   const food = foodId.length === 0 ? undefined : foods.byId.get(foodId);
-  const label = ingredientLabel(ingredientId, food);
+  const label = ingredientLabel(ingredient, food);
   const duplicateIngredient = (idCounts.get(ingredientId) ?? 0) > 1;
   const draft = emptyDraft(
     ingredientId,
@@ -368,7 +377,7 @@ function prepareIngredient(
       draft.issues.push(
         makeIssue({
           code: 'DUPLICATE_FOOD',
-          message: `Ingredient ${label} food "${foodId}" appears more than once. The calculation does not pick a row.`,
+          message: `Ingredient ${label} matches more than one food row. The calculation does not pick a row.`,
           ingredientId,
           foodId,
         }),
@@ -379,8 +388,8 @@ function prepareIngredient(
           code: 'MISSING_FOOD',
           message:
             foodId.length === 0
-              ? `Ingredient ${label} is missing a food id.`
-              : `Ingredient ${label} food "${foodId}" was not in the foods given to the calculation.`,
+              ? `Ingredient ${label} is missing a Food link, so it was not calculated.`
+              : `Ingredient ${label} has no readable Food, so it was not calculated.`,
           ingredientId,
           foodId: foodId.length === 0 ? null : foodId,
         }),
@@ -844,14 +853,10 @@ function contributeNutrients(
   }
   if (nutrients.nutrients.length === 0) {
     draft.missingAllNutrients = true;
-    const name = readFoodName(food);
     draft.issues.push(
       makeIssue({
         code: 'MISSING_NUTRIENTS',
-        message:
-          name === null
-            ? `Ingredient ${draft.label} has no nutrient amounts, so its nutrition cannot be included.`
-            : `Ingredient ${draft.label} food "${name}" has no nutrient amounts, so its nutrition cannot be included.`,
+        message: `Ingredient ${draft.label} has no nutrient amounts, so its nutrition cannot be included.`,
         ingredientId: draft.ingredientId,
         foodId: draft.foodId,
       }),
@@ -870,12 +875,12 @@ function contributeNutrients(
       draft.issues.push(parsed.issue);
       continue;
     }
-    const list = grouped.get(parsed.addition.code) ?? [];
+    const list = grouped.get(parsed.addition.codeKey) ?? [];
     list.push(parsed.addition);
-    grouped.set(parsed.addition.code, list);
+    grouped.set(parsed.addition.codeKey, list);
   }
 
-  for (const [code, additions] of grouped) {
+  for (const [codeKey, additions] of grouped) {
     const first = additions[0];
     if (first === undefined) {
       continue;
@@ -884,23 +889,23 @@ function contributeNutrients(
       draft.issues.push(
         makeIssue({
           code: 'DUPLICATE_NUTRIENT',
-          message: `Ingredient ${draft.label} lists nutrient ${code} more than once. Those amounts were not included.`,
+          message: `Ingredient ${draft.label} lists ${first.name} more than once. Those amounts were not included.`,
           ingredientId: draft.ingredientId,
           foodId: draft.foodId,
-          nutrientCode: code,
+          nutrientCode: first.code,
         }),
       );
       continue;
     }
-    const existing = totals.get(code);
+    const existing = totals.get(codeKey);
     if (existing !== undefined && existing.unitKey !== first.unitKey) {
       draft.issues.push(
         makeIssue({
           code: 'NUTRIENT_UNIT_MISMATCH',
-          message: `Ingredient ${draft.label} nutrient ${code} has unit "${first.unit}", which does not match "${existing.unit}" already used for that code. The amount was not included.`,
+          message: `Ingredient ${draft.label} ${first.name} has unit "${first.unit}", which does not match "${existing.unit}" already used for that nutrient. The amount was not included.`,
           ingredientId: draft.ingredientId,
           foodId: draft.foodId,
-          nutrientCode: code,
+          nutrientCode: first.code,
         }),
       );
       continue;
@@ -912,26 +917,28 @@ function contributeNutrients(
       draft.issues.push(
         makeIssue({
           code: 'INVALID_NUTRIENT',
-          message: `Ingredient ${draft.label} nutrient ${code} amount is not a finite number.`,
+          message: `Ingredient ${draft.label} ${first.name} amount is not a finite number.`,
           ingredientId: draft.ingredientId,
           foodId: draft.foodId,
-          nutrientCode: code,
+          nutrientCode: first.code,
         }),
       );
       continue;
     }
     if (existing === undefined) {
-      totals.set(code, {
-        code,
+      totals.set(codeKey, {
+        code: first.code,
+        codeKey,
         name: first.name,
         unit: first.unit,
         unitKey: first.unitKey,
         amount,
+        displayTier: first.displayTier,
       });
     } else {
       existing.amount += amount;
     }
-    draft.contributed.add(code);
+    draft.contributed.add(codeKey);
   }
 }
 
@@ -939,29 +946,37 @@ function reportMissingNutrients(
   drafts: readonly IngredientDraft[],
   totals: ReadonlyMap<string, TotalDraft>,
 ): void {
-  const codes = [...totals.keys()].sort((left, right) =>
-    left.localeCompare(right),
-  );
+  const cores = [...totals.values()]
+    .filter((total) => isCoreWarningNutrient(total.code, total.displayTier))
+    .sort((left, right) => left.name.localeCompare(right.name));
   for (const draft of drafts) {
     if (draft.grams === null || draft.missingAllNutrients) {
       continue;
     }
-    for (const code of codes) {
-      if (draft.contributed.has(code) || hasNutrientIssue(draft.issues, code)) {
-        continue;
-      }
-      const total = totals.get(code);
-      const name = total?.name ?? code;
-      draft.issues.push(
-        makeIssue({
-          code: 'MISSING_NUTRIENT',
-          message: `Ingredient ${draft.label} is missing nutrient ${code} (${name}), so that total does not include this ingredient.`,
-          ingredientId: draft.ingredientId,
-          foodId: draft.foodId,
-          nutrientCode: code,
-        }),
-      );
+    const missing = cores.filter(
+      (total) =>
+        !draft.contributed.has(total.codeKey) &&
+        !hasNutrientIssue(draft.issues, total.code) &&
+        !hasNutrientIssue(draft.issues, total.codeKey),
+    );
+    if (missing.length === 0) {
+      continue;
     }
+    const names = missing.map((total) => total.name);
+    const listed = joinNames(names);
+    const only = missing.length === 1 ? missing[0] : undefined;
+    draft.issues.push(
+      makeIssue({
+        code: 'MISSING_NUTRIENT',
+        message:
+          missing.length === 1
+            ? `Ingredient ${draft.label} is missing ${listed}, so that total does not include this ingredient.`
+            : `Ingredient ${draft.label} is missing ${listed}, so those totals do not include this ingredient.`,
+        ingredientId: draft.ingredientId,
+        foodId: draft.foodId,
+        nutrientCode: only?.code ?? null,
+      }),
+    );
   }
 }
 
@@ -973,7 +988,7 @@ function finalizeTotals(
     .sort((left, right) => left.code.localeCompare(right.code))
     .map((total) => {
       const excludedIngredientIds = drafts
-        .filter((draft) => !draft.contributed.has(total.code))
+        .filter((draft) => !draft.contributed.has(total.codeKey))
         .map((draft) => draft.ingredientId);
       return {
         code: total.code,
@@ -1034,8 +1049,11 @@ function parseNutrient(
       }),
     };
   }
-  const code =
-    typeof entry.code === 'string' ? entry.code.trim().toUpperCase() : '';
+  const code = typeof entry.code === 'string' ? entry.code.trim() : '';
+  const nutrientName =
+    typeof entry.name === 'string' && entry.name.trim().length > 0
+      ? entry.name.trim()
+      : 'a nutrient';
   if (code.length === 0) {
     return {
       ok: false,
@@ -1052,7 +1070,7 @@ function parseNutrient(
       ok: false,
       issue: makeIssue({
         code: 'INVALID_NUTRIENT',
-        message: `Ingredient ${draft.label} nutrient ${code} is missing a unit.`,
+        message: `Ingredient ${draft.label} ${nutrientName} is missing a unit.`,
         ingredientId: draft.ingredientId,
         foodId: draft.foodId,
         nutrientCode: code,
@@ -1064,7 +1082,7 @@ function parseNutrient(
       ok: false,
       issue: makeIssue({
         code: 'INVALID_NUTRIENT',
-        message: `Ingredient ${draft.label} nutrient ${code} name must be text.`,
+        message: `Ingredient ${draft.label} nutrient name must be text.`,
         ingredientId: draft.ingredientId,
         foodId: draft.foodId,
         nutrientCode: code,
@@ -1077,7 +1095,7 @@ function parseNutrient(
       ok: false,
       issue: makeIssue({
         code: 'INVALID_NUTRIENT',
-        message: `Ingredient ${draft.label} nutrient ${code} amount per 100 g must be a finite number zero or greater, received ${amount.ok ? String(amount.value) : amount.received}.`,
+        message: `Ingredient ${draft.label} ${nutrientName} amount per 100 g must be a finite number zero or greater, received ${amount.ok ? String(amount.value) : amount.received}.`,
         ingredientId: draft.ingredientId,
         foodId: draft.foodId,
         nutrientCode: code,
@@ -1089,10 +1107,12 @@ function parseNutrient(
     ok: true,
     addition: {
       code,
+      codeKey: code.toUpperCase(),
       name: name.length > 0 ? name : code,
       unit: entry.unit.trim(),
       unitKey: entry.unit.trim().toLowerCase(),
       amount: amount.value,
+      displayTier: readDisplayTier(entry.displayTier),
     },
   };
 }
@@ -1293,11 +1313,181 @@ function readIngredientId(ingredient: NutritionIngredientInput): string | null {
 }
 
 function ingredientLabel(
-  ingredientId: string,
+  ingredient: NutritionIngredientInput,
   food: NutritionFoodInput | undefined,
 ): string {
-  const name = food === undefined ? null : readFoodName(food);
-  return name === null ? `"${ingredientId}"` : `"${ingredientId}" (${name})`;
+  const ingredientName = readOptionalName(ingredient.name);
+  if (ingredientName !== null) {
+    return `"${ingredientName}"`;
+  }
+  const foodName = food === undefined ? null : readFoodName(food);
+  return foodName === null ? 'this ingredient' : `"${foodName}"`;
+}
+
+function readOptionalName(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function readDisplayTier(value: unknown): NutrientDisplayTier | null {
+  if (value === 'core' || value === 'vitamin_mineral' || value === 'detailed') {
+    return value;
+  }
+  return null;
+}
+
+function isCoreWarningNutrient(
+  code: string,
+  displayTier: NutrientDisplayTier | null,
+): boolean {
+  const key = code.trim().toLowerCase();
+  if (displayTier === 'core' || CORE_WARNING_CODES.has(key)) {
+    return true;
+  }
+  if (
+    displayTier === 'vitamin_mineral' ||
+    displayTier === 'detailed' ||
+    CANONICAL_NON_CORE_CODES.has(key)
+  ) {
+    return false;
+  }
+  return !/^[0-9]+(?:\.[0-9]+)?$/.test(key);
+}
+
+const CORE_WARNING_CODES = new Set([
+  'calories',
+  'total_fat',
+  'saturated_fat',
+  'trans_fat',
+  'cholesterol',
+  'sodium',
+  'total_carbohydrates',
+  'dietary_fiber',
+  'total_sugars',
+  'added_sugars',
+  'protein',
+  'enerc_kcal',
+  'enerc',
+  'procnt',
+  'fat',
+  'chocdf',
+  'fibtg',
+  'sugar',
+  'fasat',
+  'fatrn',
+  'chole',
+  'na',
+  '208',
+  '957',
+  '958',
+  '203',
+  '204',
+  '205',
+  '291',
+  '269',
+  '539',
+  '606',
+  '605',
+  '601',
+  '307',
+]);
+
+const CANONICAL_NON_CORE_CODES = new Set([
+  'monounsaturated_fat',
+  'polyunsaturated_fat',
+  'vitamin_a_rae',
+  'retinol',
+  'beta_carotene',
+  'alpha_carotene',
+  'beta_cryptoxanthin',
+  'vitamin_c',
+  'vitamin_d',
+  'vitamin_d2',
+  'vitamin_d3',
+  'vitamin_e',
+  'vitamin_k',
+  'vitamin_k1',
+  'vitamin_k2',
+  'thiamin',
+  'riboflavin',
+  'niacin',
+  'pantothenic_acid',
+  'vitamin_b6',
+  'folate_dfe',
+  'food_folate',
+  'folic_acid',
+  'vitamin_b12',
+  'choline',
+  'calcium',
+  'iron',
+  'magnesium',
+  'phosphorus',
+  'potassium',
+  'zinc',
+  'copper',
+  'manganese',
+  'selenium',
+  'fluoride',
+  'iodine',
+  'energy_kj',
+  'water',
+  'ash',
+  'alcohol',
+  'caffeine',
+  'theobromine',
+  'starch',
+  'sucrose',
+  'glucose',
+  'fructose',
+  'lactose',
+  'maltose',
+  'galactose',
+  'ala',
+  'epa',
+  'dha',
+  'dpa',
+  'vitamin_a_iu',
+  'vitamin_d_iu',
+  'folate_total',
+  'vitamin_k_dihydro',
+  'lutein_zeaxanthin',
+  'lycopene',
+  'tryptophan',
+  'threonine',
+  'isoleucine',
+  'leucine',
+  'lysine',
+  'methionine',
+  'cystine',
+  'phenylalanine',
+  'tyrosine',
+  'valine',
+  'arginine',
+  'histidine',
+  'alanine',
+  'aspartic_acid',
+  'glutamic_acid',
+  'glycine',
+  'proline',
+  'serine',
+  'hydroxyproline',
+  'cysteine',
+]);
+
+function joinNames(names: readonly string[]): string {
+  if (names.length === 0) {
+    return 'core nutrients';
+  }
+  if (names.length === 1) {
+    return names[0] ?? 'a core nutrient';
+  }
+  if (names.length === 2) {
+    return `${names[0]} and ${names[1]}`;
+  }
+  return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
 }
 
 function readFoodName(food: NutritionFoodInput): string | null {

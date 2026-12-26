@@ -131,6 +131,96 @@ describe('buildRecipeNutrition', () => {
     expect(result.ingredients[2]?.issues[0]?.code).toBe(
       'MISSING_VOLUME_CONVERSION',
     );
+    expect(result.issues[1]?.message).toContain('Ingredient "oil"');
+    expect(result.issues[1]?.message).not.toContain(oilId);
+  });
+
+  it('stays complete when an ingredient lacks sucrose or a vitamin', () => {
+    const recipe = recipeOf('1', [
+      line('beef', '100', 'g', flourId, 'beef'),
+      line('sugar', '10', 'g', oilId, 'sugar'),
+    ]);
+    const result = buildRecipeNutrition(
+      recipe,
+      [
+        catalogFood(flourId, 'Ground beef', [
+          nutrientAmount('calories', 'Calories', 'kcal', '250', 'core', 10),
+          nutrientAmount('protein', 'Protein', 'g', '20', 'core', 60),
+        ]),
+        catalogFood(oilId, 'Sugar', [
+          nutrientAmount('calories', 'Calories', 'kcal', '400', 'core', 10),
+          nutrientAmount('protein', 'Protein', 'g', '0', 'core', 60),
+          nutrientAmount(
+            'sucrose',
+            'Sucrose',
+            'g',
+            '100',
+            'detailed',
+            1110,
+            'total_sugars',
+          ),
+        ]),
+      ],
+      undefined,
+    );
+
+    expect(result.status).toBe('complete');
+    expect(result.issues).toEqual([]);
+    expect(result.perRecipe.map((total) => total.code)).toEqual([
+      'calories',
+      'protein',
+      'sucrose',
+    ]);
+    expect(result.perRecipe[0]).toMatchObject({
+      displayTier: 'core',
+      displayOrder: 10,
+      parentCode: null,
+    });
+    expect(result.perRecipe[2]).toMatchObject({
+      code: 'sucrose',
+      displayTier: 'detailed',
+      parentCode: 'total_sugars',
+      displayOrder: 1110,
+      status: 'partial',
+    });
+  });
+
+  it('summarizes a missing core macro by ingredient name', () => {
+    const recipe = recipeOf('1', [
+      line(
+        '7aac1a43-1111-4111-8111-111111111111',
+        '100',
+        'g',
+        flourId,
+        'flour',
+      ),
+      line('7aac1a43-2222-4222-8222-222222222222', '50', 'g', oilId, 'butter'),
+    ]);
+    const result = buildRecipeNutrition(
+      recipe,
+      [
+        catalogFood(flourId, 'Flour', [
+          nutrientAmount('calories', 'Calories', 'kcal', '360', 'core', 10),
+          nutrientAmount('protein', 'Protein', 'g', '10', 'core', 60),
+        ]),
+        catalogFood(oilId, 'Butter', [
+          nutrientAmount('calories', 'Calories', 'kcal', '700', 'core', 10),
+        ]),
+      ],
+      undefined,
+    );
+
+    expect(result.status).toBe('partial');
+    expect(result.issues).toHaveLength(1);
+    expect(result.issues[0]).toMatchObject({
+      code: 'MISSING_NUTRIENT',
+      ingredientName: 'butter',
+      message:
+        'Ingredient "butter" is missing Protein, so that total does not include this ingredient.',
+    });
+    expect(result.issues[0]?.message).not.toContain(
+      '7aac1a43-2222-4222-8222-222222222222',
+    );
   });
 });
 
@@ -226,6 +316,41 @@ function nutrient(
     amount,
     status,
     excludedIngredientIds,
+    displayTier: 'core',
+    parentCode: null,
+    displayOrder: 90,
+  };
+}
+
+function nutrientAmount(
+  code: string,
+  name: string,
+  unit: string,
+  amountPer100g: string,
+  displayTier: FoodRecord['nutrients'][number]['displayTier'],
+  displayOrder: number,
+  parentCode: string | null = null,
+): FoodRecord['nutrients'][number] {
+  return {
+    id: `${code}-n`,
+    code,
+    name,
+    unit,
+    amountPer100g,
+    displayTier,
+    parentCode,
+    displayOrder,
+  };
+}
+
+function catalogFood(
+  id: string,
+  name: string,
+  nutrients: FoodRecord['nutrients'],
+): FoodRecord {
+  return {
+    ...energyFood(id, name),
+    nutrients,
   };
 }
 

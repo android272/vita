@@ -32,6 +32,9 @@ describe('food log nutrition snapshots', () => {
         unit: 'kcal',
         amount: 100,
         status: 'complete',
+        displayTier: 'core',
+        parentCode: null,
+        displayOrder: 90,
       },
     ]);
   });
@@ -78,6 +81,78 @@ describe('food log nutrition snapshots', () => {
     expect(snapshot.status).toBe('missing');
     expect(snapshot.nutrients).toEqual([]);
     expect(snapshot.issues[0]?.code).toBe('MISSING_NUTRIENTS');
+    expect(snapshot.issues[0]?.message).toContain('Vinegar');
+    expect(snapshot.issues[0]?.message).not.toContain(flourId);
+  });
+
+  it('stays complete when a recipe ingredient lacks a detailed nutrient', () => {
+    const snapshot = snapshotRecipeNutrition(
+      recipeOf('1', [
+        line('beef', '100', 'g', flourId, 'beef'),
+        line(
+          'sugar',
+          '10',
+          'g',
+          '22222222-2222-4222-8222-222222222222',
+          'sugar',
+        ),
+      ]),
+      [
+        {
+          ...energyFood(flourId, 'Ground beef', '250'),
+          nutrients: [
+            {
+              id: 'c',
+              code: 'calories',
+              name: 'Calories',
+              unit: 'kcal',
+              amountPer100g: '250',
+              displayTier: 'core',
+              parentCode: null,
+              displayOrder: 10,
+            },
+          ],
+        },
+        {
+          ...energyFood('22222222-2222-4222-8222-222222222222', 'Sugar', '400'),
+          nutrients: [
+            {
+              id: 'c2',
+              code: 'calories',
+              name: 'Calories',
+              unit: 'kcal',
+              amountPer100g: '400',
+              displayTier: 'core',
+              parentCode: null,
+              displayOrder: 10,
+            },
+            {
+              id: 's',
+              code: 'sucrose',
+              name: 'Sucrose',
+              unit: 'g',
+              amountPer100g: '100',
+              displayTier: 'detailed',
+              parentCode: 'total_sugars',
+              displayOrder: 1110,
+            },
+          ],
+        },
+      ],
+      '1',
+    );
+
+    expect(snapshot.status).toBe('complete');
+    expect(snapshot.issues).toEqual([]);
+    expect(snapshot.nutrients.map((nutrient) => nutrient.code)).toEqual([
+      'calories',
+      'sucrose',
+    ]);
+    expect(snapshot.nutrients[1]).toMatchObject({
+      displayTier: 'detailed',
+      parentCode: 'total_sugars',
+      displayOrder: 1110,
+    });
   });
 
   it('marks free-text entries as missing nutrition', () => {

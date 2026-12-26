@@ -25,6 +25,9 @@ describe('aggregateFoodLogTotals', () => {
         unit: 'kcal',
         amount: 150,
         status: 'complete',
+        displayTier: 'core',
+        parentCode: null,
+        displayOrder: 90,
       },
     ]);
   });
@@ -101,6 +104,9 @@ function complete(amount: number): FoodLogNutritionSnapshot {
         unit: 'kcal',
         amount,
         status: 'complete',
+        displayTier: 'core',
+        parentCode: null,
+        displayOrder: 90,
       },
     ],
     issues: [],
@@ -118,6 +124,9 @@ function partial(amount: number): FoodLogNutritionSnapshot {
         unit: 'kcal',
         amount,
         status: 'partial',
+        displayTier: 'core',
+        parentCode: null,
+        displayOrder: 90,
       },
     ],
     issues: [
