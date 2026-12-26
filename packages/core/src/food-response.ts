@@ -1,5 +1,6 @@
 import {
   isFoodSource,
+  isNutrientDisplayTier,
   type FoodRecord,
   type FoodSearchPage,
   type FoodSource,
@@ -165,8 +166,37 @@ function readNutrients(
         url,
         status,
       ),
+      ...readOptionalNutrientDisplay(entry),
     };
   });
+}
+
+function readOptionalNutrientDisplay(entry: Record<string, unknown>): {
+  displayTier?: FoodRecord['nutrients'][number]['displayTier'];
+  parentCode?: string | null;
+  displayOrder?: number;
+} {
+  const display: {
+    displayTier?: FoodRecord['nutrients'][number]['displayTier'];
+    parentCode?: string | null;
+    displayOrder?: number;
+  } = {};
+  if (
+    typeof entry.displayTier === 'string' &&
+    isNutrientDisplayTier(entry.displayTier)
+  ) {
+    display.displayTier = entry.displayTier;
+  }
+  if (entry.parentCode === null || typeof entry.parentCode === 'string') {
+    display.parentCode = entry.parentCode;
+  }
+  if (
+    typeof entry.displayOrder === 'number' &&
+    Number.isFinite(entry.displayOrder)
+  ) {
+    display.displayOrder = entry.displayOrder;
+  }
+  return display;
 }
 
 function readPortions(

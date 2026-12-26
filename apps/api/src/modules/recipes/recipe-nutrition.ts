@@ -6,6 +6,14 @@ import {
   type NutritionIngredientInput,
 } from '@vita/core';
 import type { FoodRecord, RecipeNutritionResponse } from '@vita/types';
+import {
+  displayMetadataForFoods,
+  presentNutrientCode,
+  presentNutrientName,
+  presentNutrientUnit,
+  sortNutrientTotals,
+  warningTierForFoodNutrient,
+} from '../../nutrition/nutrient-display.js';
 import type { RecipeIngredientRecord, RecipeRecord } from './recipe.js';
 
 /**
@@ -28,7 +36,13 @@ export function buildRecipeNutrition(
     ingredients: recipe.ingredients.map(toNutritionIngredient),
     servings,
   });
-  return toResponse(recipe, servings, servingsOverride !== undefined, result);
+  return toResponse(
+    recipe,
+    foods,
+    servings,
+    servingsOverride !== undefined,
+    result,
+  );
 }
 
 function toNutritionFood(food: FoodRecord): NutritionFoodInput {
@@ -40,6 +54,7 @@ function toNutritionFood(food: FoodRecord): NutritionFoodInput {
       name: nutrient.name,
       unit: nutrient.unit,
       amountPer100g: nutrient.amountPer100g,
+      displayTier: warningTierForFoodNutrient(nutrient),
     })),
     portions: food.portions.map((portion) => ({
       id: portion.id,
@@ -59,11 +74,13 @@ function toNutritionIngredient(
     foodId: ingredient.foodId ?? '',
     quantity: ingredient.quantity,
     unit: ingredient.unit,
+    name: ingredient.name,
   };
 }
 
 function toResponse(
   recipe: RecipeRecord,
+  foods: readonly FoodRecord[],
   servings: string,
   fromQuery: boolean,
   result: NutritionCalculationResult,
@@ -82,9 +99,15 @@ function toResponse(
     servings,
     servingsSource: fromQuery ? 'query' : 'stored',
     status: result.status,
-    perRecipe: result.perRecipe.map(toTotal),
+    perRecipe: sortNutrientTotals(
+      result.perRecipe.map((total) => toTotal(total, foods)),
+    ),
     perServing:
-      result.perServing === null ? null : result.perServing.map(toTotal),
+      result.perServing === null
+        ? null
+        : sortNutrientTotals(
+            result.perServing.map((total) => toTotal(total, foods)),
+          ),
     ingredients: result.ingredients.map((outcome) => {
       const line = lines.get(outcome.ingredientId);
       const name = line?.name ?? '';
@@ -107,19 +130,25 @@ function toResponse(
 
 function toTotal(
   total: NutritionCalculationResult['perRecipe'][number],
+  foods: readonly FoodRecord[],
 ): RecipeNutritionResponse['perRecipe'][number] {
   if (total.status !== 'complete' && total.status !== 'partial') {
     throw new Error(
       `Recipe nutrient status "${String(total.status)}" is not supported.`,
     );
   }
+  const code = presentNutrientCode(total.code);
+  const display = displayMetadataForFoods(total.code, foods);
   return {
-    code: total.code,
-    name: total.name,
-    unit: total.unit,
+    code,
+    name: presentNutrientName(total.code, total.name),
+    unit: presentNutrientUnit(total.code, total.unit),
     amount: total.amount,
     status: total.status,
     excludedIngredientIds: [...total.excludedIngredientIds],
+    displayTier: display.displayTier,
+    parentCode: display.parentCode,
+    displayOrder: display.displayOrder,
   };
 }
 

@@ -1,8 +1,11 @@
-import type {
-  FoodLogNutritionSnapshot,
-  FoodLogNutritionStatus,
-  FoodLogNutrientTotal,
-  FoodLogTotalsResponse,
+import {
+  compareNutrientDisplay,
+  isCoreWarningNutrient,
+  readNutrientDisplayMetadata,
+  type FoodLogNutritionSnapshot,
+  type FoodLogNutritionStatus,
+  type FoodLogNutrientTotal,
+  type FoodLogTotalsResponse,
 } from '@vita/types';
 
 export interface FoodLogTotalsSource {
@@ -46,9 +49,7 @@ export function aggregateFoodLogTotals(
     date,
     userId,
     status: dayStatus(entries.length, missingEntryIds, partialEntryIds, totals),
-    nutrients: [...totals.values()].sort((left, right) =>
-      left.code.localeCompare(right.code),
-    ),
+    nutrients: [...totals.values()].sort(compareNutrientDisplay),
     entries: listed,
     missingEntryIds,
     partialEntryIds,
@@ -59,21 +60,31 @@ function addNutrient(
   totals: Map<string, FoodLogNutrientTotal>,
   nutrient: FoodLogNutrientTotal,
 ): void {
-  const existing = totals.get(nutrient.code);
+  const normalized = normalizeNutrient(nutrient);
+  const existing = totals.get(normalized.code);
   if (existing === undefined) {
-    totals.set(nutrient.code, { ...nutrient });
+    totals.set(normalized.code, { ...normalized });
     return;
   }
   if (
-    existing.unit.trim().toLowerCase() !== nutrient.unit.trim().toLowerCase()
+    existing.unit.trim().toLowerCase() !== normalized.unit.trim().toLowerCase()
   ) {
     existing.status = 'partial';
     return;
   }
-  existing.amount += nutrient.amount;
-  if (nutrient.status === 'partial') {
+  existing.amount += normalized.amount;
+  if (normalized.status === 'partial') {
     existing.status = 'partial';
   }
+}
+
+function normalizeNutrient(
+  nutrient: FoodLogNutrientTotal,
+): FoodLogNutrientTotal {
+  return {
+    ...nutrient,
+    ...readNutrientDisplayMetadata(nutrient),
+  };
 }
 
 function dayStatus(
@@ -92,7 +103,10 @@ function dayStatus(
     return 'partial';
   }
   for (const nutrient of totals.values()) {
-    if (nutrient.status === 'partial') {
+    if (
+      nutrient.status === 'partial' &&
+      isCoreWarningNutrient(nutrient.code, nutrient.displayTier)
+    ) {
       return 'partial';
     }
   }

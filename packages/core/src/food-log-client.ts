@@ -2,6 +2,7 @@ import {
   FOOD_LOG_NUTRITION_SOURCES,
   FOOD_LOG_NUTRITION_STATUSES,
   isFileAssetStatus,
+  readNutrientDisplayMetadata,
   type FoodLogEntryResponse,
   type FoodLogFoodSummary,
   type FoodLogListResponse,
@@ -496,6 +497,7 @@ function parseNutrient(
     unit: readString(record, 'unit', label, url, status),
     amount: record.amount,
     status: nutrientStatus,
+    ...readNutrientDisplayMetadata(record),
   };
 }
 

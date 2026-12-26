@@ -1,5 +1,6 @@
 import {
   isFileAssetStatus,
+  readNutrientDisplayMetadata,
   RECIPE_NUTRITION_INGREDIENT_STATUSES,
   RECIPE_NUTRITION_SERVINGS_SOURCES,
   RECIPE_NUTRITION_STATUSES,
@@ -436,6 +437,7 @@ function readNutrient(
       }
       return id;
     }),
+    ...readNutrientDisplayMetadata(value),
   };
 }
 

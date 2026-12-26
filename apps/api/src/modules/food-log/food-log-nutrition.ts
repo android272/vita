@@ -10,6 +10,14 @@ import type {
   FoodLogNutrientTotal,
   FoodRecord,
 } from '@vita/types';
+import {
+  displayMetadataForFoods,
+  presentNutrientCode,
+  presentNutrientName,
+  presentNutrientUnit,
+  sortNutrientTotals,
+  warningTierForFoodNutrient,
+} from '../../nutrition/nutrient-display.js';
 import type { RecipeRecord } from '../recipes/recipe.js';
 
 const FREE_TEXT_ISSUE: FoodLogNutritionIssue = {
@@ -37,7 +45,7 @@ export function snapshotRecipeNutrition(
     servings: recipe.servings,
   });
   const scale = servingScale(loggedServings, recipe.servings);
-  return fromCalculation('recipe', result, scale);
+  return fromCalculation('recipe', result, scale, foods, recipe);
 }
 
 export function snapshotFoodNutrition(
@@ -53,11 +61,12 @@ export function snapshotFoodNutrition(
         foodId: food.id,
         quantity,
         unit,
+        name: food.name,
       },
     ],
     servings: 1,
   });
-  return fromCalculation('food', result, 1);
+  return fromCalculation('food', result, 1, [food], null);
 }
 
 export function snapshotFreeTextNutrition(): FoodLogNutritionSnapshot {
@@ -73,11 +82,13 @@ function fromCalculation(
   source: 'recipe' | 'food',
   result: NutritionCalculationResult,
   scale: number,
+  foods: readonly FoodRecord[],
+  recipe: RecipeRecord | null,
 ): FoodLogNutritionSnapshot {
-  const nutrients = result.perRecipe.map((total) =>
-    scaleNutrient(total, scale),
+  const nutrients = sortNutrientTotals(
+    result.perRecipe.map((total) => scaleNutrient(total, scale, foods)),
   );
-  const issues = result.issues.map(toIssue);
+  const issues = result.issues.map((issue) => toIssue(issue, recipe, foods));
   if (result.status === 'complete' && nutrients.length > 0) {
     return { status: 'complete', source, nutrients, issues };
   }
@@ -106,13 +117,18 @@ function fromCalculation(
 function scaleNutrient(
   total: NutritionCalculationResult['perRecipe'][number],
   scale: number,
+  foods: readonly FoodRecord[],
 ): FoodLogNutrientTotal {
+  const display = displayMetadataForFoods(total.code, foods);
   return {
-    code: total.code,
-    name: total.name,
-    unit: total.unit,
+    code: presentNutrientCode(total.code),
+    name: presentNutrientName(total.code, total.name),
+    unit: presentNutrientUnit(total.code, total.unit),
     amount: total.amount * scale,
     status: total.status,
+    displayTier: display.displayTier,
+    parentCode: display.parentCode,
+    displayOrder: display.displayOrder,
   };
 }
 
@@ -139,6 +155,7 @@ function toNutritionFood(food: FoodRecord): NutritionFoodInput {
       name: nutrient.name,
       unit: nutrient.unit,
       amountPer100g: nutrient.amountPer100g,
+      displayTier: warningTierForFoodNutrient(nutrient),
     })),
     portions: food.portions.map((portion) => ({
       id: portion.id,
@@ -158,15 +175,31 @@ function toNutritionIngredient(
     foodId: ingredient.foodId ?? '',
     quantity: ingredient.quantity,
     unit: ingredient.unit,
+    name: ingredient.name,
   };
 }
 
 function toIssue(
   issue: NutritionCalculationResult['issues'][number],
+  recipe: RecipeRecord | null,
+  foods: readonly FoodRecord[],
 ): FoodLogNutritionIssue {
+  const ingredientName =
+    recipe?.ingredients.find((line) => line.id === issue.ingredientId)?.name ??
+    foods.find((food) => food.id === issue.foodId)?.name ??
+    null;
+  const unlinked =
+    recipe !== null &&
+    issue.code === 'MISSING_FOOD' &&
+    recipe.ingredients.some(
+      (line) => line.id === issue.ingredientId && line.foodId === null,
+    );
   return {
     code: issue.code,
-    message: issue.message,
+    message:
+      unlinked && ingredientName !== null
+        ? `Ingredient "${ingredientName}" has no Food link, so it was not calculated.`
+        : issue.message,
     ingredientId: issue.ingredientId,
     foodId: issue.foodId,
     nutrientCode: issue.nutrientCode,
