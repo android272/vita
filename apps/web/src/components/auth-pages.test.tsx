@@ -8,6 +8,7 @@ import {
 } from '@vita/core';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { guessedSetupUnitDefaults } from '../lib/setup-units';
 import { stubApiClient } from '../test/stub-api-client';
 import { AuthGate } from './auth-gate';
 import { LoginForm } from './login-form';
@@ -185,9 +186,7 @@ describe('auth pages', () => {
       }),
     ).toBeTruthy();
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Create admin account' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     const displayName = screen.getByLabelText('Display name');
     expect(displayName.getAttribute('aria-invalid')).toBe('true');
     expect(displayName.getAttribute('aria-describedby')).toContain(
@@ -204,6 +203,10 @@ describe('auth pages', () => {
     fireEvent.change(screen.getByLabelText('Household name'), {
       target: { value: 'Home' },
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Default units' }),
+    ).toBeTruthy();
     fireEvent.click(
       screen.getByRole('button', { name: 'Create admin account' }),
     );
@@ -212,13 +215,15 @@ describe('auth pages', () => {
       'Generated password for Ada Lovelace',
     );
     expect((password as HTMLInputElement).value).toBe('generated-once-value');
+    const locale = navigator.language.trim();
     expect(setup).toHaveBeenCalledWith({
       displayName: 'Ada Lovelace',
       username: 'ada',
       householdName: 'Home',
-      ...(navigator.language.trim() === ''
-        ? {}
-        : { locale: navigator.language.trim() }),
+      ...(locale === '' ? {} : { locale }),
+      unitDefaults: guessedSetupUnitDefaults(
+        locale === '' ? undefined : locale,
+      ),
     });
     expect(screen.getByText(/shown once/)).toBeTruthy();
 
