@@ -582,6 +582,15 @@ describe('pantry screen', () => {
     expect(await screen.findByText('Milk')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Add item' }));
+    expect(screen.queryByText('(required)')).toBeNull();
+    expect(
+      screen.getByRole('textbox', { name: 'Expiry date (optional)' }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole('textbox', { name: 'Name' })
+        .getAttribute('aria-required'),
+    ).toBe('true');
     await user.type(screen.getByRole('textbox', { name: /Name/ }), 'Oats');
     await user.click(screen.getByRole('button', { name: 'Search catalog' }));
     expect(api.searchFoods).toHaveBeenCalledWith(
@@ -702,7 +711,7 @@ describe('pantry screen', () => {
       screen.getByRole('textbox', { name: /Name/ }),
       'Spice Cabinet',
     );
-    await choose(user, 'Parent location', 'Garage');
+    await choose(user, /Parent location/, 'Garage');
     await user.click(screen.getByRole('button', { name: 'Add location' }));
     expect(await screen.findByText('Added Spice Cabinet.')).toBeTruthy();
     expect(api.createPantryLocation).toHaveBeenCalledWith({
@@ -743,7 +752,7 @@ describe('pantry screen', () => {
     );
     expect(screen.getAllByText('Kitchen Fridge').length).toBeGreaterThan(0);
 
-    await choose(user, 'Move stock to', 'Pantry');
+    await choose(user, /Move stock to/, 'Pantry');
     await user.click(screen.getByRole('button', { name: 'Delete location' }));
     expect(await screen.findByText('Deleted Kitchen Fridge.')).toBeTruthy();
     expect(api.deletePantryLocation).toHaveBeenLastCalledWith(FRIDGE, {

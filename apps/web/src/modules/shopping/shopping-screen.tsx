@@ -17,6 +17,7 @@ import {
   Dialog,
   EmptyState,
   ErrorState,
+  Form,
   Icon,
   IconButton,
   Input,
@@ -411,7 +412,8 @@ export function ShoppingScreen({
               </Button>
             </div>
           </section>
-          <form
+          <Form
+            markerMode="optional"
             aria-label="Quick add"
             className="flex flex-col gap-3"
             onSubmit={(event) => void addItem(event)}
@@ -420,6 +422,7 @@ export function ShoppingScreen({
               id="shopping-quick-name"
               label="Add item"
               value={quickName}
+              required
               onChange={setQuickName}
               description="A name is enough. Quantity, unit, store, category, and visibility are optional."
             />
@@ -508,7 +511,7 @@ export function ShoppingScreen({
                 ) : null}
               </div>
             ) : null}
-          </form>
+          </Form>
           <section aria-label="List view" className="grid grid-cols-1 gap-4">
             <Select
               id="shopping-group-view"
@@ -844,7 +847,8 @@ function ListNameDialog({
       error={error}
       onClose={onClose}
     >
-      <form
+      <Form
+        markerMode="none"
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
@@ -861,7 +865,7 @@ function ListNameDialog({
         <Button type="submit" pending={pending} className="w-full">
           {kind === 'create' ? 'Create list' : 'Save name'}
         </Button>
-      </form>
+      </Form>
     </Dialog>
   );
 }

@@ -9,7 +9,16 @@ import {
   type FoodRecord,
   type RecipeResponse,
 } from '@vita/core';
-import { Button, Field, Input, Select, Sheet, Tabs, Textarea } from '@vita/ui';
+import {
+  Button,
+  Field,
+  Form,
+  Input,
+  Select,
+  Sheet,
+  Tabs,
+  Textarea,
+} from '@vita/ui';
 import {
   useEffect,
   useRef,
@@ -409,7 +418,8 @@ export function FoodLogEntrySheet({
           </div>
         </div>
       ) : (
-        <form
+        <Form
+          markerMode="optional"
           className="flex flex-col gap-4"
           onSubmit={(event) => void save(event)}
         >
@@ -463,6 +473,7 @@ export function FoodLogEntrySheet({
                 id="food-log-unit"
                 label="Unit"
                 value={unit}
+                required
                 error={fieldErrors.unit}
                 options={unitChoices()}
                 onChange={setUnit}
@@ -557,7 +568,7 @@ export function FoodLogEntrySheet({
               Cancel
             </Button>
           </div>
-        </form>
+        </Form>
       )}
     </Sheet>
   );

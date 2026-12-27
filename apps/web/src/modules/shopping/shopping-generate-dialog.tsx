@@ -1,7 +1,7 @@
 'use client';
 
 import type { ApiClient, ShoppingListResponse } from '@vita/core';
-import { Button, Dialog, Input, Select, Switch } from '@vita/ui';
+import { Button, Dialog, Form, Input, Select, Switch } from '@vita/ui';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { addUtcDays, utcToday } from './shopping-display';
@@ -76,7 +76,8 @@ export function ShoppingGenerateDialog({
       onClose={onClose}
     >
       {mealPlanningEnabled ? (
-        <form
+        <Form
+          markerMode="optional"
           className="flex flex-col gap-4"
           onSubmit={(event) => void submit(event)}
         >
@@ -100,6 +101,7 @@ export function ShoppingGenerateDialog({
             id="shopping-generate-list"
             label="Shopping list"
             value={listId}
+            required
             options={lists.map((list) => ({
               value: list.id,
               label: list.name,
@@ -121,7 +123,7 @@ export function ShoppingGenerateDialog({
           <Button type="submit" pending={pending} className="w-full">
             Generate list
           </Button>
-        </form>
+        </Form>
       ) : (
         <p>
           Meal planning is turned off, so a shopping list cannot be generated

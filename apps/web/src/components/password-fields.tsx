@@ -82,6 +82,7 @@ export function PasswordFields({
             label="Password"
             type="password"
             autoComplete="new-password"
+            required
             value={password}
             error={errors.password}
             onChange={onPassword}
@@ -92,6 +93,7 @@ export function PasswordFields({
             label="Confirm password"
             type="password"
             autoComplete="new-password"
+            required
             value={confirmPassword}
             error={errors.confirmPassword}
             onChange={onConfirm}

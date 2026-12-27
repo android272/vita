@@ -6,7 +6,7 @@ import {
   type PantryItemCreateInput,
   type PantryItemResponse,
 } from '@vita/core';
-import { Button, Input, Select, Sheet } from '@vita/ui';
+import { Button, Form, Input, Select, Sheet } from '@vita/ui';
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import {
@@ -212,7 +212,8 @@ export function PantryItemSheet({
           </div>
         </div>
       ) : (
-        <form
+        <Form
+          markerMode="optional"
           className="flex flex-col gap-4"
           onSubmit={(event) => void save(event)}
         >
@@ -380,7 +381,7 @@ export function PantryItemSheet({
           <Button type="submit" pending={pending}>
             Save item
           </Button>
-        </form>
+        </Form>
       )}
     </Sheet>
   );

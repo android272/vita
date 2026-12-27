@@ -9,7 +9,15 @@ import type {
   UpdateMealPlanEntryRequest,
 } from '@vita/core';
 import { isAbortError } from '@vita/core';
-import { Button, Input, Select, Sheet, Textarea } from '@vita/ui';
+import {
+  Button,
+  FormMarkerProvider,
+  FormRequiredLegend,
+  Input,
+  Select,
+  Sheet,
+  Textarea,
+} from '@vita/ui';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import {
@@ -187,90 +195,98 @@ export function MealPlanEntrySheet({
           </div>
         </div>
       ) : (
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => void save(event)}
-        >
-          {recipesAvailable ? (
-            <Select
-              id="meal-plan-recipe"
-              label="Recipe"
-              value={recipeId}
-              options={recipeOptions}
+        <FormMarkerProvider mode="required">
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => void save(event)}
+          >
+            <FormRequiredLegend />
+            {recipesAvailable ? (
+              <Select
+                id="meal-plan-recipe"
+                label="Recipe"
+                value={recipeId}
+                options={recipeOptions}
+                onChange={(value) => {
+                  setRecipeId(value);
+                  setFieldErrors((current) => ({
+                    ...current,
+                    meal: undefined,
+                  }));
+                }}
+              />
+            ) : (
+              <p className="text-muted">
+                Recipes is turned off, so this meal needs a title.
+              </p>
+            )}
+            <Input
+              id="meal-plan-title"
+              label="Meal title"
+              description="Required when no recipe is selected. You can also add a title beside a recipe."
+              value={title}
+              error={fieldErrors.meal}
               onChange={(value) => {
-                setRecipeId(value);
+                setTitle(value);
                 setFieldErrors((current) => ({ ...current, meal: undefined }));
               }}
+              maxLength={200}
             />
-          ) : (
-            <p className="text-muted">
-              Recipes is turned off, so this meal needs a title.
-            </p>
-          )}
-          <Input
-            id="meal-plan-title"
-            label="Meal title"
-            description="Required when no recipe is selected. You can also add a title beside a recipe."
-            value={title}
-            error={fieldErrors.meal}
-            onChange={(value) => {
-              setTitle(value);
-              setFieldErrors((current) => ({ ...current, meal: undefined }));
-            }}
-            maxLength={200}
-          />
-          <Input
-            id="meal-plan-servings"
-            label="Servings"
-            value={servings}
-            required
-            error={fieldErrors.servings}
-            inputMode="decimal"
-            onChange={(value) => {
-              setServings(value);
-              setFieldErrors((current) => ({
-                ...current,
-                servings: undefined,
-              }));
-            }}
-          />
-          <Select
-            id="meal-plan-date"
-            label="Day"
-            value={date}
-            options={weekDates(weekStart).map((day) => ({
-              value: day,
-              label: formatDayLabel(day),
-            }))}
-            onChange={setDate}
-          />
-          <Select
-            id="meal-plan-slot"
-            label="Meal slot"
-            value={slotId}
-            error={fieldErrors.slotId}
-            options={slots.map((slot) => ({
-              value: slot.id,
-              label: slot.name,
-            }))}
-            onChange={setSlotId}
-          />
-          <Textarea
-            id="meal-plan-note"
-            label="Note"
-            value={note}
-            onChange={setNote}
-            maxLength={2000}
-          />
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button type="submit" pending={pending}>
-              {editing ? 'Save meal' : 'Add to plan'}
-            </Button>
-            <Button type="button" variant="secondary" onClick={requestClose}>
-              Cancel
-            </Button>
-          </div>
-        </form>
+            <Input
+              id="meal-plan-servings"
+              label="Servings"
+              value={servings}
+              required
+              error={fieldErrors.servings}
+              inputMode="decimal"
+              onChange={(value) => {
+                setServings(value);
+                setFieldErrors((current) => ({
+                  ...current,
+                  servings: undefined,
+                }));
+              }}
+            />
+            <Select
+              id="meal-plan-date"
+              label="Day"
+              value={date}
+              required
+              options={weekDates(weekStart).map((day) => ({
+                value: day,
+                label: formatDayLabel(day),
+              }))}
+              onChange={setDate}
+            />
+            <Select
+              id="meal-plan-slot"
+              label="Meal slot"
+              value={slotId}
+              required
+              error={fieldErrors.slotId}
+              options={slots.map((slot) => ({
+                value: slot.id,
+                label: slot.name,
+              }))}
+              onChange={setSlotId}
+            />
+            <Textarea
+              id="meal-plan-note"
+              label="Note"
+              value={note}
+              onChange={setNote}
+              maxLength={2000}
+            />
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button type="submit" pending={pending}>
+                {editing ? 'Save meal' : 'Add to plan'}
+              </Button>
+              <Button type="button" variant="secondary" onClick={requestClose}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </FormMarkerProvider>
       )}
     </Sheet>
   );

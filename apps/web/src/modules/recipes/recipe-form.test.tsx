@@ -332,9 +332,24 @@ describe('recipe form', () => {
     const createRecipe = vi.fn();
     renderEditor(<RecipeCreateScreen />, stubApiClient({ createRecipe }));
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Save recipe' }),
-    );
+    expect(
+      await screen.findByText((_, element) => {
+        return element?.tagName === 'P' && element.textContent === '* Required';
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText('(required)')).toBeNull();
+    expect(
+      screen
+        .getByRole('textbox', { name: 'Title' })
+        .getAttribute('aria-required'),
+    ).toBe('true');
+    expect(
+      screen
+        .getByRole('textbox', { name: /Quantity for ingredient 1/ })
+        .hasAttribute('required'),
+    ).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
     expect(screen.getByText('Title is required.')).toBeTruthy();
     expect(screen.getByText('Servings is required.')).toBeTruthy();
     expect(screen.getByText('Fix the fields marked below.')).toBeTruthy();

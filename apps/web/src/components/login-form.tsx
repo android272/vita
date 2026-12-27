@@ -1,6 +1,7 @@
 'use client';
 
 import { isAbortError } from '@vita/core';
+import { Form } from '@vita/ui';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { validateLoginForm, type LoginFieldErrors } from '../lib/account-form';
 import { loginErrorMessage } from '../lib/api-error-message';
@@ -50,7 +51,8 @@ export function LoginForm(): ReactElement {
   }
 
   return (
-    <form
+    <Form
+      markerMode="none"
       className="flex flex-col gap-6"
       aria-busy={submitting}
       onSubmit={(event) => {
@@ -72,6 +74,7 @@ export function LoginForm(): ReactElement {
           label="Email or username"
           autoComplete="username"
           spellCheck={false}
+          required
           value={identifier}
           error={errors.identifier}
           onChange={setIdentifier}
@@ -82,6 +85,7 @@ export function LoginForm(): ReactElement {
           label="Password"
           type="password"
           autoComplete="current-password"
+          required
           value={password}
           error={errors.password}
           onChange={setPassword}
@@ -94,6 +98,6 @@ export function LoginForm(): ReactElement {
       >
         {submitting ? 'Signing in' : 'Sign in'}
       </button>
-    </form>
+    </Form>
   );
 }

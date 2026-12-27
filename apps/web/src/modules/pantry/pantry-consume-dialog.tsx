@@ -3,7 +3,7 @@ import type {
   PantryItemResponse,
   PantryRollupResponse,
 } from '@vita/core';
-import { Button, Dialog, Input, Select } from '@vita/ui';
+import { Button, Dialog, Form, Input, Select } from '@vita/ui';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { formatStock, positiveQuantity, unitChoices } from './pantry-display';
@@ -81,7 +81,8 @@ export function PantryConsumeDialog({
       error={error}
       onClose={onClose}
     >
-      <form
+      <Form
+        markerMode="none"
         className="flex flex-col gap-4"
         onSubmit={(event) => void consume(event)}
       >
@@ -112,7 +113,7 @@ export function PantryConsumeDialog({
         <Button type="submit" pending={pending}>
           Consume
         </Button>
-      </form>
+      </Form>
     </Dialog>
   );
 }

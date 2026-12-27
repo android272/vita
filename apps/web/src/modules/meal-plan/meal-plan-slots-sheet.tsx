@@ -2,7 +2,7 @@
 
 import type { ApiClient, MealSlotResponse } from '@vita/core';
 import { isAbortError } from '@vita/core';
-import { Button, Input, Sheet } from '@vita/ui';
+import { Button, Form, Input, Sheet } from '@vita/ui';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { sortedSlots } from './meal-plan-display';
@@ -104,7 +104,8 @@ export function MealPlanSlotsSheet({
             className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3"
           >
             {renameId === slot.id ? (
-              <form
+              <Form
+                markerMode="none"
                 className="flex flex-col gap-2"
                 onSubmit={(event) => void saveRename(event)}
               >
@@ -112,6 +113,7 @@ export function MealPlanSlotsSheet({
                   id={`meal-slot-rename-${slot.id}`}
                   label={`Rename ${slot.name}`}
                   value={rename}
+                  required
                   onChange={setRename}
                   maxLength={80}
                 />
@@ -129,7 +131,7 @@ export function MealPlanSlotsSheet({
                     Cancel
                   </Button>
                 </div>
-              </form>
+              </Form>
             ) : (
               <>
                 <p className="font-medium">{slot.name}</p>
@@ -160,7 +162,8 @@ export function MealPlanSlotsSheet({
           </li>
         ))}
       </ul>
-      <form
+      <Form
+        markerMode="none"
         className="mt-4 flex flex-col gap-3"
         onSubmit={(event) => void addSlot(event)}
       >
@@ -168,13 +171,14 @@ export function MealPlanSlotsSheet({
           id="meal-slot-name"
           label="New slot name"
           value={name}
+          required
           onChange={setName}
           maxLength={80}
         />
         <Button type="submit" pending={pending}>
           Add slot
         </Button>
-      </form>
+      </Form>
     </Sheet>
   );
 }

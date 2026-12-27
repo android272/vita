@@ -1,6 +1,7 @@
 'use client';
 
 import { isAbortError, type SetupResult } from '@vita/core';
+import { Form } from '@vita/ui';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import {
   DISPLAY_NAME_MAX_LENGTH,
@@ -125,7 +126,8 @@ export function SetupForm(): ReactElement {
   }
 
   return (
-    <form
+    <Form
+      markerMode="none"
       className="flex flex-col gap-6"
       aria-busy={submitting}
       noValidate
@@ -157,6 +159,7 @@ export function SetupForm(): ReactElement {
           label="Display name"
           autoComplete="name"
           maxLength={DISPLAY_NAME_MAX_LENGTH}
+          required
           value={draft.displayName}
           error={errors.displayName}
           onChange={(displayName) => {
@@ -182,6 +185,7 @@ export function SetupForm(): ReactElement {
           hint="The name of the kitchen this Vita server keeps."
           autoComplete="organization"
           maxLength={HOUSEHOLD_NAME_MAX_LENGTH}
+          required
           value={draft.householdName}
           error={errors.householdName}
           onChange={(householdName) => {
@@ -212,6 +216,6 @@ export function SetupForm(): ReactElement {
       >
         {submitting ? 'Creating the account' : 'Create admin account'}
       </button>
-    </form>
+    </Form>
   );
 }

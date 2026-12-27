@@ -2,6 +2,8 @@
 
 import {
   Button,
+  FormMarkerProvider,
+  FormRequiredLegend,
   IconButton,
   Input,
   PageHeader,
@@ -90,412 +92,417 @@ export function RecipeForm({
   );
 
   return (
-    <form
-      aria-label="Recipe form"
-      aria-busy={pending}
-      className="mx-auto flex w-full max-w-3xl flex-col gap-6"
-      noValidate
-      onSubmit={submit}
-    >
-      <PageHeader
-        title={title}
-        description="Save a household recipe. Quantities accept fractions such as 1 1/2."
-        error={errors.form}
-        actions={<LeaveLink href="/recipes">All recipes</LeaveLink>}
-      />
-      {note === null ? null : (
-        <p role="status" className="text-muted">
-          {note}
-        </p>
-      )}
-      <Input
-        id="recipe-title"
-        label="Title"
-        value={values.title}
-        required
-        disabled={pending}
-        error={errors.title}
-        onChange={(titleValue) => {
-          change({ ...values, title: titleValue });
-        }}
-      />
-      <Textarea
-        id="recipe-description"
-        label="Description"
-        value={values.description}
-        disabled={pending}
-        error={errors.description}
-        description="Line breaks are saved as spaces."
-        rows={4}
-        onChange={(description) => {
-          change({ ...values, description });
-        }}
-      />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Input
-          id="recipe-prep"
-          label="Prep minutes"
-          value={values.prepMinutes}
-          disabled={pending}
-          error={errors.prepMinutes}
-          inputMode="numeric"
-          description="Whole minutes. Leave blank to skip."
-          onChange={(prepMinutes) => {
-            change({ ...values, prepMinutes });
-          }}
+    <FormMarkerProvider mode="required">
+      <form
+        aria-label="Recipe form"
+        aria-busy={pending}
+        className="mx-auto flex w-full max-w-3xl flex-col gap-6"
+        noValidate
+        onSubmit={submit}
+      >
+        <PageHeader
+          title={title}
+          description="Save a household recipe. Quantities accept fractions such as 1 1/2."
+          error={errors.form}
+          actions={<LeaveLink href="/recipes">All recipes</LeaveLink>}
         />
+        <FormRequiredLegend />
+        {note === null ? null : (
+          <p role="status" className="text-muted">
+            {note}
+          </p>
+        )}
         <Input
-          id="recipe-cook"
-          label="Cook minutes"
-          value={values.cookMinutes}
-          disabled={pending}
-          error={errors.cookMinutes}
-          inputMode="numeric"
-          description="Whole minutes. Leave blank to skip."
-          onChange={(cookMinutes) => {
-            change({ ...values, cookMinutes });
-          }}
-        />
-        <Input
-          id="recipe-servings"
-          label="Servings"
-          value={values.servings}
+          id="recipe-title"
+          label="Title"
+          value={values.title}
           required
           disabled={pending}
-          error={errors.servings}
-          description="A number or fraction, such as 1 1/2."
-          onChange={(servings) => {
-            change({ ...values, servings });
+          error={errors.title}
+          onChange={(titleValue) => {
+            change({ ...values, title: titleValue });
           }}
         />
-      </div>
-      <Input
-        id="recipe-source"
-        label="Source URL"
-        type="url"
-        value={values.sourceUrl}
-        disabled={pending}
-        error={errors.sourceUrl}
-        description="Optional http or https link."
-        onChange={(sourceUrl) => {
-          change({ ...values, sourceUrl });
-        }}
-      />
-      <Select
-        id="recipe-unit-system"
-        label="Unit system"
-        value={values.unitSystem}
-        disabled={pending}
-        description="Household default inherits the recipes module, then the instance."
-        options={[
-          { value: '', label: 'Household default' },
-          { value: 'IMPERIAL', label: 'Imperial' },
-          { value: 'METRIC', label: 'Metric' },
-        ]}
-        onChange={(unitSystem) => {
-          if (
-            unitSystem === '' ||
-            unitSystem === 'IMPERIAL' ||
-            unitSystem === 'METRIC'
-          ) {
-            change({ ...values, unitSystem });
-          }
-        }}
-      />
-      <Input
-        id="recipe-tags"
-        label="Tags"
-        value={values.tags}
-        disabled={pending}
-        error={errors.tags}
-        description="Separate tags with commas."
-        onChange={(tags) => {
-          change({ ...values, tags });
-        }}
-      />
-      <section aria-label="Photo" className="flex flex-col gap-3">
-        <SectionHeader
-          title="Photo"
-          description="JPEG, PNG, or WebP, up to 10 MB."
-          error={photoError}
+        <Textarea
+          id="recipe-description"
+          label="Description"
+          value={values.description}
+          disabled={pending}
+          error={errors.description}
+          description="Line breaks are saved as spaces."
+          rows={4}
+          onChange={(description) => {
+            change({ ...values, description });
+          }}
         />
-        {previewUrl !== null ? (
-          <PhotoPreview src={previewUrl} caption={photoName ?? 'New photo'} />
-        ) : null}
-        {showExisting && existingPhotoUrl !== null ? (
-          <PhotoPreview src={existingPhotoUrl} caption="Current photo" />
-        ) : null}
-        {values.removePhoto && previewUrl === null ? (
-          <p role="status">Photo will be removed when you save.</p>
-        ) : null}
-        <label htmlFor="recipe-photo" className="text-sm font-medium">
-          {showExisting || showPreview ? 'Replace photo' : 'Photo'}
-          <input
-            id="recipe-photo"
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Input
+            id="recipe-prep"
+            label="Prep minutes"
+            value={values.prepMinutes}
             disabled={pending}
-            className={fieldClassName}
-            onChange={(event) => {
-              const file = event.target.files?.[0] ?? null;
-              onPhotoFile(file);
+            error={errors.prepMinutes}
+            inputMode="numeric"
+            description="Whole minutes. Leave blank to skip."
+            onChange={(prepMinutes) => {
+              change({ ...values, prepMinutes });
             }}
           />
-        </label>
-        <div className="flex flex-wrap gap-2">
-          {previewUrl !== null ||
-          (existingPhotoUrl !== null && !values.removePhoto) ? (
-            <Button
-              type="button"
-              variant="danger"
-              disabled={pending}
-              onClick={onRemovePhoto}
-            >
-              Remove photo
-            </Button>
+          <Input
+            id="recipe-cook"
+            label="Cook minutes"
+            value={values.cookMinutes}
+            disabled={pending}
+            error={errors.cookMinutes}
+            inputMode="numeric"
+            description="Whole minutes. Leave blank to skip."
+            onChange={(cookMinutes) => {
+              change({ ...values, cookMinutes });
+            }}
+          />
+          <Input
+            id="recipe-servings"
+            label="Servings"
+            value={values.servings}
+            required
+            disabled={pending}
+            error={errors.servings}
+            description="A number or fraction, such as 1 1/2."
+            onChange={(servings) => {
+              change({ ...values, servings });
+            }}
+          />
+        </div>
+        <Input
+          id="recipe-source"
+          label="Source URL"
+          type="url"
+          value={values.sourceUrl}
+          disabled={pending}
+          error={errors.sourceUrl}
+          description="Optional http or https link."
+          onChange={(sourceUrl) => {
+            change({ ...values, sourceUrl });
+          }}
+        />
+        <Select
+          id="recipe-unit-system"
+          label="Unit system"
+          value={values.unitSystem}
+          disabled={pending}
+          description="Household default inherits the recipes module, then the instance."
+          options={[
+            { value: '', label: 'Household default' },
+            { value: 'IMPERIAL', label: 'Imperial' },
+            { value: 'METRIC', label: 'Metric' },
+          ]}
+          onChange={(unitSystem) => {
+            if (
+              unitSystem === '' ||
+              unitSystem === 'IMPERIAL' ||
+              unitSystem === 'METRIC'
+            ) {
+              change({ ...values, unitSystem });
+            }
+          }}
+        />
+        <Input
+          id="recipe-tags"
+          label="Tags"
+          value={values.tags}
+          disabled={pending}
+          error={errors.tags}
+          description="Separate tags with commas."
+          onChange={(tags) => {
+            change({ ...values, tags });
+          }}
+        />
+        <section aria-label="Photo" className="flex flex-col gap-3">
+          <SectionHeader
+            title="Photo"
+            description="JPEG, PNG, or WebP, up to 10 MB."
+            error={photoError}
+          />
+          {previewUrl !== null ? (
+            <PhotoPreview src={previewUrl} caption={photoName ?? 'New photo'} />
+          ) : null}
+          {showExisting && existingPhotoUrl !== null ? (
+            <PhotoPreview src={existingPhotoUrl} caption="Current photo" />
           ) : null}
           {values.removePhoto && previewUrl === null ? (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={pending}
-              onClick={onKeepPhoto}
-            >
-              Keep photo
-            </Button>
+            <p role="status">Photo will be removed when you save.</p>
           ) : null}
-        </div>
-      </section>
-      <section aria-label="Ingredients" className="flex flex-col gap-4">
-        <SectionHeader
-          title="Ingredients"
-          description="Search the food catalog, or type a name to save free text."
-          error={errors.ingredientsSection}
-        />
-        <ul className="flex flex-col gap-4">
-          {values.ingredients.map((row, index) => {
-            const fieldErrors = errors.ingredients[row.key];
-            const position = index + 1;
-            const trailingBlank = isTrailingBlankIngredient(
-              values.ingredients,
-              index,
-            );
-            return (
-              <li
-                key={row.key}
-                aria-label={`Ingredient ${position}`}
-                className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3"
+          <label htmlFor="recipe-photo" className="text-sm font-medium">
+            {showExisting || showPreview ? 'Replace photo' : 'Photo'}
+            <input
+              id="recipe-photo"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={pending}
+              className={fieldClassName}
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                onPhotoFile(file);
+              }}
+            />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {previewUrl !== null ||
+            (existingPhotoUrl !== null && !values.removePhoto) ? (
+              <Button
+                type="button"
+                variant="danger"
+                disabled={pending}
+                onClick={onRemovePhoto}
               >
-                <div className="flex flex-wrap gap-2">
-                  <IconButton
-                    label={`Move ingredient ${position} up`}
-                    icon={ChevronUp}
-                    disabled={pending || trailingBlank || index === 0}
-                    onClick={() => {
+                Remove photo
+              </Button>
+            ) : null}
+            {values.removePhoto && previewUrl === null ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={pending}
+                onClick={onKeepPhoto}
+              >
+                Keep photo
+              </Button>
+            ) : null}
+          </div>
+        </section>
+        <section aria-label="Ingredients" className="flex flex-col gap-4">
+          <SectionHeader
+            title="Ingredients"
+            description="Search the food catalog, or type a name to save free text."
+            error={errors.ingredientsSection}
+          />
+          <ul className="flex flex-col gap-4">
+            {values.ingredients.map((row, index) => {
+              const fieldErrors = errors.ingredients[row.key];
+              const position = index + 1;
+              const trailingBlank = isTrailingBlankIngredient(
+                values.ingredients,
+                index,
+              );
+              return (
+                <li
+                  key={row.key}
+                  aria-label={`Ingredient ${position}`}
+                  className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3"
+                >
+                  <div className="flex flex-wrap gap-2">
+                    <IconButton
+                      label={`Move ingredient ${position} up`}
+                      icon={ChevronUp}
+                      disabled={pending || trailingBlank || index === 0}
+                      onClick={() => {
+                        change({
+                          ...values,
+                          ingredients: moveRecipeRow(
+                            values.ingredients,
+                            index,
+                            -1,
+                          ),
+                        });
+                      }}
+                    />
+                    <IconButton
+                      label={`Move ingredient ${position} down`}
+                      icon={ChevronDown}
+                      disabled={
+                        pending ||
+                        trailingBlank ||
+                        index >= lastMovableIngredient
+                      }
+                      onClick={() => {
+                        change({
+                          ...values,
+                          ingredients: moveRecipeRow(
+                            values.ingredients,
+                            index,
+                            1,
+                          ),
+                        });
+                      }}
+                    />
+                    <IconButton
+                      label={`Remove ingredient ${position}`}
+                      icon={Trash2}
+                      variant="danger"
+                      disabled={pending || trailingBlank}
+                      onClick={() => {
+                        change({
+                          ...values,
+                          ingredients: values.ingredients.filter(
+                            (item) => item.key !== row.key,
+                          ),
+                        });
+                      }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Input
+                      id={ingredientFieldId(row.key, 'quantity')}
+                      label={`Quantity for ingredient ${position}`}
+                      value={row.quantity}
+                      required={!trailingBlank}
+                      disabled={pending}
+                      error={fieldErrors?.quantity}
+                      description="1 1/2, 3/4, 0.5, or 2."
+                      onChange={(quantity) => {
+                        change({
+                          ...values,
+                          ingredients: values.ingredients.map((item) =>
+                            item.key === row.key ? { ...item, quantity } : item,
+                          ),
+                        });
+                      }}
+                    />
+                    <Select
+                      id={ingredientFieldId(row.key, 'unit')}
+                      label={`Unit for ingredient ${position}`}
+                      value={row.unit}
+                      required={!trailingBlank}
+                      disabled={pending}
+                      error={fieldErrors?.unit}
+                      placeholder="Choose a unit"
+                      options={unitOptionsFor(row.unit)}
+                      onChange={(unit) => {
+                        change({
+                          ...values,
+                          ingredients: values.ingredients.map((item) =>
+                            item.key === row.key ? { ...item, unit } : item,
+                          ),
+                        });
+                      }}
+                    />
+                  </div>
+                  <RecipeFoodField
+                    id={ingredientFieldId(row.key, 'name')}
+                    label={`Ingredient ${position}`}
+                    name={row.name}
+                    foodId={row.foodId}
+                    error={fieldErrors?.name}
+                    required={!trailingBlank}
+                    onChange={(next) => {
                       change({
                         ...values,
-                        ingredients: moveRecipeRow(
-                          values.ingredients,
-                          index,
-                          -1,
+                        ingredients: values.ingredients.map((item) =>
+                          item.key === row.key ? { ...item, ...next } : item,
                         ),
                       });
                     }}
                   />
-                  <IconButton
-                    label={`Move ingredient ${position} down`}
-                    icon={ChevronDown}
-                    disabled={
-                      pending || trailingBlank || index >= lastMovableIngredient
-                    }
-                    onClick={() => {
-                      change({
-                        ...values,
-                        ingredients: moveRecipeRow(
-                          values.ingredients,
-                          index,
-                          1,
-                        ),
-                      });
-                    }}
-                  />
-                  <IconButton
-                    label={`Remove ingredient ${position}`}
-                    icon={Trash2}
-                    variant="danger"
-                    disabled={pending || trailingBlank}
-                    onClick={() => {
-                      change({
-                        ...values,
-                        ingredients: values.ingredients.filter(
-                          (item) => item.key !== row.key,
-                        ),
-                      });
-                    }}
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Input
-                    id={ingredientFieldId(row.key, 'quantity')}
-                    label={`Quantity for ingredient ${position}`}
-                    value={row.quantity}
-                    required={!trailingBlank}
+                    id={ingredientFieldId(row.key, 'note')}
+                    label={`Note for ingredient ${position}`}
+                    value={row.note}
                     disabled={pending}
-                    error={fieldErrors?.quantity}
-                    description="1 1/2, 3/4, 0.5, or 2."
-                    onChange={(quantity) => {
+                    error={fieldErrors?.note}
+                    onChange={(noteText) => {
                       change({
                         ...values,
                         ingredients: values.ingredients.map((item) =>
-                          item.key === row.key ? { ...item, quantity } : item,
+                          item.key === row.key
+                            ? { ...item, note: noteText }
+                            : item,
                         ),
                       });
                     }}
                   />
-                  <Select
-                    id={ingredientFieldId(row.key, 'unit')}
-                    label={`Unit for ingredient ${position}`}
-                    value={row.unit}
-                    required={!trailingBlank}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+        <section aria-label="Steps" className="flex flex-col gap-4">
+          <SectionHeader title="Steps" error={errors.stepsSection} />
+          <ol className="flex flex-col gap-4">
+            {values.steps.map((row, index) => {
+              const position = index + 1;
+              const trailingBlank = isTrailingBlankStep(values.steps, index);
+              return (
+                <li
+                  key={row.key}
+                  aria-label={`Step ${position}`}
+                  className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3"
+                >
+                  <div className="flex flex-wrap gap-2">
+                    <IconButton
+                      label={`Move step ${position} up`}
+                      icon={ChevronUp}
+                      disabled={pending || trailingBlank || index === 0}
+                      onClick={() => {
+                        change({
+                          ...values,
+                          steps: moveRecipeRow(values.steps, index, -1),
+                        });
+                      }}
+                    />
+                    <IconButton
+                      label={`Move step ${position} down`}
+                      icon={ChevronDown}
+                      disabled={
+                        pending || trailingBlank || index >= lastMovableStep
+                      }
+                      onClick={() => {
+                        change({
+                          ...values,
+                          steps: moveRecipeRow(values.steps, index, 1),
+                        });
+                      }}
+                    />
+                    <IconButton
+                      label={`Remove step ${position}`}
+                      icon={Trash2}
+                      variant="danger"
+                      disabled={pending || trailingBlank}
+                      onClick={() => {
+                        change({
+                          ...values,
+                          steps: values.steps.filter(
+                            (item) => item.key !== row.key,
+                          ),
+                        });
+                      }}
+                    />
+                  </div>
+                  <Input
+                    id={stepFieldId(row.key)}
+                    label={`Step ${position}`}
+                    value={row.text}
                     disabled={pending}
-                    error={fieldErrors?.unit}
-                    placeholder="Choose a unit"
-                    options={unitOptionsFor(row.unit)}
-                    onChange={(unit) => {
+                    error={errors.steps[row.key]?.text}
+                    onChange={(text) => {
                       change({
                         ...values,
-                        ingredients: values.ingredients.map((item) =>
-                          item.key === row.key ? { ...item, unit } : item,
+                        steps: values.steps.map((item) =>
+                          item.key === row.key ? { ...item, text } : item,
                         ),
                       });
                     }}
                   />
-                </div>
-                <RecipeFoodField
-                  id={ingredientFieldId(row.key, 'name')}
-                  label={`Ingredient ${position}`}
-                  name={row.name}
-                  foodId={row.foodId}
-                  error={fieldErrors?.name}
-                  required={!trailingBlank}
-                  onChange={(next) => {
-                    change({
-                      ...values,
-                      ingredients: values.ingredients.map((item) =>
-                        item.key === row.key ? { ...item, ...next } : item,
-                      ),
-                    });
-                  }}
-                />
-                <Input
-                  id={ingredientFieldId(row.key, 'note')}
-                  label={`Note for ingredient ${position}`}
-                  value={row.note}
-                  disabled={pending}
-                  error={fieldErrors?.note}
-                  onChange={(noteText) => {
-                    change({
-                      ...values,
-                      ingredients: values.ingredients.map((item) =>
-                        item.key === row.key
-                          ? { ...item, note: noteText }
-                          : item,
-                      ),
-                    });
-                  }}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-      <section aria-label="Steps" className="flex flex-col gap-4">
-        <SectionHeader title="Steps" error={errors.stepsSection} />
-        <ol className="flex flex-col gap-4">
-          {values.steps.map((row, index) => {
-            const position = index + 1;
-            const trailingBlank = isTrailingBlankStep(values.steps, index);
-            return (
-              <li
-                key={row.key}
-                aria-label={`Step ${position}`}
-                className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3"
-              >
-                <div className="flex flex-wrap gap-2">
-                  <IconButton
-                    label={`Move step ${position} up`}
-                    icon={ChevronUp}
-                    disabled={pending || trailingBlank || index === 0}
-                    onClick={() => {
-                      change({
-                        ...values,
-                        steps: moveRecipeRow(values.steps, index, -1),
-                      });
-                    }}
-                  />
-                  <IconButton
-                    label={`Move step ${position} down`}
-                    icon={ChevronDown}
-                    disabled={
-                      pending || trailingBlank || index >= lastMovableStep
-                    }
-                    onClick={() => {
-                      change({
-                        ...values,
-                        steps: moveRecipeRow(values.steps, index, 1),
-                      });
-                    }}
-                  />
-                  <IconButton
-                    label={`Remove step ${position}`}
-                    icon={Trash2}
-                    variant="danger"
-                    disabled={pending || trailingBlank}
-                    onClick={() => {
-                      change({
-                        ...values,
-                        steps: values.steps.filter(
-                          (item) => item.key !== row.key,
-                        ),
-                      });
-                    }}
-                  />
-                </div>
-                <Input
-                  id={stepFieldId(row.key)}
-                  label={`Step ${position}`}
-                  value={row.text}
-                  disabled={pending}
-                  error={errors.steps[row.key]?.text}
-                  onChange={(text) => {
-                    change({
-                      ...values,
-                      steps: values.steps.map((item) =>
-                        item.key === row.key ? { ...item, text } : item,
-                      ),
-                    });
-                  }}
-                />
-              </li>
-            );
-          })}
-        </ol>
-      </section>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" pending={pending}>
-          Save recipe
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={pending || !dirty}
-          onClick={onDiscard}
-        >
-          Discard draft
-        </Button>
-        {extraActions}
-      </div>
-    </form>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" pending={pending}>
+            Save recipe
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pending || !dirty}
+            onClick={onDiscard}
+          >
+            Discard draft
+          </Button>
+          {extraActions}
+        </div>
+      </form>
+    </FormMarkerProvider>
   );
 }
 

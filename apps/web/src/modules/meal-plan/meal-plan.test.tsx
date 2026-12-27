@@ -453,7 +453,7 @@ describe('meal plan calendar', () => {
     await user.click(
       screen.getByRole('button', { name: 'Add to Lunch on Tue 22' }),
     );
-    await user.type(screen.getByLabelText('Meal title'), 'Leftover soup');
+    await user.type(screen.getByLabelText(/Meal title/), 'Leftover soup');
     const addSheet = await screen.findByRole('dialog', { name: 'Add to plan' });
     await user.click(
       within(addSheet).getByRole('button', { name: 'Add to plan' }),
