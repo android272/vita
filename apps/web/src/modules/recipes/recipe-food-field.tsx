@@ -22,6 +22,7 @@ export function RecipeFoodField({
   name,
   foodId,
   error,
+  required = true,
   onChange,
 }: {
   id: string;
@@ -29,6 +30,7 @@ export function RecipeFoodField({
   name: string;
   foodId: string | null;
   error?: string;
+  required?: boolean;
   onChange: (next: { name: string; foodId: string | null }) => void;
 }): ReactElement {
   const { client } = useModules();
@@ -151,7 +153,7 @@ export function RecipeFoodField({
 
   return (
     <div ref={rootRef} className="relative">
-      <Field id={id} label={label} error={error} required>
+      <Field id={id} label={label} error={error} required={required}>
         {(field) => (
           <input
             {...field}

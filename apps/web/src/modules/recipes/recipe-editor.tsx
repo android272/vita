@@ -28,6 +28,7 @@ import {
   recipeFormsEqual,
   serializeRecipeDraft,
   validateRecipeForm,
+  withTrailingBlankRows,
   type RecipeDraftRead,
   type RecipeFormErrorMap,
   type RecipeFormValues,
@@ -202,7 +203,7 @@ function RecipeEditor({
       }
       const next = baselineRef.current;
       if (next !== null) {
-        setValues(copyForm(next));
+        setValues(withTrailingBlankRows(copyForm(next)));
       }
       setPhotoFile(null);
       replacePreview(null);
@@ -280,7 +281,7 @@ function RecipeEditor({
       return;
     }
     setErrors(emptyRecipeErrors());
-    setValues(result.values);
+    setValues(withTrailingBlankRows(result.values));
     setPending(true);
     let wroteRecipe = false;
     let nextId = savedId;
@@ -433,7 +434,7 @@ function RecipeEditor({
       }
       onChange={(next) => {
         setDraftWriteError(null);
-        setValues(next);
+        setValues(withTrailingBlankRows(next));
       }}
       onSubmit={() => {
         void saveRecipe(values);
@@ -444,7 +445,7 @@ function RecipeEditor({
           if (isRecipeDraftId(draftId)) {
             clearSessionDraft('recipes', draftId);
           }
-          setValues(copyForm(baseline));
+          setValues(withTrailingBlankRows(copyForm(baseline)));
           setPhotoFile(null);
           replacePreview(null);
           setPhotoError(undefined);
