@@ -95,6 +95,10 @@ function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
         id: 'flour',
         position: 0,
         quantity: '1',
+        quantityDisplay: '1',
+        quantityFormat: 'decimal',
+        quantityNumerator: '1',
+        quantityDenominator: '1',
         unit: 'cup',
         foodId: 'food-flour',
         name: 'flour',
@@ -104,6 +108,10 @@ function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
         id: 'garlic',
         position: 1,
         quantity: '2',
+        quantityDisplay: '2',
+        quantityFormat: 'decimal',
+        quantityNumerator: '2',
+        quantityDenominator: '1',
         unit: 'clove',
         foodId: null,
         name: 'garlic',
@@ -113,6 +121,10 @@ function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
         id: 'parsley',
         position: 2,
         quantity: '1',
+        quantityDisplay: '1',
+        quantityFormat: 'decimal',
+        quantityNumerator: '1',
+        quantityDenominator: '1',
         unit: 'bunch',
         foodId: null,
         name: 'parsley',
@@ -329,6 +341,59 @@ describe('recipe detail', () => {
     expect(screen.getByText('50 kcal')).toBeTruthy();
     expect(screen.getByText('400 kcal')).toBeTruthy();
     expect(screen.getByText('Showing amounts for 8 servings.')).toBeTruthy();
+  });
+
+  it('shows pretty fractions in view and scales 1/3 exactly', async () => {
+    const user = userEvent.setup();
+    const loaded = recipe({
+      servings: '1',
+      unitSystem: 'IMPERIAL',
+      ingredients: [
+        {
+          id: 'wine',
+          position: 0,
+          quantity: '0.333333',
+          quantityDisplay: '1/3',
+          quantityFormat: 'fraction',
+          quantityNumerator: '1',
+          quantityDenominator: '3',
+          unit: 'cup',
+          foodId: null,
+          name: 'wine',
+          note: null,
+        },
+        {
+          id: 'salt',
+          position: 1,
+          quantity: '0.5',
+          quantityDisplay: '0.5',
+          quantityFormat: 'decimal',
+          quantityNumerator: '1',
+          quantityDenominator: '2',
+          unit: 'tsp',
+          foodId: null,
+          name: 'salt',
+          note: null,
+        },
+      ],
+    });
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => loaded,
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(await screen.findByText('⅓ cup')).toBeTruthy();
+    expect(screen.getByText('0.5 teaspoon')).toBeTruthy();
+    expect(screen.queryByText('½ teaspoon')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    expect(await screen.findByText('1 cup')).toBeTruthy();
+    expect(screen.getByText('1.5 teaspoons')).toBeTruthy();
   });
 
   it('converts quantities with the unit system toggle and keeps units that cannot convert', async () => {

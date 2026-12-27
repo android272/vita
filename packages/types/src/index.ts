@@ -415,11 +415,13 @@ export {
   type RecipeNutrientTotal,
   type RecipeIngredientInput,
   type RecipePhoto,
+  type RecipeQuantityFormat,
   type RecipeResponse,
   type RecipeStepInput,
   type RecipeStepResponse,
   type RecipeWriteInput,
 } from './recipe.js';
+export { RECIPE_QUANTITY_FORMATS } from './recipe.js';
 export {
   type CopyMealPlanWeekRequest,
   type CopyMealPlanWeekResponse,

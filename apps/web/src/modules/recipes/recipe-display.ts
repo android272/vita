@@ -1,4 +1,9 @@
-import { InvalidServingsScaleError, scaleServings } from '@vita/core';
+import {
+  InvalidServingsScaleError,
+  formatIngredientAmountView,
+  scaleIngredientAmount,
+  scaleServings,
+} from '@vita/core';
 import type {
   ModuleUnitSystemDetail,
   RecipeIngredientResponse,
@@ -136,10 +141,23 @@ export function scaleIngredientQuantities(
       quantity: ingredient.quantity,
     })),
   });
+  const quantities = new Map<string, string>();
+  for (const ingredient of recipe.ingredients) {
+    const amount = scaleIngredientAmount({
+      display: ingredient.quantityDisplay || ingredient.quantity,
+      format: ingredient.quantityFormat ?? 'decimal',
+      numerator: ingredient.quantityNumerator || '1',
+      denominator: ingredient.quantityDenominator || '1',
+      quantity: ingredient.quantity,
+      fromServings: recipe.servings,
+      toServings,
+    });
+    quantities.set(ingredient.id, amount.quantity);
+  }
   return {
     factor: scaled.factor,
     toServings: scaled.toServings,
-    quantities: new Map(scaled.lines.map((line) => [line.id, line.quantity])),
+    quantities,
   };
 }
 
@@ -273,15 +291,24 @@ export function presentIngredients(
   choice: UnitDisplayChoice,
   recipeSystem: UnitSystem | null,
   settings: ModuleUnitSystemDetail | null,
+  servings?: { fromServings: string; toServings: string },
 ): PresentedIngredient[] {
   return [...ingredients]
     .sort((left, right) => left.position - right.position)
     .map((ingredient) => {
-      const quantity = quantities.get(ingredient.id) ?? ingredient.quantity;
-      const presented = presentQuantity(
-        quantity,
+      const scaledDecimal =
+        quantities.get(ingredient.id) ?? ingredient.quantity;
+      const system = displaySystemForUnit(
         ingredient.unit,
-        displaySystemForUnit(ingredient.unit, choice, recipeSystem, settings),
+        choice,
+        recipeSystem,
+        settings,
+      );
+      const presented = presentScaledIngredient(
+        ingredient,
+        scaledDecimal,
+        servings,
+        system,
       );
       return {
         id: ingredient.id,
@@ -291,6 +318,67 @@ export function presentIngredients(
         keptAsEntered: presented.keptAsEntered,
       };
     });
+}
+
+function presentScaledIngredient(
+  ingredient: RecipeIngredientResponse,
+  scaledDecimal: string,
+  servings: { fromServings: string; toServings: string } | undefined,
+  system: UnitSystem | null,
+): { quantityText: string; keptAsEntered: boolean } {
+  const converted = presentQuantity(scaledDecimal, ingredient.unit, system);
+  if (!isUnitId(ingredient.unit)) {
+    return converted;
+  }
+  const definition = getUnit(ingredient.unit);
+  const unitChanged =
+    definition.dimension !== 'count' &&
+    definition.convertible &&
+    system !== null &&
+    definition.system !== null &&
+    definition.system !== system;
+  if (unitChanged) {
+    return converted;
+  }
+  const scaled =
+    servings === undefined
+      ? {
+          view: formatIngredientAmountView(
+            ingredient.quantityDisplay || ingredient.quantity,
+            ingredient.quantityFormat ?? 'decimal',
+          ),
+        }
+      : scaleIngredientAmount({
+          display: ingredient.quantityDisplay || ingredient.quantity,
+          format: ingredient.quantityFormat ?? 'decimal',
+          numerator: ingredient.quantityNumerator || '1',
+          denominator: ingredient.quantityDenominator || '1',
+          quantity: ingredient.quantity,
+          fromServings: servings.fromServings,
+          toServings: servings.toServings,
+        });
+  return {
+    quantityText: joinQuantity(
+      scaled.view,
+      unitLabel(ingredient.unit, scaled.view),
+    ),
+    keptAsEntered: false,
+  };
+}
+
+function unitLabel(unit: string, amountText: string): string {
+  if (!isUnitId(unit)) {
+    return unit;
+  }
+  const definition = getUnit(unit);
+  const amount = Number(amountText);
+  if (amountText === '1' || (Number.isFinite(amount) && amount <= 1)) {
+    return definition.singular;
+  }
+  if (/^[½⅓⅔¼¾⅛⅜⅝⅞]$/u.test(amountText) || /^1\/\d+$/.test(amountText)) {
+    return definition.singular;
+  }
+  return definition.plural;
 }
 
 /**

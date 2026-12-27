@@ -279,6 +279,7 @@ function RecipeBody({
     unitChoice,
     recipe.unitSystem,
     settings,
+    { fromServings: recipe.servings, toServings: acceptedServings },
   );
   const steps = [...recipe.steps].sort(
     (left, right) => left.position - right.position,

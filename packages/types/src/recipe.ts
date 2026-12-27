@@ -16,10 +16,20 @@ export interface RecipePhoto {
   thumbnailUrl: string | null;
 }
 
+export const RECIPE_QUANTITY_FORMATS = ['fraction', 'decimal'] as const;
+
+export type RecipeQuantityFormat = (typeof RECIPE_QUANTITY_FORMATS)[number];
+
 export interface RecipeIngredientResponse {
   id: string;
   position: number;
+  /** Decimal used for nutrition and pantry math. */
   quantity: string;
+  /** Normalized ASCII amount as entered: `1/3`, `1 1/2`, or `0.5`. */
+  quantityDisplay: string;
+  quantityFormat: RecipeQuantityFormat;
+  quantityNumerator: string;
+  quantityDenominator: string;
   unit: string;
   foodId: string | null;
   name: string;
@@ -65,6 +75,10 @@ export interface RecipeListResponse {
 
 /** One ingredient on `POST /recipes` and `PATCH /recipes/:id`. */
 export interface RecipeIngredientInput {
+  /**
+   * Decimal, or a kitchen amount such as `1/3` or `1 1/2`.
+   * The API stores the decimal, format, and exact rational.
+   */
   quantity: string;
   unit: string;
   foodId: string | null;

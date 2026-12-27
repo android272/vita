@@ -7,6 +7,7 @@ import {
   moveRecipeRow,
   readRecipeDraft,
   serializeRecipeDraft,
+  recipeFormFromResponse,
   validateRecipeForm,
   withTrailingBlankRows,
   type IngredientFormRow,
@@ -72,7 +73,7 @@ describe('recipe form state', () => {
       return;
     }
     expect(valid.input.servings).toBe('1.5');
-    expect(valid.input.ingredients[0]?.quantity).toBe('1.5');
+    expect(valid.input.ingredients[0]?.quantity).toBe('1 1/2');
     expect(valid.input.tags).toEqual(['spicy', 'dinner']);
     expect(valid.input.unitSystem).toBeNull();
   });
@@ -90,6 +91,57 @@ describe('recipe form state', () => {
       return;
     }
     expect(result.errors.tags).toBe('Tag "spicy" is duplicated.');
+  });
+
+  it('loads ASCII amounts into the editor and keeps decimal 0.5', () => {
+    const values = recipeFormFromResponse({
+      id: 'recipe-1',
+      householdId: 'home',
+      moduleId: 'recipes',
+      title: 'Broth',
+      description: null,
+      prepMinutes: null,
+      cookMinutes: null,
+      servings: '2',
+      sourceUrl: null,
+      unitSystem: null,
+      tags: [],
+      photo: null,
+      ingredients: [
+        {
+          id: 'wine',
+          position: 0,
+          quantity: '0.333333',
+          quantityDisplay: '1/3',
+          quantityFormat: 'fraction',
+          quantityNumerator: '1',
+          quantityDenominator: '3',
+          unit: 'cup',
+          foodId: null,
+          name: 'wine',
+          note: null,
+        },
+        {
+          id: 'salt',
+          position: 1,
+          quantity: '0.5',
+          quantityDisplay: '0.5',
+          quantityFormat: 'decimal',
+          quantityNumerator: '1',
+          quantityDenominator: '2',
+          unit: 'tsp',
+          foodId: null,
+          name: 'salt',
+          note: null,
+        },
+      ],
+      steps: [],
+      createdById: null,
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    });
+    expect(values.ingredients[0]?.quantity).toBe('1/3');
+    expect(values.ingredients[1]?.quantity).toBe('0.5');
   });
 
   it('round-trips a draft and rejects a draft that is not JSON', () => {

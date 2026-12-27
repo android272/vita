@@ -1,3 +1,8 @@
+import {
+  KitchenAmountError,
+  parseIngredientAmount,
+  type ParsedKitchenAmount,
+} from '@vita/core';
 import { isUnitId, listUnits, type UnitId } from '@vita/units';
 import { hasControlCharacter } from '../../repository/plain-text.js';
 import { RecipeInputError } from './recipe.error.js';
@@ -35,7 +40,9 @@ export function normalizeRecipeDraft(draft: RecipeDraft): RecipeDraft {
     sourceUrl: readSourceUrl(draft.sourceUrl),
     unitSystem: readUnitSystem(draft.unitSystem),
     tags: readTags(draft.tags),
-    ingredients: readIngredientList(draft.ingredients),
+    ingredients: draft.ingredients.map((ingredient) =>
+      normalizeIngredientDraft(ingredient),
+    ),
     steps: readStepList(draft.steps),
   };
 }
@@ -67,7 +74,9 @@ export function normalizeRecipeUpdate(update: RecipeUpdate): RecipeUpdate {
     normalized.tags = readTags(update.tags);
   }
   if (update.ingredients !== undefined) {
-    normalized.ingredients = readIngredientList(update.ingredients);
+    normalized.ingredients = update.ingredients.map((ingredient) =>
+      normalizeIngredientDraft(ingredient),
+    );
   }
   if (update.steps !== undefined) {
     normalized.steps = readStepList(update.steps);
@@ -91,7 +100,18 @@ export function readServings(value: unknown): string {
 }
 
 export function readQuantity(value: unknown): string {
-  return readPositiveDecimal(value, 'Quantity');
+  return readIngredientAmount(value).quantity;
+}
+
+export function readIngredientAmount(value: unknown): ParsedKitchenAmount {
+  try {
+    return parseIngredientAmount(value, 'Quantity');
+  } catch (error: unknown) {
+    if (error instanceof KitchenAmountError) {
+      throw new RecipeInputError(error.message);
+    }
+    throw error;
+  }
 }
 
 export function readMinutes(value: unknown, label: string): number | null {
@@ -276,12 +296,45 @@ function readIngredient(value: unknown): RecipeIngredientDraft {
     ['quantity', 'unit', 'foodId', 'name', 'note'],
     'Ingredient',
   );
-  return {
-    quantity: readQuantity(record.quantity),
+  return ingredientDraftFromAmount(readIngredientAmount(record.quantity), {
     unit: readUnit(record.unit),
     foodId: readFoodId(record.foodId),
     name: readRequiredText(record.name, 'Ingredient name', NAME_MAX),
     note: readOptionalText(record.note, 'Ingredient note', NOTE_MAX),
+  });
+}
+
+function normalizeIngredientDraft(
+  ingredient: RecipeIngredientDraft,
+): RecipeIngredientDraft {
+  const source = ingredient.quantityDisplay ?? ingredient.quantity;
+  return ingredientDraftFromAmount(readIngredientAmount(source), {
+    unit: readUnit(ingredient.unit),
+    foodId: readFoodId(ingredient.foodId),
+    name: readRequiredText(ingredient.name, 'Ingredient name', NAME_MAX),
+    note: readOptionalText(ingredient.note, 'Ingredient note', NOTE_MAX),
+  });
+}
+
+function ingredientDraftFromAmount(
+  amount: ParsedKitchenAmount,
+  rest: {
+    unit: string;
+    foodId: string | null;
+    name: string;
+    note: string | null;
+  },
+): RecipeIngredientDraft {
+  return {
+    quantity: amount.quantity,
+    quantityDisplay: amount.display,
+    quantityFormat: amount.format,
+    quantityNumerator: amount.numerator,
+    quantityDenominator: amount.denominator,
+    unit: rest.unit,
+    foodId: rest.foodId,
+    name: rest.name,
+    note: rest.note,
   };
 }
 

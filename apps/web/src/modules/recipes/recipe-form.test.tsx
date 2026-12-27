@@ -98,6 +98,10 @@ function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
         id: 'beans',
         position: 0,
         quantity: '1',
+        quantityDisplay: '1',
+        quantityFormat: 'decimal',
+        quantityNumerator: '1',
+        quantityDenominator: '1',
         unit: 'cup',
         foodId: FOOD_ID,
         name: 'beans',
@@ -225,7 +229,7 @@ describe('recipe form', () => {
       unitSystem: null,
       ingredients: [
         {
-          quantity: '1.5',
+          quantity: '1 1/2',
           unit: 'cup',
           foodId: FOOD_ID,
           name: 'All-purpose flour',

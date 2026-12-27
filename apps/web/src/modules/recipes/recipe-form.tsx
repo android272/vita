@@ -16,6 +16,7 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { useUnsavedWork } from '../../components/unsaved-work';
 import { RecipeFoodField } from './recipe-food-field';
+import { expandUnicodeFractions } from './recipe-amount';
 import {
   ingredientFieldId,
   isTrailingBlankIngredient,
@@ -350,10 +351,13 @@ export function RecipeForm({
                       error={fieldErrors?.quantity}
                       description="1 1/2, 3/4, 0.5, or 2."
                       onChange={(quantity) => {
+                        const ascii = expandUnicodeFractions(quantity);
                         change({
                           ...values,
                           ingredients: values.ingredients.map((item) =>
-                            item.key === row.key ? { ...item, quantity } : item,
+                            item.key === row.key
+                              ? { ...item, quantity: ascii }
+                              : item,
                           ),
                         });
                       }}

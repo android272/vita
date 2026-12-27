@@ -73,6 +73,21 @@ export type {
   ShoppingGenerationMeal,
   ShoppingGenerationPantryStock,
 } from './generate-shopping-list.js';
+export {
+  KitchenAmountError,
+  RECIPE_QUANTITY_FORMATS,
+  expandUnicodeFractions,
+  formatIngredientAmountEdit,
+  formatIngredientAmountView,
+  parseIngredientAmount,
+  parseKitchenAmount,
+  scaleIngredientAmount,
+} from './kitchen-amount.js';
+export type {
+  ParsedKitchenAmount,
+  RecipeQuantityFormat,
+  ScaledKitchenAmount,
+} from './kitchen-amount.js';
 export { InvalidServingsScaleError, scaleServings } from './servings.js';
 export type {
   ScaleServingsInput,
