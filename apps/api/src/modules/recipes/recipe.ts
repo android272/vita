@@ -32,6 +32,11 @@ export interface RecipeStepDraft {
   text: string;
 }
 
+export interface RecipeHeadingDraft {
+  name: string;
+  beforeIndex: number;
+}
+
 /** A recipe the service can store. Units are canonical ids from `@vita/units`. */
 export interface RecipeDraft {
   title: string;
@@ -44,6 +49,8 @@ export interface RecipeDraft {
   tags: readonly string[];
   ingredients: readonly RecipeIngredientDraft[];
   steps: readonly RecipeStepDraft[];
+  ingredientHeadings?: readonly RecipeHeadingDraft[];
+  stepHeadings?: readonly RecipeHeadingDraft[];
 }
 
 /** Present fields replace the stored value. Omitted fields stay as they are. */
@@ -58,6 +65,8 @@ export interface RecipeUpdate {
   tags?: readonly string[];
   ingredients?: readonly RecipeIngredientDraft[];
   steps?: readonly RecipeStepDraft[];
+  ingredientHeadings?: readonly RecipeHeadingDraft[];
+  stepHeadings?: readonly RecipeHeadingDraft[];
 }
 
 export interface RecipeSearch {
@@ -86,6 +95,13 @@ export interface RecipeStepRecord {
   text: string;
 }
 
+export interface RecipeHeadingRecord {
+  id: string;
+  position: number;
+  beforeIndex: number;
+  name: string;
+}
+
 export interface RecipeRecord {
   id: string;
   householdId: string;
@@ -102,6 +118,8 @@ export interface RecipeRecord {
   photoFileAssetId: string | null;
   ingredients: readonly RecipeIngredientRecord[];
   steps: readonly RecipeStepRecord[];
+  ingredientHeadings: readonly RecipeHeadingRecord[];
+  stepHeadings: readonly RecipeHeadingRecord[];
   createdById: string | null;
   ownershipScope: 'HOUSEHOLD' | 'PERSONAL';
   visibility: 'HOUSEHOLD' | 'PRIVATE' | 'SELECTED_USERS';

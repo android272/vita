@@ -47,6 +47,7 @@ import { resolveRecipeScope } from './recipe-scope.js';
 import { toRecipePhoto } from './recipe-photo.js';
 import { RecipeRepository } from './recipe.repository.js';
 import {
+  assertHeadingIndexes,
   normalizeRecipeDraft,
   normalizeRecipeUpdate,
 } from './recipe-validation.js';
@@ -145,6 +146,26 @@ export class RecipeService {
     const existing = await this.recipes.find(resolved, id);
     if (existing === null) {
       throw new RecipeNotFoundError();
+    }
+    if (
+      normalized.ingredientHeadings !== undefined &&
+      normalized.ingredients === undefined
+    ) {
+      assertHeadingIndexes(
+        normalized.ingredientHeadings,
+        existing.ingredients.length,
+        'Ingredient',
+      );
+    }
+    if (
+      normalized.stepHeadings !== undefined &&
+      normalized.steps === undefined
+    ) {
+      assertHeadingIndexes(
+        normalized.stepHeadings,
+        existing.steps.length,
+        'Step',
+      );
     }
     await this.assertVisible(resolved, existing, actorId, 'recipes:write');
     const recipe = await this.recipes.update(resolved, id, normalized, actorId);

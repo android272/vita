@@ -31,6 +31,7 @@ import {
   formatServings,
   httpUrl,
   partialNutritionNote,
+  groupRecipeSections,
   presentIngredients,
   scaleIngredientQuantities,
   shownNutrients,
@@ -281,6 +282,22 @@ function RecipeBody({
     settings,
     { fromServings: recipe.servings, toServings: acceptedServings },
   );
+  const presentedById = new Map(
+    ingredients.map((ingredient) => [ingredient.id, ingredient]),
+  );
+  const groupedIngredients = groupRecipeSections(
+    [...recipe.ingredients].sort(
+      (left, right) => left.position - right.position,
+    ),
+    recipe.ingredientHeadings,
+  ).map((section) => ({
+    heading: section.heading,
+    items: section.items.flatMap((ingredient) => {
+      const presented = presentedById.get(ingredient.id);
+      return presented === undefined ? [] : [presented];
+    }),
+  }));
+  const groupedSteps = groupRecipeSections(recipe.steps, recipe.stepHeadings);
   const steps = [...recipe.steps].sort(
     (left, right) => left.position - right.position,
   );
@@ -440,23 +457,25 @@ function RecipeBody({
           <p role="status" className="text-muted">
             This recipe has no ingredients yet.
           </p>
+        ) : groupedIngredients.length === 1 &&
+          groupedIngredients[0]?.heading === null ? (
+          <IngredientList items={groupedIngredients[0].items} />
         ) : (
-          <ul className="flex flex-col gap-3">
-            {ingredients.map((ingredient) => (
-              <li key={ingredient.id} className="flex flex-col gap-1">
-                <p>
-                  <span className="font-medium">{ingredient.quantityText}</span>{' '}
-                  {ingredient.name}
-                </p>
-                {ingredient.note === null ? null : (
-                  <p className="text-sm text-muted">{ingredient.note}</p>
+          <div className="flex flex-col gap-5">
+            {groupedIngredients.map((section, index) => (
+              <div
+                key={`${section.heading ?? 'ungrouped'}-${index}`}
+                className="flex flex-col gap-3"
+              >
+                {section.heading === null ? null : (
+                  <h3 className="border-b border-line pb-1 text-lg font-medium">
+                    {section.heading}
+                  </h3>
                 )}
-                {ingredient.keptAsEntered ? (
-                  <p className="text-sm text-muted">Shown as entered.</p>
-                ) : null}
-              </li>
+                <IngredientList items={section.items} />
+              </div>
             ))}
-          </ul>
+          </div>
         )}
       </section>
 
@@ -466,14 +485,30 @@ function RecipeBody({
           <p role="status" className="text-muted">
             This recipe has no steps yet.
           </p>
+        ) : groupedSteps.length === 1 && groupedSteps[0]?.heading === null ? (
+          <StepList items={groupedSteps[0].items} start={1} />
         ) : (
-          <ol className="flex list-decimal flex-col gap-3 pl-5">
-            {steps.map((step) => (
-              <li key={step.id} className="leading-7">
-                {step.text}
-              </li>
-            ))}
-          </ol>
+          <div className="flex flex-col gap-5">
+            {groupedSteps.map((section, index) => {
+              const start =
+                groupedSteps
+                  .slice(0, index)
+                  .reduce((count, item) => count + item.items.length, 0) + 1;
+              return (
+                <div
+                  key={`${section.heading ?? 'ungrouped'}-${index}`}
+                  className="flex flex-col gap-3"
+                >
+                  {section.heading === null ? null : (
+                    <h3 className="border-b border-line pb-1 text-lg font-medium">
+                      {section.heading}
+                    </h3>
+                  )}
+                  <StepList items={section.items} start={start} />
+                </div>
+              );
+            })}
+          </div>
         )}
       </section>
 
@@ -502,6 +537,55 @@ function RecipeBody({
         )}
       </section>
     </article>
+  );
+}
+
+function IngredientList({
+  items,
+}: {
+  items: readonly {
+    id: string;
+    name: string;
+    note: string | null;
+    quantityText: string;
+    keptAsEntered: boolean;
+  }[];
+}): ReactElement {
+  return (
+    <ul className="flex flex-col gap-3">
+      {items.map((ingredient) => (
+        <li key={ingredient.id} className="flex flex-col gap-1">
+          <p>
+            <span className="font-medium">{ingredient.quantityText}</span>{' '}
+            {ingredient.name}
+          </p>
+          {ingredient.note === null ? null : (
+            <p className="text-sm text-muted">{ingredient.note}</p>
+          )}
+          {ingredient.keptAsEntered ? (
+            <p className="text-sm text-muted">Shown as entered.</p>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function StepList({
+  items,
+  start,
+}: {
+  items: readonly { id: string; text: string }[];
+  start: number;
+}): ReactElement {
+  return (
+    <ol start={start} className="flex list-decimal flex-col gap-3 pl-5">
+      {items.map((step) => (
+        <li key={step.id} className="leading-7">
+          {step.text}
+        </li>
+      ))}
+    </ol>
   );
 }
 

@@ -5,6 +5,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { whereNotDeleted } from '../../repository/where-active.js';
 import type {
   RecipeDraft,
+  RecipeHeadingDraft,
   RecipeIngredientDraft,
   RecipeRecord,
   RecipeScope,
@@ -23,6 +24,22 @@ const recipeInclude = {
   steps: {
     where: { deletedAt: null },
     orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
+  },
+  ingredientHeadings: {
+    where: { deletedAt: null },
+    orderBy: [
+      { beforeIndex: 'asc' as const },
+      { position: 'asc' as const },
+      { id: 'asc' as const },
+    ],
+  },
+  stepHeadings: {
+    where: { deletedAt: null },
+    orderBy: [
+      { beforeIndex: 'asc' as const },
+      { position: 'asc' as const },
+      { id: 'asc' as const },
+    ],
   },
 } satisfies Prisma.RecipeInclude;
 
@@ -90,6 +107,16 @@ export class RecipeRepository {
         steps: {
           create: draft.steps.map((step, position) => stepData(step, position)),
         },
+        ingredientHeadings: {
+          create: (draft.ingredientHeadings ?? []).map((heading, position) =>
+            headingData(heading, position),
+          ),
+        },
+        stepHeadings: {
+          create: (draft.stepHeadings ?? []).map((heading, position) =>
+            headingData(heading, position),
+          ),
+        },
       },
       include: recipeInclude,
     });
@@ -119,6 +146,17 @@ export class RecipeRepository {
       }
       if (update.steps !== undefined) {
         await replaceSteps(tx, existing.id, update.steps, now);
+      }
+      if (update.ingredientHeadings !== undefined) {
+        await replaceIngredientHeadings(
+          tx,
+          existing.id,
+          update.ingredientHeadings,
+          now,
+        );
+      }
+      if (update.stepHeadings !== undefined) {
+        await replaceStepHeadings(tx, existing.id, update.stepHeadings, now);
       }
       await tx.recipe.update({
         where: { id: existing.id },
@@ -236,6 +274,14 @@ export class RecipeRepository {
         where: { recipeId: existing.id, deletedAt: null },
         data: { deletedAt: now },
       });
+      await tx.recipeIngredientHeading.updateMany({
+        where: { recipeId: existing.id, deletedAt: null },
+        data: { deletedAt: now },
+      });
+      await tx.recipeStepHeading.updateMany({
+        where: { recipeId: existing.id, deletedAt: null },
+        data: { deletedAt: now },
+      });
       return true;
     });
   }
@@ -327,6 +373,63 @@ function stepData(
   return { position, text: step.text };
 }
 
+function headingData(
+  heading: RecipeHeadingDraft,
+  position: number,
+): {
+  position: number;
+  beforeIndex: number;
+  name: string;
+} {
+  return {
+    position,
+    beforeIndex: heading.beforeIndex,
+    name: heading.name,
+  };
+}
+
+async function replaceIngredientHeadings(
+  tx: Prisma.TransactionClient,
+  recipeId: string,
+  headings: readonly RecipeHeadingDraft[],
+  deletedAt: Date,
+): Promise<void> {
+  await tx.recipeIngredientHeading.updateMany({
+    where: { recipeId, deletedAt: null },
+    data: { deletedAt },
+  });
+  if (headings.length === 0) {
+    return;
+  }
+  await tx.recipeIngredientHeading.createMany({
+    data: headings.map((heading, position) => ({
+      recipeId,
+      ...headingData(heading, position),
+    })),
+  });
+}
+
+async function replaceStepHeadings(
+  tx: Prisma.TransactionClient,
+  recipeId: string,
+  headings: readonly RecipeHeadingDraft[],
+  deletedAt: Date,
+): Promise<void> {
+  await tx.recipeStepHeading.updateMany({
+    where: { recipeId, deletedAt: null },
+    data: { deletedAt },
+  });
+  if (headings.length === 0) {
+    return;
+  }
+  await tx.recipeStepHeading.createMany({
+    data: headings.map((heading, position) => ({
+      recipeId,
+      ...headingData(heading, position),
+    })),
+  });
+}
+
 function scalarUpdate(update: RecipeUpdate): Prisma.RecipeUpdateInput {
   const data: Prisma.RecipeUpdateInput = {};
   if (update.title !== undefined) {
@@ -382,6 +485,18 @@ function toRecord(row: RecipeRow): RecipeRecord {
       id: step.id,
       position: step.position,
       text: step.text,
+    })),
+    ingredientHeadings: row.ingredientHeadings.map((heading) => ({
+      id: heading.id,
+      position: heading.position,
+      beforeIndex: heading.beforeIndex,
+      name: heading.name,
+    })),
+    stepHeadings: row.stepHeadings.map((heading) => ({
+      id: heading.id,
+      position: heading.position,
+      beforeIndex: heading.beforeIndex,
+      name: heading.name,
     })),
     createdById: row.createdById,
     ownershipScope: row.ownershipScope,

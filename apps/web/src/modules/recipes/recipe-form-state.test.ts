@@ -136,12 +136,22 @@ describe('recipe form state', () => {
         },
       ],
       steps: [],
+      ingredientHeadings: [],
+      stepHeadings: [],
       createdById: null,
       createdAt: '2026-12-21T00:00:00.000Z',
       updatedAt: '2026-12-21T00:00:00.000Z',
     });
-    expect(values.ingredients[0]?.quantity).toBe('1/3');
-    expect(values.ingredients[1]?.quantity).toBe('0.5');
+    expect(
+      values.ingredients[0] !== undefined && 'quantity' in values.ingredients[0]
+        ? values.ingredients[0].quantity
+        : null,
+    ).toBe('1/3');
+    expect(
+      values.ingredients[1] !== undefined && 'quantity' in values.ingredients[1]
+        ? values.ingredients[1].quantity
+        : null,
+    ).toBe('0.5');
   });
 
   it('round-trips a draft and rejects a draft that is not JSON', () => {
@@ -161,7 +171,12 @@ describe('recipe form state', () => {
       return;
     }
     expect(restored.values.title).toBe('Soup');
-    expect(restored.values.ingredients[0]?.quantity).toBe('3/4');
+    expect(
+      restored.values.ingredients[0] !== undefined &&
+        'quantity' in restored.values.ingredients[0]
+        ? restored.values.ingredients[0].quantity
+        : null,
+    ).toBe('3/4');
     expect(readRecipeDraft('{').status).toBe('invalid');
     expect(readRecipeDraft(null).status).toBe('empty');
   });
@@ -200,9 +215,17 @@ describe('recipe form state', () => {
       steps: [{ ...step, text: 'Simmer.' }],
     });
     expect(filled.ingredients).toHaveLength(2);
-    expect(ingredientIsBlank(filled.ingredients[1]!)).toBe(true);
+    expect(
+      filled.ingredients[1] !== undefined &&
+        !('kind' in filled.ingredients[1]) &&
+        ingredientIsBlank(filled.ingredients[1]),
+    ).toBe(true);
     expect(filled.steps).toHaveLength(2);
-    expect(filled.steps[1]?.text).toBe('');
+    expect(
+      filled.steps[1] !== undefined && 'text' in filled.steps[1]
+        ? filled.steps[1].text
+        : null,
+    ).toBe('');
 
     const saved = validateRecipeForm(filled);
     expect(saved.ok).toBe(true);
@@ -252,8 +275,157 @@ describe('recipe form state', () => {
       return;
     }
     expect(restored.values.ingredients).toHaveLength(2);
-    expect(ingredientIsBlank(restored.values.ingredients[1]!)).toBe(true);
+    expect(
+      restored.values.ingredients[1] !== undefined &&
+        !('kind' in restored.values.ingredients[1]) &&
+        ingredientIsBlank(restored.values.ingredients[1]),
+    ).toBe(true);
     expect(restored.values.steps).toHaveLength(2);
-    expect(restored.values.steps[1]?.text).toBe('');
+    expect(
+      restored.values.steps[1] !== undefined &&
+        'text' in restored.values.steps[1]
+        ? restored.values.steps[1].text
+        : null,
+    ).toBe('');
+  });
+
+  it('saves named headings in list order and skips unnamed headings', () => {
+    const blank = emptyRecipeForm();
+    const ingredient = blank.ingredients[0];
+    const step = blank.steps[0];
+    if (ingredient === undefined || step === undefined) {
+      throw new Error('Expected trailing blank rows.');
+    }
+    const saved = validateRecipeForm({
+      ...blank,
+      title: 'Meatloaf',
+      servings: '4',
+      ingredients: [
+        { kind: 'heading', key: 'ing-20', name: '  Meatloaf  ' },
+        {
+          ...ingredient,
+          quantity: '1',
+          unit: 'lb',
+          name: 'beef',
+        },
+        { kind: 'heading', key: 'ing-21', name: '   ' },
+        { kind: 'heading', key: 'ing-22', name: 'Glaze' },
+        {
+          ...blankIngredient(),
+          quantity: '1/4',
+          unit: 'cup',
+          name: 'ketchup',
+        },
+      ],
+      steps: [
+        { kind: 'heading', key: 'step-20', name: 'Meatloaf' },
+        { ...step, text: 'Mix the beef.' },
+        { kind: 'heading', key: 'step-21', name: '' },
+        { key: 'step-22', text: 'Brush with glaze.' },
+      ],
+    });
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) {
+      return;
+    }
+    expect(saved.input.ingredients.map((item) => item.name)).toEqual([
+      'beef',
+      'ketchup',
+    ]);
+    expect(saved.input.ingredientHeadings).toEqual([
+      { name: 'Meatloaf', beforeIndex: 0 },
+      { name: 'Glaze', beforeIndex: 1 },
+    ]);
+    expect(saved.input.steps).toEqual([
+      { text: 'Mix the beef.' },
+      { text: 'Brush with glaze.' },
+    ]);
+    expect(saved.input.stepHeadings).toEqual([
+      { name: 'Meatloaf', beforeIndex: 0 },
+    ]);
+  });
+
+  it('reloads saved headings into the same editor positions', () => {
+    const values = recipeFormFromResponse({
+      id: 'recipe-1',
+      householdId: 'home',
+      moduleId: 'recipes',
+      title: 'Meatloaf',
+      description: null,
+      prepMinutes: null,
+      cookMinutes: null,
+      servings: '4',
+      sourceUrl: null,
+      unitSystem: null,
+      tags: [],
+      photo: null,
+      ingredients: [
+        {
+          id: 'beef',
+          position: 0,
+          quantity: '1',
+          quantityDisplay: '1',
+          quantityFormat: 'decimal',
+          quantityNumerator: '1',
+          quantityDenominator: '1',
+          unit: 'lb',
+          foodId: null,
+          name: 'beef',
+          note: null,
+        },
+        {
+          id: 'ketchup',
+          position: 1,
+          quantity: '0.25',
+          quantityDisplay: '1/4',
+          quantityFormat: 'fraction',
+          quantityNumerator: '1',
+          quantityDenominator: '4',
+          unit: 'cup',
+          foodId: null,
+          name: 'ketchup',
+          note: null,
+        },
+      ],
+      steps: [
+        { id: 'step-1', position: 0, text: 'Mix the beef.' },
+        { id: 'step-2', position: 1, text: 'Brush with glaze.' },
+      ],
+      ingredientHeadings: [
+        {
+          id: 'head-1',
+          position: 0,
+          beforeIndex: 0,
+          name: 'Meatloaf',
+        },
+        {
+          id: 'head-2',
+          position: 1,
+          beforeIndex: 1,
+          name: 'Glaze',
+        },
+      ],
+      stepHeadings: [
+        {
+          id: 'step-head-1',
+          position: 0,
+          beforeIndex: 0,
+          name: 'Meatloaf',
+        },
+      ],
+      createdById: null,
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    });
+    expect(values.ingredients.map((row) => row.name)).toEqual([
+      'Meatloaf',
+      'beef',
+      'Glaze',
+      'ketchup',
+      '',
+    ]);
+    expect(
+      values.steps.map((row) => ('kind' in row ? row.name : row.text)),
+    ).toEqual(['Meatloaf', 'Mix the beef.', 'Brush with glaze.', '']);
   });
 });

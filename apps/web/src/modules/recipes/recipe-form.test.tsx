@@ -109,6 +109,8 @@ function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
       },
     ],
     steps: [{ id: 'step-1', position: 0, text: 'Simmer.' }],
+    ingredientHeadings: [],
+    stepHeadings: [],
     createdById: null,
     createdAt: '2026-12-21T00:00:00.000Z',
     updatedAt: '2026-12-21T00:00:00.000Z',
@@ -630,6 +632,110 @@ describe('recipe form', () => {
     });
     expect(sessionStorage.getItem('vita.draft.recipes.new')).toBeNull();
     persistentSet.mockRestore();
+  });
+
+  it('adds, names, moves, and deletes ingredient and step groups', async () => {
+    const user = userEvent.setup({ delay: null });
+    const createRecipe = vi.fn(async (input: RecipeWriteInput) =>
+      recipe({ title: input.title, photo: null }),
+    );
+    renderEditor(<RecipeCreateScreen />, stubApiClient({ createRecipe }));
+
+    await user.type(
+      await screen.findByRole('textbox', { name: /Title/ }),
+      'Meatloaf',
+    );
+    await user.type(screen.getByRole('textbox', { name: /Servings/ }), '4');
+    await user.type(
+      screen.getByRole('textbox', { name: /Quantity for ingredient 1/ }),
+      '1',
+    );
+    await chooseUnit(user, /Unit for ingredient 1/, 'pound (lb)');
+    await user.type(
+      screen.getByRole('combobox', { name: /Ingredient 1/ }),
+      'beef',
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Add ingredient group' }),
+    );
+    const groupName = await screen.findByRole('textbox', {
+      name: /Ingredient group 1 name/,
+    });
+    expect(document.activeElement).toBe(groupName);
+    await user.type(groupName, 'Glaze');
+    await user.type(
+      screen.getByRole('textbox', { name: /Quantity for ingredient 2/ }),
+      '1/4',
+    );
+    await chooseUnit(user, /Unit for ingredient 2/, 'cup');
+    await user.type(
+      screen.getByRole('combobox', { name: /Ingredient 2/ }),
+      'ketchup',
+    );
+    await user.click(screen.getByRole('button', { name: 'Add step group' }));
+    await user.type(
+      screen.getByRole('textbox', { name: /Step group 1 name/ }),
+      'Finish',
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: /Step 1/ }),
+      'Bake the loaf.',
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Move ingredient group 1 up' }),
+    );
+    expect(
+      screen.getByRole('textbox', { name: /Ingredient group 1 name/ }),
+    ).toHaveProperty('value', 'Glaze');
+    await user.click(
+      screen.getByRole('button', { name: 'Remove ingredient group 1' }),
+    );
+    expect(
+      screen.queryByRole('textbox', { name: /Ingredient group 1 name/ }),
+    ).toBeNull();
+    expect(
+      (
+        screen.getByRole('combobox', {
+          name: /Ingredient 1/,
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('beef');
+    expect(
+      (
+        screen.getByRole('combobox', {
+          name: /Ingredient 2/,
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('ketchup');
+
+    expect(
+      screen.getByRole('textbox', { name: /Quantity for ingredient 3/ }),
+    ).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: 'Add ingredient group' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: /Ingredient group 1 name/ }),
+      'Glaze',
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Move ingredient group 1 up' }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => {
+      expect(createRecipe).toHaveBeenCalledTimes(1);
+    });
+    expect(createRecipe.mock.calls[0]?.[0]).toMatchObject({
+      ingredients: [
+        { name: 'beef', quantity: '1', unit: 'lb' },
+        { name: 'ketchup', quantity: '1/4', unit: 'cup' },
+      ],
+      ingredientHeadings: [{ name: 'Glaze', beforeIndex: 1 }],
+      steps: [{ text: 'Bake the loaf.' }],
+      stepHeadings: [{ name: 'Finish', beforeIndex: 0 }],
+    });
   });
 
   it('does not load a recipe when the module is turned off', async () => {

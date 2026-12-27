@@ -43,6 +43,16 @@ interface RecipeBody {
     note: string | null;
   }>;
   steps: Array<{ position: number; text: string }>;
+  ingredientHeadings: Array<{
+    position: number;
+    beforeIndex: number;
+    name: string;
+  }>;
+  stepHeadings: Array<{
+    position: number;
+    beforeIndex: number;
+    name: string;
+  }>;
 }
 
 describe('recipes', () => {
@@ -282,6 +292,8 @@ describe('recipes', () => {
       quantityFormat: 'decimal',
     });
     expect(created.steps.map((step) => step.text)).toEqual(['Mix.', 'Bake.']);
+    expect(created.ingredientHeadings).toEqual([]);
+    expect(created.stepHeadings).toEqual([]);
 
     const edited = await request(server)
       .patch(`/recipes/${created.id}`)
@@ -315,6 +327,80 @@ describe('recipes', () => {
       where: { id: created.id },
     });
     expect(stored.deletedAt).toBeInstanceOf(Date);
+  });
+
+  it('persists ingredient and step headings in list order', async () => {
+    const server = app.getHttpServer();
+    const created = await createRecipe(server, memberCookie, {
+      title: `${run} grouped meatloaf`,
+      servings: 4,
+      ingredients: [
+        { quantity: '1', unit: 'lb', name: 'beef' },
+        { quantity: '1', unit: 'cup', name: 'onion' },
+        { quantity: '1/4', unit: 'cup', name: 'ketchup' },
+      ],
+      ingredientHeadings: [
+        { name: 'Meatloaf', beforeIndex: 0 },
+        { name: 'Glaze', beforeIndex: 2 },
+      ],
+      steps: [{ text: 'Mix the beef.' }, { text: 'Brush with glaze.' }],
+      stepHeadings: [
+        { name: 'Meatloaf', beforeIndex: 0 },
+        { name: 'Glaze', beforeIndex: 1 },
+      ],
+    });
+    expect(created.ingredientHeadings).toMatchObject([
+      { position: 0, beforeIndex: 0, name: 'Meatloaf' },
+      { position: 1, beforeIndex: 2, name: 'Glaze' },
+    ]);
+    expect(created.stepHeadings).toMatchObject([
+      { position: 0, beforeIndex: 0, name: 'Meatloaf' },
+      { position: 1, beforeIndex: 1, name: 'Glaze' },
+    ]);
+    expect(created.ingredients.map((line) => line.name)).toEqual([
+      'beef',
+      'onion',
+      'ketchup',
+    ]);
+
+    const loaded = await request(server)
+      .get(`/recipes/${created.id}`)
+      .set('Cookie', cookCookie);
+    expect(loaded.status).toBe(200);
+    expect((loaded.body as RecipeBody).ingredientHeadings).toMatchObject([
+      { beforeIndex: 0, name: 'Meatloaf' },
+      { beforeIndex: 2, name: 'Glaze' },
+    ]);
+
+    const edited = await request(server)
+      .patch(`/recipes/${created.id}`)
+      .set('Cookie', cookCookie)
+      .send({
+        ingredients: [
+          { quantity: '1/4', unit: 'cup', name: 'ketchup' },
+          { quantity: '1', unit: 'lb', name: 'beef' },
+        ],
+        ingredientHeadings: [{ name: 'Glaze', beforeIndex: 0 }],
+        steps: [{ text: 'Brush with glaze.' }],
+        stepHeadings: [{ name: 'Glaze', beforeIndex: 0 }],
+      });
+    expect(edited.status).toBe(200);
+    const revised = edited.body as RecipeBody;
+    expect(revised.ingredients.map((line) => line.name)).toEqual([
+      'ketchup',
+      'beef',
+    ]);
+    expect(revised.ingredientHeadings).toMatchObject([
+      { beforeIndex: 0, name: 'Glaze' },
+    ]);
+    expect(revised.stepHeadings).toMatchObject([
+      { beforeIndex: 0, name: 'Glaze' },
+    ]);
+
+    const hidden = await request(server)
+      .get(`/recipes/${created.id}`)
+      .set('Cookie', neighborCookie);
+    expect(hidden.status).toBe(404);
   });
 
   it('accepts every unit and links any readable catalog food', async () => {

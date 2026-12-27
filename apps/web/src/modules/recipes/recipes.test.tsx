@@ -135,6 +135,8 @@ function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
       { id: 'step-1', position: 0, text: 'Chop the garlic.' },
       { id: 'step-2', position: 1, text: 'Simmer the chili.' },
     ],
+    ingredientHeadings: [],
+    stepHeadings: [],
     createdById: null,
     createdAt: '2026-12-21T00:00:00.000Z',
     updatedAt: '2026-12-21T00:00:00.000Z',
@@ -423,6 +425,49 @@ describe('recipe detail', () => {
     expect(screen.getByText('2 cloves')).toBeTruthy();
     expect(screen.getByText('1 bunch')).toBeTruthy();
     expect(screen.getByText('Shown as entered.')).toBeTruthy();
+  });
+
+  it('shows group headings and leaves ungrouped recipes unchanged', async () => {
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () =>
+          recipe({
+            ingredientHeadings: [
+              {
+                id: 'head-1',
+                position: 0,
+                beforeIndex: 0,
+                name: 'Sauce',
+              },
+              {
+                id: 'head-2',
+                position: 1,
+                beforeIndex: 2,
+                name: 'Finish',
+              },
+            ],
+            stepHeadings: [
+              {
+                id: 'step-head-1',
+                position: 0,
+                beforeIndex: 1,
+                name: 'Simmer',
+              },
+            ],
+          }),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Sauce' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Finish' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Simmer' })).toBeTruthy();
+    expect(screen.getByText('flour')).toBeTruthy();
+    expect(screen.getByText('parsley')).toBeTruthy();
+    expect(screen.getByText('Chop the garlic.')).toBeTruthy();
+    expect(screen.getByText('Simmer the chili.')).toBeTruthy();
   });
 
   it('shows one quiet partial nutrition note for an ingredient gap', async () => {

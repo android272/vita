@@ -13,18 +13,32 @@ import {
 } from '@vita/ui';
 import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, type ReactElement, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  type FormEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { useUnsavedWork } from '../../components/unsaved-work';
 import { RecipeFoodField } from './recipe-food-field';
 import { expandUnicodeFractions } from './recipe-amount';
 import {
+  blankHeading,
+  headingFieldId,
+  headingOrdinal,
   ingredientFieldId,
+  ingredientOrdinal,
+  insertHeadingBeforeTrailing,
+  isHeadingRow,
   isTrailingBlankIngredient,
   isTrailingBlankStep,
   moveRecipeRow,
   stepFieldId,
+  stepOrdinal,
   unitOptionsFor,
   withTrailingBlankRows,
+  type HeadingFormRow,
   type RecipeFormErrorMap,
   type RecipeFormValues,
 } from './recipe-form-state';
@@ -75,6 +89,19 @@ export function RecipeForm({
   const showExisting =
     previewUrl === null && existingPhotoUrl !== null && !values.removePhoto;
   const showPreview = previewUrl !== null;
+  const pendingFocusKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    const key = pendingFocusKey.current;
+    if (key === null) {
+      return;
+    }
+    const field = document.getElementById(headingFieldId(key));
+    if (field instanceof HTMLElement) {
+      field.focus();
+      pendingFocusKey.current = null;
+    }
+  }, [values.ingredients, values.steps]);
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -280,7 +307,50 @@ export function RecipeForm({
           <ul className="flex flex-col gap-4">
             {values.ingredients.map((row, index) => {
               const fieldErrors = errors.ingredients[row.key];
-              const position = index + 1;
+              if (isHeadingRow(row)) {
+                const group = headingOrdinal(values.ingredients, index);
+                return (
+                  <HeadingCard
+                    key={row.key}
+                    listLabel="ingredient"
+                    group={group}
+                    row={row}
+                    pending={pending}
+                    error={fieldErrors?.name}
+                    canMoveUp={index > 0}
+                    canMoveDown={index < lastMovableIngredient}
+                    onRename={(name) => {
+                      change({
+                        ...values,
+                        ingredients: values.ingredients.map((item) =>
+                          item.key === row.key && isHeadingRow(item)
+                            ? { ...item, name }
+                            : item,
+                        ),
+                      });
+                    }}
+                    onMove={(direction) => {
+                      change({
+                        ...values,
+                        ingredients: moveRecipeRow(
+                          values.ingredients,
+                          index,
+                          direction,
+                        ),
+                      });
+                    }}
+                    onRemove={() => {
+                      change({
+                        ...values,
+                        ingredients: values.ingredients.filter(
+                          (item) => item.key !== row.key,
+                        ),
+                      });
+                    }}
+                  />
+                );
+              }
+              const position = ingredientOrdinal(values.ingredients, index);
               const trailingBlank = isTrailingBlankIngredient(
                 values.ingredients,
                 index,
@@ -355,7 +425,7 @@ export function RecipeForm({
                         change({
                           ...values,
                           ingredients: values.ingredients.map((item) =>
-                            item.key === row.key
+                            item.key === row.key && !isHeadingRow(item)
                               ? { ...item, quantity: ascii }
                               : item,
                           ),
@@ -375,7 +445,9 @@ export function RecipeForm({
                         change({
                           ...values,
                           ingredients: values.ingredients.map((item) =>
-                            item.key === row.key ? { ...item, unit } : item,
+                            item.key === row.key && !isHeadingRow(item)
+                              ? { ...item, unit }
+                              : item,
                           ),
                         });
                       }}
@@ -392,7 +464,9 @@ export function RecipeForm({
                       change({
                         ...values,
                         ingredients: values.ingredients.map((item) =>
-                          item.key === row.key ? { ...item, ...next } : item,
+                          item.key === row.key && !isHeadingRow(item)
+                            ? { ...item, ...next }
+                            : item,
                         ),
                       });
                     }}
@@ -407,7 +481,7 @@ export function RecipeForm({
                       change({
                         ...values,
                         ingredients: values.ingredients.map((item) =>
-                          item.key === row.key
+                          item.key === row.key && !isHeadingRow(item)
                             ? { ...item, note: noteText }
                             : item,
                         ),
@@ -418,12 +492,71 @@ export function RecipeForm({
               );
             })}
           </ul>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pending}
+            aria-label="Add ingredient group"
+            onClick={() => {
+              const heading = blankHeading('ing');
+              pendingFocusKey.current = heading.key;
+              change({
+                ...values,
+                ingredients: insertHeadingBeforeTrailing(
+                  values.ingredients,
+                  heading,
+                  isTrailingBlankIngredient,
+                ),
+              });
+            }}
+          >
+            Add group
+          </Button>
         </section>
         <section aria-label="Steps" className="flex flex-col gap-4">
           <SectionHeader title="Steps" error={errors.stepsSection} />
           <ol className="flex flex-col gap-4">
             {values.steps.map((row, index) => {
-              const position = index + 1;
+              if (isHeadingRow(row)) {
+                const group = headingOrdinal(values.steps, index);
+                return (
+                  <HeadingCard
+                    key={row.key}
+                    listLabel="step"
+                    group={group}
+                    row={row}
+                    pending={pending}
+                    error={errors.steps[row.key]?.text}
+                    canMoveUp={index > 0}
+                    canMoveDown={index < lastMovableStep}
+                    onRename={(name) => {
+                      change({
+                        ...values,
+                        steps: values.steps.map((item) =>
+                          item.key === row.key && isHeadingRow(item)
+                            ? { ...item, name }
+                            : item,
+                        ),
+                      });
+                    }}
+                    onMove={(direction) => {
+                      change({
+                        ...values,
+                        steps: moveRecipeRow(values.steps, index, direction),
+                      });
+                    }}
+                    onRemove={() => {
+                      change({
+                        ...values,
+                        steps: values.steps.filter(
+                          (item) => item.key !== row.key,
+                        ),
+                      });
+                    }}
+                  />
+                );
+              }
+              const position = stepOrdinal(values.steps, index);
               const trailingBlank = isTrailingBlankStep(values.steps, index);
               return (
                 <li
@@ -481,7 +614,9 @@ export function RecipeForm({
                       change({
                         ...values,
                         steps: values.steps.map((item) =>
-                          item.key === row.key ? { ...item, text } : item,
+                          item.key === row.key && !isHeadingRow(item)
+                            ? { ...item, text }
+                            : item,
                         ),
                       });
                     }}
@@ -490,6 +625,26 @@ export function RecipeForm({
               );
             })}
           </ol>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pending}
+            aria-label="Add step group"
+            onClick={() => {
+              const heading = blankHeading('step');
+              pendingFocusKey.current = heading.key;
+              change({
+                ...values,
+                steps: insertHeadingBeforeTrailing(
+                  values.steps,
+                  heading,
+                  isTrailingBlankStep,
+                ),
+              });
+            }}
+          >
+            Add group
+          </Button>
         </section>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" pending={pending}>
@@ -543,6 +698,73 @@ function LeaveLink({
     >
       {children}
     </a>
+  );
+}
+
+function HeadingCard({
+  listLabel,
+  group,
+  row,
+  pending,
+  error,
+  canMoveUp,
+  canMoveDown,
+  onRename,
+  onMove,
+  onRemove,
+}: {
+  listLabel: 'ingredient' | 'step';
+  group: number;
+  row: HeadingFormRow;
+  pending: boolean;
+  error?: string;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onRename: (name: string) => void;
+  onMove: (direction: -1 | 1) => void;
+  onRemove: () => void;
+}): ReactElement {
+  const title = `${listLabel === 'ingredient' ? 'Ingredient' : 'Step'} group ${group}`;
+  return (
+    <li
+      aria-label={title}
+      className="flex flex-col gap-3 rounded-lg border border-line bg-background p-3"
+    >
+      <div className="flex flex-wrap gap-2">
+        <IconButton
+          label={`Move ${title.toLowerCase()} up`}
+          icon={ChevronUp}
+          disabled={pending || !canMoveUp}
+          onClick={() => {
+            onMove(-1);
+          }}
+        />
+        <IconButton
+          label={`Move ${title.toLowerCase()} down`}
+          icon={ChevronDown}
+          disabled={pending || !canMoveDown}
+          onClick={() => {
+            onMove(1);
+          }}
+        />
+        <IconButton
+          label={`Remove ${title.toLowerCase()}`}
+          icon={Trash2}
+          variant="danger"
+          disabled={pending}
+          onClick={onRemove}
+        />
+      </div>
+      <Input
+        id={headingFieldId(row.key)}
+        label={`${title} name`}
+        value={row.name}
+        disabled={pending}
+        error={error}
+        description="Rows below this heading belong to the group until the next heading."
+        onChange={onRename}
+      />
+    </li>
   );
 }
 
