@@ -16,6 +16,8 @@ const TAG_MAX = 40;
 const MAX_TAGS = 20;
 export const MAX_INGREDIENTS = 100;
 export const MAX_STEPS = 100;
+/** A preselected unit on a new row does not by itself make the row filled. */
+export const DEFAULT_INGREDIENT_UNIT = '';
 const MINUTES_MAX = 10_080;
 const FOOD_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -100,7 +102,7 @@ export function emptyRecipeErrors(): RecipeFormErrorMap {
 }
 
 export function emptyRecipeForm(): RecipeFormValues {
-  return {
+  return withTrailingBlankRows({
     title: '',
     description: '',
     prepMinutes: '',
@@ -112,7 +114,7 @@ export function emptyRecipeForm(): RecipeFormValues {
     ingredients: [blankIngredient()],
     steps: [blankStep()],
     removePhoto: false,
-  };
+  });
 }
 
 export function recipeFormFromResponse(
@@ -152,14 +154,14 @@ export function recipeFormFromResponse(
     removePhoto: false,
   };
   noteRecipeRowKeys(values);
-  return values;
+  return withTrailingBlankRows(values);
 }
 
 export function blankIngredient(): IngredientFormRow {
   return {
     key: recipeRowKey('ing'),
     quantity: '',
-    unit: '',
+    unit: DEFAULT_INGREDIENT_UNIT,
     foodId: null,
     name: '',
     note: '',
@@ -173,11 +175,53 @@ export function blankStep(): StepFormRow {
 export function ingredientIsBlank(row: IngredientFormRow): boolean {
   return (
     row.quantity.trim() === '' &&
-    row.unit.trim() === '' &&
+    ingredientUnitIsBlank(row.unit) &&
     row.name.trim() === '' &&
     row.note.trim() === '' &&
     row.foodId === null
   );
+}
+
+export function stepIsBlank(row: StepFormRow): boolean {
+  return row.text.trim() === '';
+}
+
+export function withTrailingBlankRows(
+  values: RecipeFormValues,
+): RecipeFormValues {
+  return {
+    ...values,
+    ingredients: ensureTrailingBlankRow(
+      values.ingredients,
+      ingredientIsBlank,
+      blankIngredient,
+      MAX_INGREDIENTS,
+    ),
+    steps: ensureTrailingBlankRow(
+      values.steps,
+      stepIsBlank,
+      blankStep,
+      MAX_STEPS,
+    ),
+  };
+}
+
+export function isTrailingBlankIngredient(
+  rows: readonly IngredientFormRow[],
+  index: number,
+): boolean {
+  const row = rows[index];
+  return (
+    row !== undefined && index === rows.length - 1 && ingredientIsBlank(row)
+  );
+}
+
+export function isTrailingBlankStep(
+  rows: readonly StepFormRow[],
+  index: number,
+): boolean {
+  const row = rows[index];
+  return row !== undefined && index === rows.length - 1 && stepIsBlank(row);
 }
 
 export function moveRecipeRow<T>(
@@ -289,10 +333,16 @@ export function validateRecipeForm(
     errors.tags = tags;
   }
 
-  if (values.ingredients.length > MAX_INGREDIENTS) {
+  const filledIngredientCount = values.ingredients.filter(
+    (row) => !ingredientIsBlank(row),
+  ).length;
+  if (filledIngredientCount > MAX_INGREDIENTS) {
     errors.ingredientsSection = `A recipe can have at most ${MAX_INGREDIENTS} ingredients.`;
   }
-  if (values.steps.length > MAX_STEPS) {
+  const filledStepCount = values.steps.filter(
+    (row) => !stepIsBlank(row),
+  ).length;
+  if (filledStepCount > MAX_STEPS) {
     errors.stepsSection = `A recipe can have at most ${MAX_STEPS} steps.`;
   }
 
@@ -533,7 +583,44 @@ export function readRecipeDraft(raw: string | null): RecipeDraftRead {
     };
   }
   noteRecipeRowKeys(values);
-  return { status: 'restored', values };
+  return { status: 'restored', values: withTrailingBlankRows(values) };
+}
+
+function ingredientUnitIsBlank(unit: string): boolean {
+  const trimmed = unit.trim();
+  return trimmed === '' || trimmed === DEFAULT_INGREDIENT_UNIT;
+}
+
+function ensureTrailingBlankRow<T>(
+  rows: readonly T[],
+  isBlank: (row: T) => boolean,
+  makeBlank: () => T,
+  maxFilled: number,
+): T[] {
+  const next = [...rows];
+  while (next.length > 1) {
+    const last = next[next.length - 1];
+    const previous = next[next.length - 2];
+    if (
+      last !== undefined &&
+      previous !== undefined &&
+      isBlank(last) &&
+      isBlank(previous)
+    ) {
+      next.pop();
+    } else {
+      break;
+    }
+  }
+  if (next.length === 0) {
+    return [makeBlank()];
+  }
+  const last = next[next.length - 1];
+  const filledCount = next.filter((row) => !isBlank(row)).length;
+  if (last !== undefined && !isBlank(last) && filledCount < maxFilled) {
+    next.push(makeBlank());
+  }
+  return next;
 }
 
 function noteRecipeRowKeys(values: RecipeFormValues): void {

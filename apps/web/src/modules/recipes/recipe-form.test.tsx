@@ -196,7 +196,7 @@ describe('recipe form', () => {
     );
     expect(screen.getByText('Linked to the food catalog.')).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    expect(screen.queryByRole('button', { name: 'Add ingredient' })).toBeNull();
     await user.type(
       screen.getByRole('textbox', { name: /Quantity for ingredient 2/ }),
       '1',
@@ -281,7 +281,6 @@ describe('recipe form', () => {
       screen.getByRole('combobox', { name: /Ingredient 1/ }),
       'Flour',
     );
-    await user.click(screen.getByRole('button', { name: 'Add ingredient' }));
     await user.type(
       screen.getByRole('textbox', { name: /Quantity for ingredient 2/ }),
       '2',
@@ -292,7 +291,7 @@ describe('recipe form', () => {
       'Salt',
     );
     await user.type(screen.getByRole('textbox', { name: /Step 1/ }), 'Chop');
-    await user.click(screen.getByRole('button', { name: 'Add step' }));
+    expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
     await user.type(screen.getByRole('textbox', { name: /Step 2/ }), 'Simmer');
 
     const moveIngredient = screen.getByRole('button', {
@@ -359,6 +358,18 @@ describe('recipe form', () => {
     ).toBeTruthy();
     expect(screen.getByText('Choose a unit.')).toBeTruthy();
     expect(createRecipe).not.toHaveBeenCalled();
+
+    await user.clear(
+      screen.getByRole('textbox', { name: /Quantity for ingredient 1/ }),
+    );
+    await user.clear(screen.getByRole('combobox', { name: /Ingredient 1/ }));
+    await user.type(
+      screen.getByRole('textbox', { name: /Quantity for ingredient 1/ }),
+      '2',
+    );
+    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    expect(screen.getByText('Name is required.')).toBeTruthy();
+    expect(createRecipe).not.toHaveBeenCalled();
   });
 
   it('edits a recipe', async () => {
@@ -384,6 +395,121 @@ describe('recipe form', () => {
       );
     });
     expect(navigation.push).toHaveBeenCalledWith(`/recipes/${RECIPE_ID}`);
+  });
+
+  it('appends a blank ingredient and step as soon as the trailing row is edited', async () => {
+    const user = userEvent.setup();
+    renderEditor(<RecipeCreateScreen />, stubApiClient());
+
+    const quantity = await screen.findByRole('textbox', {
+      name: /Quantity for ingredient 1/,
+    });
+    expect(
+      screen.queryByRole('textbox', { name: /Quantity for ingredient 2/ }),
+    ).toBeNull();
+    await user.type(quantity, '1');
+    expect(document.activeElement).toBe(quantity);
+    expect((quantity as HTMLInputElement).value).toBe('1');
+    expect(
+      screen.getByRole('textbox', { name: /Quantity for ingredient 2/ }),
+    ).toBeTruthy();
+
+    const step = screen.getByRole('textbox', { name: /Step 1/ });
+    await user.type(step, 'Chop');
+    expect(document.activeElement).toBe(step);
+    expect((step as HTMLInputElement).value).toBe('Chop');
+    expect(screen.getByRole('textbox', { name: /Step 2/ })).toBeTruthy();
+  });
+
+  it('saves a recipe without validating untouched trailing blank rows', async () => {
+    const user = userEvent.setup();
+    const createRecipe = vi.fn(async (input: RecipeWriteInput) =>
+      recipe({ title: input.title, photo: null, ingredients: [], steps: [] }),
+    );
+    renderEditor(<RecipeCreateScreen />, stubApiClient({ createRecipe }));
+
+    await user.type(
+      await screen.findByRole('textbox', { name: /Title/ }),
+      'Toast',
+    );
+    await user.type(screen.getByRole('textbox', { name: /Servings/ }), '1');
+    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => {
+      expect(createRecipe).toHaveBeenCalledTimes(1);
+    });
+    expect(createRecipe.mock.calls[0]?.[0]).toMatchObject({
+      title: 'Toast',
+      servings: '1',
+      ingredients: [],
+      steps: [],
+    });
+  });
+
+  it('keeps a trailing blank row after removing a filled ingredient', async () => {
+    const user = userEvent.setup();
+    renderEditor(<RecipeCreateScreen />, stubApiClient());
+
+    await user.type(
+      await screen.findByRole('textbox', { name: /Quantity for ingredient 1/ }),
+      '1',
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Remove ingredient 1' }),
+    );
+    expect(
+      screen.getByRole('textbox', { name: /Quantity for ingredient 1/ }),
+    ).toBeTruthy();
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: /Quantity for ingredient 1/,
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('');
+    expect(
+      screen.queryByRole('textbox', { name: /Quantity for ingredient 2/ }),
+    ).toBeNull();
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Remove ingredient 1',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it('shows trailing blank rows when editing a saved recipe', async () => {
+    renderEditor(
+      <RecipeEditScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe(),
+      }),
+    );
+
+    expect(
+      (
+        (await screen.findByRole('combobox', {
+          name: /Ingredient 1/,
+        })) as HTMLInputElement
+      ).value,
+    ).toBe('beans');
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: /Quantity for ingredient 2/,
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('');
+    expect(
+      (screen.getByRole('textbox', { name: /Step 1/ }) as HTMLInputElement)
+        .value,
+    ).toBe('Simmer.');
+    expect(
+      (screen.getByRole('textbox', { name: /Step 2/ }) as HTMLInputElement)
+        .value,
+    ).toBe('');
+    expect(screen.queryByRole('button', { name: 'Add ingredient' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
   });
 
   it('uploads a replacement photo', async () => {

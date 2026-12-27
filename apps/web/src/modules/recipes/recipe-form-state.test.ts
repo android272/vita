@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_INGREDIENT_UNIT,
+  blankIngredient,
   emptyRecipeForm,
+  ingredientIsBlank,
   moveRecipeRow,
   readRecipeDraft,
   serializeRecipeDraft,
   validateRecipeForm,
+  withTrailingBlankRows,
   type IngredientFormRow,
 } from './recipe-form-state';
 
@@ -108,5 +112,96 @@ describe('recipe form state', () => {
     expect(restored.values.ingredients[0]?.quantity).toBe('3/4');
     expect(readRecipeDraft('{').status).toBe('invalid');
     expect(readRecipeDraft(null).status).toBe('empty');
+  });
+
+  it('treats a default unit alone as a blank ingredient row', () => {
+    const row = blankIngredient();
+    expect(ingredientIsBlank(row)).toBe(true);
+    expect(ingredientIsBlank({ ...row, unit: DEFAULT_INGREDIENT_UNIT })).toBe(
+      true,
+    );
+    expect(ingredientIsBlank({ ...row, quantity: '1' })).toBe(false);
+  });
+
+  it('keeps one trailing blank row and ignores it on save', () => {
+    const blank = emptyRecipeForm();
+    expect(blank.ingredients).toHaveLength(1);
+    expect(blank.steps).toHaveLength(1);
+    const ingredient = blank.ingredients[0];
+    const step = blank.steps[0];
+    if (ingredient === undefined || step === undefined) {
+      throw new Error('Expected trailing blank rows.');
+    }
+
+    const filled = withTrailingBlankRows({
+      ...blank,
+      title: 'Chili',
+      servings: '4',
+      ingredients: [
+        {
+          ...ingredient,
+          quantity: '1',
+          unit: 'cup',
+          name: 'beans',
+        },
+      ],
+      steps: [{ ...step, text: 'Simmer.' }],
+    });
+    expect(filled.ingredients).toHaveLength(2);
+    expect(ingredientIsBlank(filled.ingredients[1]!)).toBe(true);
+    expect(filled.steps).toHaveLength(2);
+    expect(filled.steps[1]?.text).toBe('');
+
+    const saved = validateRecipeForm(filled);
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) {
+      return;
+    }
+    expect(saved.input.ingredients).toHaveLength(1);
+    expect(saved.input.steps).toEqual([{ text: 'Simmer.' }]);
+
+    const partialRow = { ...blankIngredient(), quantity: '2' };
+    const partial = validateRecipeForm({
+      ...filled,
+      ingredients: [filled.ingredients[0]!, partialRow],
+    });
+    expect(partial.ok).toBe(false);
+    if (partial.ok) {
+      return;
+    }
+    expect(partial.errors.ingredients[partialRow.key]?.name).toBe(
+      'Name is required.',
+    );
+    expect(partial.errors.ingredients[partialRow.key]?.unit).toBe(
+      'Choose a unit.',
+    );
+  });
+
+  it('restores a draft without a trailing blank by adding one', () => {
+    const form = emptyRecipeForm();
+    const ingredient: IngredientFormRow = {
+      key: 'ing-4',
+      quantity: '3/4',
+      unit: 'tsp',
+      foodId: null,
+      name: 'salt',
+      note: '',
+    };
+    const restored = readRecipeDraft(
+      serializeRecipeDraft({
+        ...form,
+        title: 'Soup',
+        ingredients: [ingredient],
+        steps: [{ key: 'step-4', text: 'Stir.' }],
+      }),
+    );
+    expect(restored.status).toBe('restored');
+    if (restored.status !== 'restored') {
+      return;
+    }
+    expect(restored.values.ingredients).toHaveLength(2);
+    expect(ingredientIsBlank(restored.values.ingredients[1]!)).toBe(true);
+    expect(restored.values.steps).toHaveLength(2);
+    expect(restored.values.steps[1]?.text).toBe('');
   });
 });
