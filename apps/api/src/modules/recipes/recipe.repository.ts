@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { parseIngredientAmount } from '@vita/core';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { whereNotDeleted } from '../../repository/where-active.js';
@@ -307,6 +308,11 @@ function ingredientData(
   return {
     position,
     quantity: ingredient.quantity,
+    quantityDisplay: ingredient.quantityDisplay ?? ingredient.quantity,
+    quantityFormat:
+      ingredient.quantityFormat === 'fraction' ? 'FRACTION' : 'DECIMAL',
+    quantityNumerator: BigInt(ingredient.quantityNumerator ?? '0'),
+    quantityDenominator: BigInt(ingredient.quantityDenominator ?? '1'),
     unit: ingredient.unit,
     foodId: ingredient.foodId,
     name: ingredient.name,
@@ -366,7 +372,7 @@ function toRecord(row: RecipeRow): RecipeRecord {
     ingredients: row.ingredients.map((ingredient) => ({
       id: ingredient.id,
       position: ingredient.position,
-      quantity: ingredient.quantity.toString(),
+      ...ingredientAmountRecord(ingredient),
       unit: ingredient.unit,
       foodId: ingredient.foodId,
       name: ingredient.name,
@@ -385,6 +391,44 @@ function toRecord(row: RecipeRow): RecipeRecord {
     photoFileAssetId: row.photoFileAssetId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  };
+}
+
+function ingredientAmountRecord(ingredient: {
+  quantity: { toString(): string };
+  quantityDisplay: string;
+  quantityFormat: 'FRACTION' | 'DECIMAL';
+  quantityNumerator: bigint;
+  quantityDenominator: bigint;
+}): {
+  quantity: string;
+  quantityDisplay: string;
+  quantityFormat: 'fraction' | 'decimal';
+  quantityNumerator: string;
+  quantityDenominator: string;
+} {
+  const quantity = ingredient.quantity.toString();
+  if (
+    ingredient.quantityDisplay.trim() === '' ||
+    ingredient.quantityNumerator <= 0n ||
+    ingredient.quantityDenominator <= 0n
+  ) {
+    const parsed = parseIngredientAmount(quantity);
+    return {
+      quantity,
+      quantityDisplay: parsed.display,
+      quantityFormat: parsed.format,
+      quantityNumerator: parsed.numerator,
+      quantityDenominator: parsed.denominator,
+    };
+  }
+  return {
+    quantity,
+    quantityDisplay: ingredient.quantityDisplay,
+    quantityFormat:
+      ingredient.quantityFormat === 'FRACTION' ? 'fraction' : 'decimal',
+    quantityNumerator: ingredient.quantityNumerator.toString(),
+    quantityDenominator: ingredient.quantityDenominator.toString(),
   };
 }
 

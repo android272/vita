@@ -1,7 +1,10 @@
-import type {
-  RecipeIngredientInput,
-  RecipeResponse,
-  RecipeWriteInput,
+import {
+  KitchenAmountError,
+  formatIngredientAmountEdit,
+  parseIngredientAmount,
+  type RecipeIngredientInput,
+  type RecipeResponse,
+  type RecipeWriteInput,
 } from '@vita/core';
 import { isUnitId, listUnits } from '@vita/units';
 import { RecipeAmountError, parseKitchenAmount } from './recipe-amount';
@@ -136,7 +139,9 @@ export function recipeFormFromResponse(
             .sort((left, right) => left.position - right.position)
             .map((ingredient) => ({
               key: recipeRowKey('ing'),
-              quantity: ingredient.quantity,
+              quantity: formatIngredientAmountEdit(
+                ingredient.quantityDisplay || ingredient.quantity,
+              ),
               unit: ingredient.unit,
               foodId: ingredient.foodId,
               name: ingredient.name,
@@ -358,7 +363,7 @@ export function validateRecipeForm(
       fieldErrors.quantity = 'Quantity is required.';
     } else {
       try {
-        quantity = parseKitchenAmount(row.quantity, 'Quantity');
+        quantity = parseIngredientAmount(row.quantity, 'Quantity').display;
       } catch (error: unknown) {
         fieldErrors.quantity = amountMessage(error, 'Quantity');
       }
@@ -806,7 +811,10 @@ function controlMessage(value: string, label: string): string | undefined {
 }
 
 function amountMessage(error: unknown, label: string): string {
-  if (error instanceof RecipeAmountError) {
+  if (
+    error instanceof RecipeAmountError ||
+    error instanceof KitchenAmountError
+  ) {
     return error.message;
   }
   return `${label} must be a number, decimal, or fraction such as 1 1/2.`;

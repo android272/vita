@@ -14,8 +14,14 @@ export interface RecipeScope {
   moduleId: string;
 }
 
+export type RecipeQuantityFormat = 'fraction' | 'decimal';
+
 export interface RecipeIngredientDraft {
   quantity: string;
+  quantityDisplay?: string;
+  quantityFormat?: RecipeQuantityFormat;
+  quantityNumerator?: string;
+  quantityDenominator?: string;
   unit: string;
   foodId: string | null;
   name: string;
@@ -64,6 +70,10 @@ export interface RecipeIngredientRecord {
   id: string;
   position: number;
   quantity: string;
+  quantityDisplay: string;
+  quantityFormat: RecipeQuantityFormat;
+  quantityNumerator: string;
+  quantityDenominator: string;
   unit: string;
   foodId: string | null;
   name: string;

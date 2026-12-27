@@ -47,6 +47,10 @@ describe('recipe request validation', () => {
       ingredients: [
         {
           quantity: '2',
+          quantityDisplay: '2',
+          quantityFormat: 'decimal',
+          quantityNumerator: '2',
+          quantityDenominator: '1',
           unit: 'tbsp',
           foodId: null,
           name: 'oil',
@@ -149,6 +153,10 @@ describe('recipe request validation', () => {
       ingredients: [
         {
           quantity: '1',
+          quantityDisplay: '1',
+          quantityFormat: 'decimal',
+          quantityNumerator: '1',
+          quantityDenominator: '1',
           unit: 'clove',
           foodId: null,
           name: 'garlic',
@@ -249,6 +257,54 @@ describe('recipe request validation', () => {
       '11111111-1111-4111-8111-111111111111',
     );
     expect(() => parseRecipeId('soup')).toThrow(/UUID/);
+  });
+
+  it('keeps fraction format and exact rationals for kitchen amounts', () => {
+    const parsed = parseCreateRecipe({
+      title: 'Broth',
+      servings: 4,
+      ingredients: [
+        { quantity: '1/3', unit: 'cup', name: 'wine' },
+        { quantity: '0.5', unit: 'tsp', name: 'salt' },
+        { quantity: '1½', unit: 'cup', name: 'stock' },
+      ],
+    });
+
+    expect(parsed.draft.ingredients).toEqual([
+      {
+        quantity: '0.333333',
+        quantityDisplay: '1/3',
+        quantityFormat: 'fraction',
+        quantityNumerator: '1',
+        quantityDenominator: '3',
+        unit: 'cup',
+        foodId: null,
+        name: 'wine',
+        note: null,
+      },
+      {
+        quantity: '0.5',
+        quantityDisplay: '0.5',
+        quantityFormat: 'decimal',
+        quantityNumerator: '1',
+        quantityDenominator: '2',
+        unit: 'tsp',
+        foodId: null,
+        name: 'salt',
+        note: null,
+      },
+      {
+        quantity: '1.5',
+        quantityDisplay: '1 1/2',
+        quantityFormat: 'fraction',
+        quantityNumerator: '3',
+        quantityDenominator: '2',
+        unit: 'cup',
+        foodId: null,
+        name: 'stock',
+        note: null,
+      },
+    ]);
   });
 
   it('canonicalizes a service draft that did not come from HTTP', () => {

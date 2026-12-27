@@ -276,6 +276,11 @@ describe('recipes', () => {
       'flour',
       'salt',
     ]);
+    expect(created.ingredients[0]).toMatchObject({
+      quantity: '3',
+      quantityDisplay: '3',
+      quantityFormat: 'decimal',
+    });
     expect(created.steps.map((step) => step.text)).toEqual(['Mix.', 'Bake.']);
 
     const edited = await request(server)
@@ -544,6 +549,56 @@ describe('recipes', () => {
     expect(chosen.body.message).toBe(
       'moduleId is assigned by the recipe service.',
     );
+  });
+
+  it('preserves fraction and decimal ingredient formats', async () => {
+    const server = app.getHttpServer();
+    const created = await createRecipe(server, memberCookie, {
+      title: `${run} fraction broth`,
+      servings: '2',
+      ingredients: [
+        { quantity: '1/3', unit: 'cup', name: 'wine' },
+        { quantity: '0.5', unit: 'tsp', name: 'salt' },
+        { quantity: '1 1/2', unit: 'cup', name: 'stock' },
+      ],
+    });
+    expect(created.ingredients).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'wine',
+          quantity: '0.333333',
+          quantityDisplay: '1/3',
+          quantityFormat: 'fraction',
+          quantityNumerator: '1',
+          quantityDenominator: '3',
+        }),
+        expect.objectContaining({
+          name: 'salt',
+          quantity: '0.5',
+          quantityDisplay: '0.5',
+          quantityFormat: 'decimal',
+        }),
+        expect.objectContaining({
+          name: 'stock',
+          quantity: '1.5',
+          quantityDisplay: '1 1/2',
+          quantityFormat: 'fraction',
+          quantityNumerator: '3',
+          quantityDenominator: '2',
+        }),
+      ]),
+    );
+
+    const stored = await prisma.recipeIngredient.findMany({
+      where: { recipeId: created.id, deletedAt: null },
+      orderBy: { position: 'asc' },
+    });
+    expect(stored[0]?.quantityFormat).toBe('FRACTION');
+    expect(stored[0]?.quantityDisplay).toBe('1/3');
+    expect(stored[0]?.quantityNumerator).toBe(1n);
+    expect(stored[0]?.quantityDenominator).toBe(3n);
+    expect(stored[1]?.quantityFormat).toBe('DECIMAL');
+    expect(stored[1]?.quantityDisplay).toBe('0.5');
   });
 
   it('requires a session and the active household', async () => {
