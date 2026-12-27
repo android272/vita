@@ -74,7 +74,7 @@ describe('food log display', () => {
       missingEntryIds: ['11111111-1111-4111-8111-111111111111'],
       partialEntryIds: [],
     };
-    expect(partialNutritionNote(partial)).toMatch(/partial/);
+    expect(partialNutritionNote(partial)).toMatch(/incomplete/);
     expect(
       partialNutritionNote({
         ...partial,
