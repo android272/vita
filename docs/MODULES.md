@@ -131,7 +131,7 @@ This instance-wide switch is the Phase 1 form of **Disabled** for the single hou
 
 ### 2.5 Unit settings that ship today
 
-Volume, weight, and length each have an instance default, `IMPERIAL` or `METRIC`. There is no per-user unit preference in Phase 1. First-run setup writes the three keys from the browser locale, an explicit `unitSystem` preset, or per-dimension fields. See [auth.md](auth.md).
+Volume, weight, and length each have an instance default, `IMPERIAL` or `METRIC`. There is no per-user unit preference in Phase 1. First-run setup writes the three keys from the browser locale, an explicit `unitSystem` preset, or per-dimension fields. The web setup wizard shows those three defaults after the admin account step, pre-selected from the browser region, and submits the admin's choices. See [auth.md](auth.md).
 
 `GET /settings/unit-system` requires a signed-in member. `PATCH /settings/unit-system` and `PATCH /settings/unit-system/modules/:id` require an instance admin. Module overrides live on `InstanceModule` and are null to inherit. `resolveUnitSystemForDimension` in `@vita/units` applies a recipe or item override, then the module override, then the instance default. Unknown module ids are `404`. Values other than `IMPERIAL` and `METRIC` are `400`.
 
