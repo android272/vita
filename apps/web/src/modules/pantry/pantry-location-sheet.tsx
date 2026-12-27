@@ -1,5 +1,5 @@
 import type { ApiClient, PantryLocationResponse } from '@vita/core';
-import { Button, IconButton, Input, Select, Sheet } from '@vita/ui';
+import { Button, Form, IconButton, Input, Select, Sheet } from '@vita/ui';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
@@ -165,7 +165,8 @@ export function PantryLocationSheet({
     >
       <div className="flex flex-col gap-4">
         {mode.kind === 'browse' ? (
-          <form
+          <Form
+            markerMode="optional"
             className="flex flex-col gap-4"
             aria-label="Add location"
             onSubmit={(event) => void createLocation(event)}
@@ -192,10 +193,11 @@ export function PantryLocationSheet({
             <Button type="submit" pending={pending}>
               Add location
             </Button>
-          </form>
+          </Form>
         ) : null}
         {editing === null ? null : (
-          <form
+          <Form
+            markerMode="optional"
             className="flex flex-col gap-4"
             aria-label={`Edit ${editing.name}`}
             onSubmit={(event) => void saveLocation(event)}
@@ -227,10 +229,11 @@ export function PantryLocationSheet({
                 Cancel edit
               </Button>
             </div>
-          </form>
+          </Form>
         )}
         {deleting === null ? null : (
-          <form
+          <Form
+            markerMode="optional"
             className="flex flex-col gap-4"
             aria-label={`Delete ${deleting.name}`}
             onSubmit={(event) => void removeLocation(event)}
@@ -259,7 +262,7 @@ export function PantryLocationSheet({
                 Cancel delete
               </Button>
             </div>
-          </form>
+          </Form>
         )}
         <ul aria-label="Storage locations" className="flex flex-col gap-3">
           {rows.map((row) => {

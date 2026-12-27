@@ -404,6 +404,11 @@ describe('shopping list screen', () => {
     renderShopping(api.client);
 
     expect(await screen.findByText('This list is empty')).toBeTruthy();
+    expect(screen.queryByText('(required)')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Add item' })).toHaveProperty(
+      'required',
+      true,
+    );
     await user.type(screen.getByRole('textbox', { name: /Add item/ }), 'Oats');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('Added Oats.')).toBeTruthy();
@@ -499,7 +504,7 @@ describe('shopping list screen', () => {
 
     expect(await screen.findByText('Selected members')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Optional details' }));
-    await choose(user, 'Visibility', 'Private');
+    await choose(user, /Visibility/, 'Private');
     await user.type(screen.getByRole('textbox', { name: /Add item/ }), 'Gift');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('Added Gift.')).toBeTruthy();
@@ -509,7 +514,7 @@ describe('shopping list screen', () => {
     );
     expect(screen.getByText('Private')).toBeTruthy();
 
-    await choose(user, 'Visibility', 'Selected members');
+    await choose(user, /Visibility/, 'Selected members');
     await user.click(screen.getByRole('checkbox', { name: 'Bea' }));
     await user.type(screen.getByRole('textbox', { name: /Add item/ }), 'Note');
     await user.click(screen.getByRole('button', { name: 'Add' }));

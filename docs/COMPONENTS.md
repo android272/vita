@@ -22,6 +22,7 @@ Exported from `@vita/ui`:
 | `ProgressBar`                                          | Determinate 0–100 progress                   |
 | `Placeholder`                                          | Unbuilt module destination                   |
 | `Button`, `IconButton`                                 | Actions. Icon buttons require `label`        |
+| `Form`, `FormMarkerProvider`, `FormRequiredLegend`     | Form marker mode: optional, required, none   |
 | `Field`, `FieldError`, `Input`, `Textarea`             | Label, description, error, and text          |
 | `Select`, `Checkbox`, `Switch`                         | Choice controls                              |
 | `Tabs`, `Menu`                                         | In-page sections and action menus            |
@@ -36,25 +37,26 @@ Exported from `@vita/ui`:
 
 Props for each export are its TypeScript interface. Keyboard behavior, focus, accessible name, and the empty or error state:
 
-| Export                        | Keyboard and focus                                                          | Accessible name                                        | Empty or error                                                      |
-| ----------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
-| `Button`                      | Enter and Space activate the native button. Disabled and pending do not.    | Button text                                            | A danger action keeps its name in the text                          |
-| `IconButton`                  | Enter and Space. The target is 44 by 44 CSS pixels                          | Required `label`. The icon is `aria-hidden`            | Pending sets `aria-busy` and ignores activation                     |
-| `Input`                       | Tab and typing                                                              | Label, including the word "required"                   | `error` is an alert and sets `aria-invalid`                         |
-| `Textarea`                    | Tab and typing. Enter inserts a line break                                  | Label, including the word "required"                   | `error` is an alert and sets `aria-invalid`                         |
-| `Select`                      | Arrows open and move. Enter selects. Escape closes and restores focus       | Field label. The selected row says "Selected"          | "No options", or `FieldError`                                       |
-| `Checkbox`                    | Tab and Space. The label row is the target                                  | Label text                                             | `FieldError`                                                        |
-| `Switch`                      | Tab, Enter, and Space. On and Off are words, plus `aria-checked`            | Label plus On or Off                                   | `FieldError`                                                        |
-| `Tabs`                        | Arrows, Home, and End select a tab. Tab moves into the panel                | Tab label. The list name is `label`                    | "No sections", or a panel error                                     |
-| `Menu`                        | Arrows move. Enter runs the item. Escape restores focus                     | Button text                                            | "No actions."                                                       |
-| `Dialog`, `Sheet`             | Focus moves in, Tab stays inside, Escape calls `onClose`, and focus returns | Title                                                  | An error alert, or "Nothing to show."                               |
-| `Toast`                       | The dismiss button. The toast does not use a timer                          | Title and message. Dismiss is "Dismiss" plus the title | Danger is an alert. An empty region says there are no notifications |
-| `RestrictedState`             | Not a control. The sentence is in reading order                             | Title and message                                      | The message must not name the hidden record                         |
-| `PageHeader`, `SectionHeader` | Actions are in tab order                                                    | Heading text                                           | `emptyMessage` is a status. `error` is an alert                     |
-| `Card`, `List`                | Retry and rows are buttons. List arrows move the selection                  | Card heading, or the list `label`                      | `EmptyState`, or `ErrorState` with retry                            |
-| `ProgressBar`                 | Not a control. Focus does not land on the bar                               | Required `label`                                       | Pair with a text stage label. Color is not the only status          |
-| `WidgetFrame`                 | Actions and the error retry                                                 | Section title                                          | loading, empty, error, restricted, and ready                        |
-| `ThemeToggle`                 | Compact: Enter cycles. Choices: arrow keys move the radios                  | The current theme and the next one, or "Theme"         | Disabled until the preference loads. A load error has Try again     |
+| Export                        | Keyboard and focus                                                          | Accessible name                                           | Empty or error                                                      |
+| ----------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
+| `Button`                      | Enter and Space activate the native button. Disabled and pending do not.    | Button text                                               | A danger action keeps its name in the text                          |
+| `IconButton`                  | Enter and Space. The target is 44 by 44 CSS pixels                          | Required `label`. The icon is `aria-hidden`               | Pending sets `aria-busy` and ignores activation                     |
+| `Form`                        | Native form submit                                                          | Optional `aria-label`. `required` mode shows `* Required` | Markers follow `optional`, `required`, or `none`                    |
+| `Input`                       | Tab and typing                                                              | Label. Required fields set `aria-required`                | `error` is an alert and sets `aria-invalid`                         |
+| `Textarea`                    | Tab and typing. Enter inserts a line break                                  | Label. Required fields set `aria-required`                | `error` is an alert and sets `aria-invalid`                         |
+| `Select`                      | Arrows open and move. Enter selects. Escape closes and restores focus       | Field label. The selected row says "Selected"             | "No options", or `FieldError`                                       |
+| `Checkbox`                    | Tab and Space. The label row is the target                                  | Label text                                                | `FieldError`                                                        |
+| `Switch`                      | Tab, Enter, and Space. On and Off are words, plus `aria-checked`            | Label plus On or Off                                      | `FieldError`                                                        |
+| `Tabs`                        | Arrows, Home, and End select a tab. Tab moves into the panel                | Tab label. The list name is `label`                       | "No sections", or a panel error                                     |
+| `Menu`                        | Arrows move. Enter runs the item. Escape restores focus                     | Button text                                               | "No actions."                                                       |
+| `Dialog`, `Sheet`             | Focus moves in, Tab stays inside, Escape calls `onClose`, and focus returns | Title                                                     | An error alert, or "Nothing to show."                               |
+| `Toast`                       | The dismiss button. The toast does not use a timer                          | Title and message. Dismiss is "Dismiss" plus the title    | Danger is an alert. An empty region says there are no notifications |
+| `RestrictedState`             | Not a control. The sentence is in reading order                             | Title and message                                         | The message must not name the hidden record                         |
+| `PageHeader`, `SectionHeader` | Actions are in tab order                                                    | Heading text                                              | `emptyMessage` is a status. `error` is an alert                     |
+| `Card`, `List`                | Retry and rows are buttons. List arrows move the selection                  | Card heading, or the list `label`                         | `EmptyState`, or `ErrorState` with retry                            |
+| `ProgressBar`                 | Not a control. Focus does not land on the bar                               | Required `label`                                          | Pair with a text stage label. Color is not the only status          |
+| `WidgetFrame`                 | Actions and the error retry                                                 | Section title                                             | loading, empty, error, restricted, and ready                        |
+| `ThemeToggle`                 | Compact: Enter cycles. Choices: arrow keys move the radios                  | The current theme and the next one, or "Theme"            | Disabled until the preference loads. A load error has Try again     |
 
 `ThemeProvider` does not persist the choice and does not write `localStorage`. The web app saves `core.theme` with `PUT /settings/values/core.theme` and `{ "value" }` only, so the server uses the user scope. A null preference removes `data-theme`, and the stylesheet follows `prefers-color-scheme`.
 
@@ -123,7 +125,15 @@ Core matches, authorizes, and dispatches. The component MUST NOT call a module h
 
 ## 6. Forms
 
-Shared fields include label, optional help, required marker, error text, and pending/saved status. Modules compute domain validation. The field renders it.
+Shared fields include label, optional help, a minority-set marker, error text, and pending/saved status. Modules compute domain validation. The field renders it.
+
+`Form` takes `markerMode`:
+
+- `optional` shows a muted `(optional)` on fields that are not required. Use it when most fields are mandatory.
+- `required` shows a muted `*` (`aria-hidden="true"`) on required fields and a compact `* Required` legend. Use it when most fields are optional.
+- `none` skips per-field markers. Use it when every field is required, and as the default outside a form.
+
+Required controls still set `required` and `aria-required="true"` in every mode. Danger color (`text-danger`) is reserved for validation errors. Do not mark an untouched required label in red.
 
 Client checks are not the security check. The API still validates.
 

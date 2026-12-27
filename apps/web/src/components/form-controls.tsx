@@ -1,3 +1,6 @@
+'use client';
+
+import { useFormMarkerMode } from '@vita/ui';
 import type { ReactElement, ReactNode } from 'react';
 
 export const inputClassName =
@@ -11,8 +14,10 @@ export const secondaryButtonClassName =
 
 export interface FormFieldBindings {
   id: string;
+  required: boolean;
   'aria-invalid': true | undefined;
   'aria-describedby': string | undefined;
+  'aria-required': true | undefined;
 }
 
 export interface FormFieldProps {
@@ -20,6 +25,7 @@ export interface FormFieldProps {
   label: string;
   hint?: string;
   error?: string;
+  required?: boolean;
   children: (field: FormFieldBindings) => ReactElement;
 }
 
@@ -28,8 +34,10 @@ export function FormField({
   label,
   hint,
   error,
+  required = false,
   children,
 }: FormFieldProps): ReactElement {
+  const markerMode = useFormMarkerMode();
   const hintId = hint === undefined ? undefined : `${id}-hint`;
   const errorId = error === undefined ? undefined : `${id}-error`;
   const describedBy = [hintId, errorId].filter(isId).join(' ');
@@ -38,6 +46,15 @@ export function FormField({
     <div>
       <label htmlFor={id} className="text-sm font-medium text-foreground">
         {label}
+        {markerMode === 'required' && required ? (
+          <span aria-hidden="true" className="text-muted">
+            {' '}
+            *
+          </span>
+        ) : null}
+        {markerMode === 'optional' && !required ? (
+          <span className="text-muted"> (optional)</span>
+        ) : null}
       </label>
       {hintId === undefined ? null : (
         <p id={hintId} className="mt-1 text-sm leading-5 text-muted">
@@ -46,8 +63,10 @@ export function FormField({
       )}
       {children({
         id,
+        required,
         'aria-invalid': error === undefined ? undefined : true,
         'aria-describedby': describedBy === '' ? undefined : describedBy,
+        'aria-required': required ? true : undefined,
       })}
       {errorId === undefined ? null : (
         <p id={errorId} role="alert" className="mt-1 text-sm font-medium">
@@ -107,6 +126,7 @@ export interface TextFieldProps {
   onChange: (value: string) => void;
   hint?: string;
   error?: string;
+  required?: boolean;
   type?: 'text' | 'email' | 'password';
   autoComplete?: string;
   maxLength?: number;
@@ -121,13 +141,20 @@ export function TextField({
   onChange,
   hint,
   error,
+  required = false,
   type = 'text',
   autoComplete,
   maxLength,
   spellCheck,
 }: TextFieldProps): ReactElement {
   return (
-    <FormField id={id} label={label} hint={hint} error={error}>
+    <FormField
+      id={id}
+      label={label}
+      hint={hint}
+      error={error}
+      required={required}
+    >
       {(field) => (
         <input
           {...field}

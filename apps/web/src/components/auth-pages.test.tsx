@@ -264,6 +264,13 @@ describe('auth pages', () => {
     ).toBeTruthy();
     expect(screen.getByLabelText('Email or username')).toBeTruthy();
     expect(screen.getByLabelText('Password')).toBeTruthy();
+    expect(screen.queryByText('(required)')).toBeNull();
+    expect(
+      screen.getByLabelText('Email or username').getAttribute('aria-required'),
+    ).toBe('true');
+    expect(
+      screen.getByLabelText('Password').getAttribute('aria-required'),
+    ).toBe('true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(
@@ -444,7 +451,7 @@ describe('auth pages', () => {
     fireEvent.change(screen.getByLabelText('Display name'), {
       target: { value: 'Sam' },
     });
-    fireEvent.change(screen.getByLabelText('Username'), {
+    fireEvent.change(screen.getByLabelText(/Username/), {
       target: { value: 'sam' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Add user' }));

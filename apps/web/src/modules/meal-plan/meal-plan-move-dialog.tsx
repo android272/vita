@@ -6,7 +6,7 @@ import type {
   MealSlotResponse,
 } from '@vita/core';
 import { isAbortError } from '@vita/core';
-import { Button, Dialog, Select } from '@vita/ui';
+import { Button, Dialog, Form, Select } from '@vita/ui';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { entryLabel, formatDayLabel, weekDates } from './meal-plan-display';
@@ -62,7 +62,8 @@ export function MealPlanMoveDialog({
       onClose={onClose}
       error={error}
     >
-      <form
+      <Form
+        markerMode="none"
         className="flex flex-col gap-4"
         onSubmit={(event) => void move(event)}
       >
@@ -70,6 +71,7 @@ export function MealPlanMoveDialog({
           id="meal-plan-move-date"
           label="Day"
           value={date}
+          required
           options={weekDates(weekStart).map((day) => ({
             value: day,
             label: formatDayLabel(day),
@@ -80,6 +82,7 @@ export function MealPlanMoveDialog({
           id="meal-plan-move-slot"
           label="Meal slot"
           value={slotId}
+          required
           options={slots.map((slot) => ({
             value: slot.id,
             label: slot.name,
@@ -94,7 +97,7 @@ export function MealPlanMoveDialog({
             Cancel
           </Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
   );
 }

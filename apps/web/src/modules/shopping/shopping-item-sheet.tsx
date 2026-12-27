@@ -7,7 +7,7 @@ import {
   type ShoppingItemResponse,
   type ShoppingVisibility,
 } from '@vita/core';
-import { Button, Checkbox, Input, Select, Sheet } from '@vita/ui';
+import { Button, Checkbox, Form, Input, Select, Sheet } from '@vita/ui';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { unitChoices, visibilityChoices } from './shopping-display';
@@ -70,7 +70,8 @@ export function ShoppingItemSheet({
       error={error}
       onClose={onClose}
     >
-      <form
+      <Form
+        markerMode="optional"
         className="flex flex-col gap-4"
         onSubmit={(event) => void submit(event)}
       >
@@ -111,6 +112,7 @@ export function ShoppingItemSheet({
           id="shopping-edit-visibility"
           label="Visibility"
           value={visibility}
+          required
           options={visibilityChoices()}
           onChange={(value) => {
             if (isShoppingVisibility(value)) {
@@ -147,7 +149,7 @@ export function ShoppingItemSheet({
         <Button type="submit" pending={pending} className="w-full">
           Save item
         </Button>
-      </form>
+      </Form>
     </Sheet>
   );
 }

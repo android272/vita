@@ -7,7 +7,7 @@ import {
   type UserAccount,
   type UserRole,
 } from '@vita/core';
-import { ErrorState, LoadingState } from '@vita/ui';
+import { ErrorState, Form, LoadingState } from '@vita/ui';
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import {
   DISPLAY_NAME_MAX_LENGTH,
@@ -283,7 +283,8 @@ function AddUserForm({
   }
 
   return (
-    <form
+    <Form
+      markerMode="optional"
       className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4"
       aria-busy={submitting}
       noValidate
@@ -304,6 +305,7 @@ function AddUserForm({
           label="Display name"
           autoComplete="name"
           maxLength={DISPLAY_NAME_MAX_LENGTH}
+          required
           value={draft.displayName}
           error={errors.displayName}
           onChange={(displayName) => {
@@ -363,7 +365,7 @@ function AddUserForm({
           Cancel
         </button>
       </div>
-    </form>
+    </Form>
   );
 }
 
@@ -491,7 +493,8 @@ function EditUserForm({
   }
 
   return (
-    <form
+    <Form
+      markerMode="none"
       className="flex flex-col gap-4"
       aria-busy={submitting}
       noValidate
@@ -505,6 +508,7 @@ function EditUserForm({
         name="displayName"
         label="Display name"
         maxLength={DISPLAY_NAME_MAX_LENGTH}
+        required
         value={displayName}
         error={errors.displayName}
         onChange={setDisplayName}
@@ -531,7 +535,7 @@ function EditUserForm({
           Cancel
         </button>
       </div>
-    </form>
+    </Form>
   );
 }
 
@@ -580,7 +584,8 @@ function ResetPasswordForm({
   }
 
   return (
-    <form
+    <Form
+      markerMode="none"
       className="flex flex-col gap-4"
       aria-busy={submitting}
       noValidate
@@ -619,7 +624,7 @@ function ResetPasswordForm({
           Cancel
         </button>
       </div>
-    </form>
+    </Form>
   );
 }
 
@@ -757,6 +762,8 @@ function RoleField({
         aria-describedby={
           error === undefined ? `${id}-hint` : `${id}-hint ${id}-error`
         }
+        required
+        aria-required="true"
         className="mt-1 min-h-12 w-full rounded-lg border border-line bg-surface px-3 text-base"
         onChange={(event) => {
           const next = event.target.value;

@@ -1,5 +1,8 @@
+'use client';
+
 import type { ReactElement } from 'react';
 import { CircleAlert } from 'lucide-react';
+import { useFormMarkerMode } from './form.js';
 import { Icon } from './icon.js';
 import { inputClassName } from './styles.js';
 
@@ -22,9 +25,10 @@ export interface FieldProps {
 
 /**
  * Label, description, and error for one control.
- * The accessible name is the label, including the word "required" when set.
- * The description and error are tied to the control with `aria-describedby`.
- * This component does not write `localStorage`.
+ * The accessible name is the label. Required controls set `aria-required`.
+ * Visual markers follow the nearest form marker mode and never use danger
+ * color. The description and error are tied to the control with
+ * `aria-describedby`. This component does not write `localStorage`.
  */
 export function Field({
   id,
@@ -34,6 +38,7 @@ export function Field({
   required = false,
   children,
 }: FieldProps): ReactElement {
+  const markerMode = useFormMarkerMode();
   const labelId = `${id}-label`;
   const descriptionId =
     description === undefined ? undefined : `${id}-description`;
@@ -50,7 +55,7 @@ export function Field({
         className="text-sm font-medium text-foreground"
       >
         {label}
-        {required ? <span className="text-danger"> (required)</span> : null}
+        <FieldMarker required={required} mode={markerMode} />
       </label>
       {descriptionId === undefined ? null : (
         <p id={descriptionId} className="mt-1 text-sm leading-5 text-muted">
@@ -230,4 +235,25 @@ export function Textarea({
 
 export function fieldLabelId(id: string): string {
   return `${id}-label`;
+}
+
+function FieldMarker({
+  required,
+  mode,
+}: {
+  required: boolean;
+  mode: ReturnType<typeof useFormMarkerMode>;
+}): ReactElement | null {
+  if (mode === 'required' && required) {
+    return (
+      <span aria-hidden="true" className="text-muted">
+        {' '}
+        *
+      </span>
+    );
+  }
+  if (mode === 'optional' && !required) {
+    return <span className="text-muted"> (optional)</span>;
+  }
+  return null;
 }

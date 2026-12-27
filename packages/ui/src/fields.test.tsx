@@ -15,6 +15,8 @@ describe('Input', () => {
 
     const input = screen.getByRole('textbox', { name: /Name/ });
     expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-required')).toBe('true');
+    expect(screen.queryByText('(required)')).toBeNull();
     expect(screen.getByRole('alert').textContent).toContain(
       'Name is required.',
     );
@@ -41,6 +43,8 @@ describe('Textarea', () => {
 
     const input = screen.getByRole('textbox', { name: /Notes/ });
     expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-required')).toBe('true');
+    expect(screen.queryByText('(required)')).toBeNull();
     expect(screen.getByRole('alert').textContent).toContain(
       'Notes are required.',
     );
