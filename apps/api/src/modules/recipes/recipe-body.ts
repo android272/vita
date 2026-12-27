@@ -4,6 +4,7 @@ import type { RecipeCookMode } from '@vita/types';
 import type { RecipeDraft, RecipeSearch, RecipeUpdate } from './recipe.js';
 import {
   readDescription,
+  readHeadingList,
   readIngredientList,
   readMinutes,
   readSearchTag,
@@ -28,6 +29,8 @@ const CREATE_KEYS = [
   'tags',
   'ingredients',
   'steps',
+  'ingredientHeadings',
+  'stepHeadings',
   'householdId',
 ] as const;
 
@@ -42,6 +45,8 @@ const UPDATE_KEYS = [
   'tags',
   'ingredients',
   'steps',
+  'ingredientHeadings',
+  'stepHeadings',
   'householdId',
 ] as const;
 
@@ -78,6 +83,10 @@ export interface ParsedRecipeSearch {
 export function parseCreateRecipe(body: unknown): ParsedRecipeCreate {
   const record = requireObject(body, 'Recipe body must be a JSON object.');
   rejectOutsideFields(record, CREATE_KEYS, 'Recipe body');
+  const ingredients = readIngredientList(
+    record.ingredients === undefined ? [] : record.ingredients,
+  );
+  const steps = readStepList(record.steps === undefined ? [] : record.steps);
   const draft: RecipeDraft = {
     title: readTitle(record.title),
     description: readDescription(optional(record, 'description')),
@@ -87,10 +96,18 @@ export function parseCreateRecipe(body: unknown): ParsedRecipeCreate {
     sourceUrl: readSourceUrl(optional(record, 'sourceUrl')),
     unitSystem: readUnitSystem(optional(record, 'unitSystem')),
     tags: readTags(record.tags === undefined ? [] : record.tags),
-    ingredients: readIngredientList(
-      record.ingredients === undefined ? [] : record.ingredients,
+    ingredients,
+    steps,
+    ingredientHeadings: readHeadingList(
+      record.ingredientHeadings === undefined ? [] : record.ingredientHeadings,
+      ingredients.length,
+      'Ingredient',
     ),
-    steps: readStepList(record.steps === undefined ? [] : record.steps),
+    stepHeadings: readHeadingList(
+      record.stepHeadings === undefined ? [] : record.stepHeadings,
+      steps.length,
+      'Step',
+    ),
   };
   return { draft, ...claim(record) };
 }
@@ -128,6 +145,24 @@ export function parseUpdateRecipe(body: unknown): ParsedRecipeUpdate {
   }
   if (has(record, 'steps')) {
     update.steps = readStepList(record.steps);
+  }
+  if (has(record, 'ingredientHeadings')) {
+    update.ingredientHeadings = readHeadingList(
+      record.ingredientHeadings,
+      update.ingredients === undefined ? undefined : update.ingredients.length,
+      'Ingredient',
+    );
+  } else if (has(record, 'ingredients')) {
+    update.ingredientHeadings = [];
+  }
+  if (has(record, 'stepHeadings')) {
+    update.stepHeadings = readHeadingList(
+      record.stepHeadings,
+      update.steps === undefined ? undefined : update.steps.length,
+      'Step',
+    );
+  } else if (has(record, 'steps')) {
+    update.stepHeadings = [];
   }
   if (Object.keys(update).length === 0) {
     throw new RecipeInputError('Recipe update must include a field to change.');

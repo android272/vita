@@ -5,6 +5,7 @@ import {
   RECIPE_NUTRITION_SERVINGS_SOURCES,
   RECIPE_NUTRITION_STATUSES,
   RECIPE_QUANTITY_FORMATS,
+  type RecipeHeadingResponse,
   type RecipeIngredientResponse,
   type RecipeListResponse,
   type RecipeNutritionIngredientStatus,
@@ -174,6 +175,20 @@ export function parseRecipe(
     photo: parsePhoto(value.photo, url, status, label),
     ingredients: readIngredients(value.ingredients, label, url, status),
     steps: readSteps(value.steps, label, url, status),
+    ingredientHeadings: readHeadings(
+      value.ingredientHeadings,
+      'ingredient headings',
+      label,
+      url,
+      status,
+    ),
+    stepHeadings: readHeadings(
+      value.stepHeadings,
+      'step headings',
+      label,
+      url,
+      status,
+    ),
     createdById: readNullableString(
       value.createdById,
       'createdById',
@@ -390,6 +405,41 @@ function readIngredients(
       foodId: readNullableString(entry.foodId, 'foodId', label, url, status),
       name: readString(entry.name, 'ingredient name', label, url, status),
       note: readNullableString(entry.note, 'note', label, url, status),
+    };
+  });
+}
+
+function readHeadings(
+  value: unknown,
+  field: string,
+  label: string,
+  url: string,
+  status: number,
+): RecipeHeadingResponse[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new ApiClientError(
+      `${label} returned ${field} that are not a list.`,
+      {
+        status,
+        url,
+      },
+    );
+  }
+  return value.map((entry) => {
+    if (!isRecord(entry)) {
+      throw new ApiClientError(
+        `${label} returned a heading that is not an object.`,
+        { status, url },
+      );
+    }
+    return {
+      id: readString(entry.id, 'heading id', label, url, status),
+      position: readPosition(entry.position, label, url, status),
+      beforeIndex: readPosition(entry.beforeIndex, label, url, status),
+      name: readString(entry.name, 'heading name', label, url, status),
     };
   });
 }

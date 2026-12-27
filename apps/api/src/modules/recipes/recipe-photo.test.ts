@@ -194,6 +194,8 @@ function recipe(overrides: { photoFileAssetId: string | null }): RecipeRecord {
     photoFileAssetId: overrides.photoFileAssetId,
     ingredients: [],
     steps: [],
+    ingredientHeadings: [],
+    stepHeadings: [],
     createdById: 'user',
     ownershipScope: 'HOUSEHOLD',
     visibility: 'HOUSEHOLD',

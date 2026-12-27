@@ -6,6 +6,7 @@ import {
 } from '@vita/core';
 import type {
   ModuleUnitSystemDetail,
+  RecipeHeadingResponse,
   RecipeIngredientResponse,
   RecipeNutritionResponse,
   RecipeResponse,
@@ -46,6 +47,11 @@ export interface PresentedIngredient {
   quantityText: string;
   /** The unit is not a convertible kitchen unit, so the entered text is kept. */
   keptAsEntered: boolean;
+}
+
+export interface RecipeGroupSection<T> {
+  heading: string | null;
+  items: T[];
 }
 
 export type ShownNutrient = NutritionFactsNutrient;
@@ -318,6 +324,51 @@ export function presentIngredients(
         keptAsEntered: presented.keptAsEntered,
       };
     });
+}
+
+export function groupRecipeSections<T extends { position: number }>(
+  rows: readonly T[],
+  headings: readonly RecipeHeadingResponse[] | undefined,
+): RecipeGroupSection<T>[] {
+  const orderedRows = [...rows].sort(
+    (left, right) => left.position - right.position,
+  );
+  const orderedHeadings = [...(headings ?? [])].sort((left, right) => {
+    if (left.beforeIndex !== right.beforeIndex) {
+      return left.beforeIndex - right.beforeIndex;
+    }
+    return left.position - right.position;
+  });
+  if (orderedHeadings.length === 0) {
+    return [{ heading: null, items: orderedRows }];
+  }
+  const sections: RecipeGroupSection<T>[] = [];
+  let headingIndex = 0;
+  let current: RecipeGroupSection<T> = { heading: null, items: [] };
+  for (let index = 0; index <= orderedRows.length; index += 1) {
+    while (
+      headingIndex < orderedHeadings.length &&
+      orderedHeadings[headingIndex] !== undefined &&
+      orderedHeadings[headingIndex]!.beforeIndex === index
+    ) {
+      if (current.heading !== null || current.items.length > 0) {
+        sections.push(current);
+      }
+      current = {
+        heading: orderedHeadings[headingIndex]!.name,
+        items: [],
+      };
+      headingIndex += 1;
+    }
+    const row = orderedRows[index];
+    if (row !== undefined) {
+      current.items.push(row);
+    }
+  }
+  if (current.heading !== null || current.items.length > 0) {
+    sections.push(current);
+  }
+  return sections;
 }
 
 function presentScaledIngredient(

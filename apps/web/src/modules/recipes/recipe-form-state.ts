@@ -2,6 +2,7 @@ import {
   KitchenAmountError,
   formatIngredientAmountEdit,
   parseIngredientAmount,
+  type RecipeHeadingInput,
   type RecipeIngredientInput,
   type RecipeResponse,
   type RecipeWriteInput,
@@ -14,6 +15,7 @@ const DESCRIPTION_MAX = 8000;
 const NAME_MAX = 200;
 const NOTE_MAX = 500;
 const STEP_MAX = 2000;
+const HEADING_MAX = 200;
 const URL_MAX = 2000;
 const TAG_MAX = 40;
 const MAX_TAGS = 20;
@@ -42,6 +44,15 @@ export interface StepFormRow {
   text: string;
 }
 
+export interface HeadingFormRow {
+  kind: 'heading';
+  key: string;
+  name: string;
+}
+
+export type IngredientListRow = IngredientFormRow | HeadingFormRow;
+export type StepListRow = StepFormRow | HeadingFormRow;
+
 export type RecipeUnitChoice = '' | 'IMPERIAL' | 'METRIC';
 
 export interface RecipeFormValues {
@@ -53,8 +64,8 @@ export interface RecipeFormValues {
   sourceUrl: string;
   unitSystem: RecipeUnitChoice;
   tags: string;
-  ingredients: IngredientFormRow[];
-  steps: StepFormRow[];
+  ingredients: IngredientListRow[];
+  steps: StepListRow[];
   removePhoto: boolean;
 }
 
@@ -132,30 +143,32 @@ export function recipeFormFromResponse(
     sourceUrl: recipe.sourceUrl ?? '',
     unitSystem: recipe.unitSystem ?? '',
     tags: recipe.tags.join(', '),
-    ingredients:
-      recipe.ingredients.length === 0
-        ? [blankIngredient()]
-        : [...recipe.ingredients]
-            .sort((left, right) => left.position - right.position)
-            .map((ingredient) => ({
-              key: recipeRowKey('ing'),
-              quantity: formatIngredientAmountEdit(
-                ingredient.quantityDisplay || ingredient.quantity,
-              ),
-              unit: ingredient.unit,
-              foodId: ingredient.foodId,
-              name: ingredient.name,
-              note: ingredient.note ?? '',
-            })),
-    steps:
-      recipe.steps.length === 0
-        ? [blankStep()]
-        : [...recipe.steps]
-            .sort((left, right) => left.position - right.position)
-            .map((step) => ({
-              key: recipeRowKey('step'),
-              text: step.text,
-            })),
+    ingredients: interleaveHeadings(
+      [...recipe.ingredients]
+        .sort((left, right) => left.position - right.position)
+        .map((ingredient) => ({
+          key: recipeRowKey('ing'),
+          quantity: formatIngredientAmountEdit(
+            ingredient.quantityDisplay || ingredient.quantity,
+          ),
+          unit: ingredient.unit,
+          foodId: ingredient.foodId,
+          name: ingredient.name,
+          note: ingredient.note ?? '',
+        })),
+      recipe.ingredientHeadings ?? [],
+      'ing',
+    ),
+    steps: interleaveHeadings(
+      [...recipe.steps]
+        .sort((left, right) => left.position - right.position)
+        .map((step) => ({
+          key: recipeRowKey('step'),
+          text: step.text,
+        })),
+      recipe.stepHeadings ?? [],
+      'step',
+    ),
     removePhoto: false,
   };
   noteRecipeRowKeys(values);
@@ -175,6 +188,20 @@ export function blankIngredient(): IngredientFormRow {
 
 export function blankStep(): StepFormRow {
   return { key: recipeRowKey('step'), text: '' };
+}
+
+export function blankHeading(prefix: 'ing' | 'step'): HeadingFormRow {
+  return { kind: 'heading', key: recipeRowKey(prefix), name: '' };
+}
+
+export function isHeadingRow(
+  row: IngredientListRow | StepListRow,
+): row is HeadingFormRow {
+  return 'kind' in row && row.kind === 'heading';
+}
+
+export function headingIsBlank(row: HeadingFormRow): boolean {
+  return row.name.trim() === '';
 }
 
 export function ingredientIsBlank(row: IngredientFormRow): boolean {
@@ -198,13 +225,13 @@ export function withTrailingBlankRows(
     ...values,
     ingredients: ensureTrailingBlankRow(
       values.ingredients,
-      ingredientIsBlank,
+      ingredientListRowIsBlank,
       blankIngredient,
       MAX_INGREDIENTS,
     ),
     steps: ensureTrailingBlankRow(
       values.steps,
-      stepIsBlank,
+      stepListRowIsBlank,
       blankStep,
       MAX_STEPS,
     ),
@@ -212,21 +239,64 @@ export function withTrailingBlankRows(
 }
 
 export function isTrailingBlankIngredient(
-  rows: readonly IngredientFormRow[],
+  rows: readonly IngredientListRow[],
   index: number,
 ): boolean {
   const row = rows[index];
   return (
-    row !== undefined && index === rows.length - 1 && ingredientIsBlank(row)
+    row !== undefined &&
+    index === rows.length - 1 &&
+    !isHeadingRow(row) &&
+    ingredientIsBlank(row)
   );
 }
 
 export function isTrailingBlankStep(
-  rows: readonly StepFormRow[],
+  rows: readonly StepListRow[],
   index: number,
 ): boolean {
   const row = rows[index];
-  return row !== undefined && index === rows.length - 1 && stepIsBlank(row);
+  return (
+    row !== undefined &&
+    index === rows.length - 1 &&
+    !isHeadingRow(row) &&
+    stepIsBlank(row)
+  );
+}
+
+export function insertHeadingBeforeTrailing<T>(
+  rows: readonly T[],
+  heading: HeadingFormRow,
+  isTrailingBlank: (rows: readonly T[], index: number) => boolean,
+): Array<T | HeadingFormRow> {
+  const next: Array<T | HeadingFormRow> = [...rows];
+  if (next.length > 0 && isTrailingBlank(rows, next.length - 1)) {
+    next.splice(next.length - 1, 0, heading);
+    return next;
+  }
+  next.push(heading);
+  return next;
+}
+
+export function ingredientOrdinal(
+  rows: readonly IngredientListRow[],
+  index: number,
+): number {
+  return rows.slice(0, index + 1).filter((row) => !isHeadingRow(row)).length;
+}
+
+export function stepOrdinal(
+  rows: readonly StepListRow[],
+  index: number,
+): number {
+  return rows.slice(0, index + 1).filter((row) => !isHeadingRow(row)).length;
+}
+
+export function headingOrdinal(
+  rows: readonly (IngredientListRow | StepListRow)[],
+  index: number,
+): number {
+  return rows.slice(0, index + 1).filter((row) => isHeadingRow(row)).length;
 }
 
 export function moveRecipeRow<T>(
@@ -339,21 +409,48 @@ export function validateRecipeForm(
   }
 
   const filledIngredientCount = values.ingredients.filter(
-    (row) => !ingredientIsBlank(row),
+    (row) => !isHeadingRow(row) && !ingredientIsBlank(row),
   ).length;
   if (filledIngredientCount > MAX_INGREDIENTS) {
     errors.ingredientsSection = `A recipe can have at most ${MAX_INGREDIENTS} ingredients.`;
   }
   const filledStepCount = values.steps.filter(
-    (row) => !stepIsBlank(row),
+    (row) => !isHeadingRow(row) && !stepIsBlank(row),
   ).length;
   if (filledStepCount > MAX_STEPS) {
     errors.stepsSection = `A recipe can have at most ${MAX_STEPS} steps.`;
   }
 
   const ingredients: RecipeIngredientInput[] = [];
-  const ingredientRows: IngredientFormRow[] = [];
+  const ingredientHeadings: RecipeHeadingInput[] = [];
+  const ingredientRows: IngredientListRow[] = [];
   for (const row of values.ingredients) {
+    if (isHeadingRow(row)) {
+      const name = flattenText(row.name);
+      if (name === '') {
+        ingredientRows.push({ ...row, name });
+        continue;
+      }
+      const fieldErrors: IngredientFieldErrors = {};
+      if (name.length > HEADING_MAX) {
+        fieldErrors.name = `Group name must be ${HEADING_MAX} characters or fewer.`;
+      } else {
+        const control = controlMessage(name, 'Group name');
+        if (control !== undefined) {
+          fieldErrors.name = control;
+        }
+      }
+      if (Object.keys(fieldErrors).length > 0) {
+        errors.ingredients[row.key] = fieldErrors;
+      } else {
+        ingredientHeadings.push({
+          name,
+          beforeIndex: ingredients.length,
+        });
+      }
+      ingredientRows.push({ ...row, name });
+      continue;
+    }
     if (ingredientIsBlank(row)) {
       continue;
     }
@@ -427,8 +524,35 @@ export function validateRecipeForm(
   }
 
   const steps: { text: string }[] = [];
-  const stepRows: StepFormRow[] = [];
+  const stepHeadings: RecipeHeadingInput[] = [];
+  const stepRows: StepListRow[] = [];
   for (const row of values.steps) {
+    if (isHeadingRow(row)) {
+      const name = flattenText(row.name);
+      if (name === '') {
+        stepRows.push({ ...row, name });
+        continue;
+      }
+      const fieldErrors: StepFieldErrors = {};
+      if (name.length > HEADING_MAX) {
+        fieldErrors.text = `Group name must be ${HEADING_MAX} characters or fewer.`;
+      } else {
+        const control = controlMessage(name, 'Group name');
+        if (control !== undefined) {
+          fieldErrors.text = control;
+        }
+      }
+      if (fieldErrors.text !== undefined) {
+        errors.steps[row.key] = fieldErrors;
+      } else {
+        stepHeadings.push({
+          name,
+          beforeIndex: steps.length,
+        });
+      }
+      stepRows.push({ ...row, name });
+      continue;
+    }
     const text = flattenText(row.text);
     if (text === '' && controlMessage(row.text, 'Step') === undefined) {
       continue;
@@ -474,6 +598,8 @@ export function validateRecipeForm(
     tags,
     ingredients,
     steps,
+    ingredientHeadings,
+    stepHeadings,
   };
   return {
     ok: true,
@@ -521,6 +647,12 @@ export function firstInvalidFieldId(
   }
   for (const row of values.ingredients) {
     const field = errors.ingredients[row.key];
+    if (isHeadingRow(row)) {
+      if (field?.name !== undefined) {
+        return headingFieldId(row.key);
+      }
+      continue;
+    }
     if (field?.quantity !== undefined) {
       return ingredientFieldId(row.key, 'quantity');
     }
@@ -536,7 +668,7 @@ export function firstInvalidFieldId(
   }
   for (const row of values.steps) {
     if (errors.steps[row.key]?.text !== undefined) {
-      return stepFieldId(row.key);
+      return isHeadingRow(row) ? headingFieldId(row.key) : stepFieldId(row.key);
     }
   }
   return null;
@@ -551,6 +683,10 @@ export function ingredientFieldId(
 
 export function stepFieldId(key: string): string {
   return `step-${key}`;
+}
+
+export function headingFieldId(key: string): string {
+  return `heading-${key}`;
 }
 
 export function isRecipeDraftId(value: string): boolean {
@@ -589,6 +725,58 @@ export function readRecipeDraft(raw: string | null): RecipeDraftRead {
   }
   noteRecipeRowKeys(values);
   return { status: 'restored', values: withTrailingBlankRows(values) };
+}
+
+function ingredientListRowIsBlank(row: IngredientListRow): boolean {
+  return !isHeadingRow(row) && ingredientIsBlank(row);
+}
+
+function stepListRowIsBlank(row: StepListRow): boolean {
+  return !isHeadingRow(row) && stepIsBlank(row);
+}
+
+function interleaveHeadings<T>(
+  rows: readonly T[],
+  headings: readonly { beforeIndex: number; position: number; name: string }[],
+  prefix: 'ing' | 'step',
+): Array<T | HeadingFormRow> {
+  const ordered = [...headings].sort((left, right) => {
+    if (left.beforeIndex !== right.beforeIndex) {
+      return left.beforeIndex - right.beforeIndex;
+    }
+    return left.position - right.position;
+  });
+  const next: Array<T | HeadingFormRow> = [];
+  let headingIndex = 0;
+  for (let index = 0; index <= rows.length; index += 1) {
+    while (
+      headingIndex < ordered.length &&
+      ordered[headingIndex] !== undefined &&
+      ordered[headingIndex]!.beforeIndex === index
+    ) {
+      const heading = ordered[headingIndex]!;
+      next.push({
+        kind: 'heading',
+        key: recipeRowKey(prefix),
+        name: heading.name,
+      });
+      headingIndex += 1;
+    }
+    const row = rows[index];
+    if (row !== undefined) {
+      next.push(row);
+    }
+  }
+  while (headingIndex < ordered.length) {
+    const heading = ordered[headingIndex]!;
+    next.push({
+      kind: 'heading',
+      key: recipeRowKey(prefix),
+      name: heading.name,
+    });
+    headingIndex += 1;
+  }
+  return next;
 }
 
 function ingredientUnitIsBlank(unit: string): boolean {
@@ -660,12 +848,33 @@ function isFormValues(value: unknown): value is RecipeFormValues {
     return false;
   }
   return (
-    value.ingredients.every(isIngredientRow) && value.steps.every(isStepRow)
+    value.ingredients.every(isIngredientListRow) &&
+    value.steps.every(isStepListRow)
   );
 }
 
-function isIngredientRow(value: unknown): value is IngredientFormRow {
+function isHeadingFormRow(value: unknown): value is HeadingFormRow {
   if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    value.kind === 'heading' &&
+    typeof value.key === 'string' &&
+    ROW_KEY.test(value.key) &&
+    typeof value.name === 'string'
+  );
+}
+
+function isIngredientListRow(value: unknown): value is IngredientListRow {
+  return isHeadingFormRow(value) || isIngredientRow(value);
+}
+
+function isStepListRow(value: unknown): value is StepListRow {
+  return isHeadingFormRow(value) || isStepRow(value);
+}
+
+function isIngredientRow(value: unknown): value is IngredientFormRow {
+  if (!isRecord(value) || value.kind === 'heading') {
     return false;
   }
   return (
@@ -680,7 +889,7 @@ function isIngredientRow(value: unknown): value is IngredientFormRow {
 }
 
 function isStepRow(value: unknown): value is StepFormRow {
-  if (!isRecord(value)) {
+  if (!isRecord(value) || value.kind === 'heading') {
     return false;
   }
   return (
@@ -691,18 +900,27 @@ function isStepRow(value: unknown): value is StepFormRow {
 }
 
 function sameIngredients(
-  left: readonly IngredientFormRow[],
-  right: readonly IngredientFormRow[],
+  left: readonly IngredientListRow[],
+  right: readonly IngredientListRow[],
 ): boolean {
-  const a = left.filter((row) => !ingredientIsBlank(row));
-  const b = right.filter((row) => !ingredientIsBlank(row));
+  const a = comparableIngredientRows(left);
+  const b = comparableIngredientRows(right);
   if (a.length !== b.length) {
     return false;
   }
   return a.every((row, index) => {
     const other = b[index];
+    if (other === undefined) {
+      return false;
+    }
+    if (isHeadingRow(row) || isHeadingRow(other)) {
+      return (
+        isHeadingRow(row) &&
+        isHeadingRow(other) &&
+        row.name.trim() === other.name.trim()
+      );
+    }
     return (
-      other !== undefined &&
       row.quantity === other.quantity &&
       row.unit === other.unit &&
       row.foodId === other.foodId &&
@@ -713,15 +931,42 @@ function sameIngredients(
 }
 
 function sameSteps(
-  left: readonly StepFormRow[],
-  right: readonly StepFormRow[],
+  left: readonly StepListRow[],
+  right: readonly StepListRow[],
 ): boolean {
-  const a = left.filter((row) => row.text.trim() !== '');
-  const b = right.filter((row) => row.text.trim() !== '');
+  const a = comparableStepRows(left);
+  const b = comparableStepRows(right);
   if (a.length !== b.length) {
     return false;
   }
-  return a.every((row, index) => row.text === b[index]?.text);
+  return a.every((row, index) => {
+    const other = b[index];
+    if (other === undefined) {
+      return false;
+    }
+    if (isHeadingRow(row) || isHeadingRow(other)) {
+      return (
+        isHeadingRow(row) &&
+        isHeadingRow(other) &&
+        row.name.trim() === other.name.trim()
+      );
+    }
+    return row.text === other.text;
+  });
+}
+
+function comparableIngredientRows(
+  rows: readonly IngredientListRow[],
+): IngredientListRow[] {
+  return rows.filter((row) =>
+    isHeadingRow(row) ? row.name.trim() !== '' : !ingredientIsBlank(row),
+  );
+}
+
+function comparableStepRows(rows: readonly StepListRow[]): StepListRow[] {
+  return rows.filter((row) =>
+    isHeadingRow(row) ? row.name.trim() !== '' : row.text.trim() !== '',
+  );
 }
 
 function readMinutes(value: string, label: string): number | null | string {

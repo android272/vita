@@ -49,6 +49,8 @@ model Recipe {
   deletedAt    DateTime?          @db.Timestamptz(6)
   ingredients  RecipeIngredient[]
   steps        RecipeStep[]
+  ingredientHeadings RecipeIngredientHeading[]
+  stepHeadings RecipeStepHeading[]
 
   @@index([householdId, moduleId])
   @@index([updatedById])
@@ -94,6 +96,39 @@ model RecipeStep {
   updatedAt DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt DateTime? @db.Timestamptz(6)
   recipe    Recipe    @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@index([recipeId])
+}
+
+/// Organizational heading in the ingredient list. `beforeIndex` is the
+/// ingredient position this heading sits in front of. Headings do not
+/// change nutrition, scaling, or shopping.
+model RecipeIngredientHeading {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipeId    String    @db.Uuid
+  position    Int
+  beforeIndex Int
+  name        String
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt   DateTime? @db.Timestamptz(6)
+  recipe      Recipe    @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@index([recipeId])
+}
+
+/// Organizational heading in the step list. `beforeIndex` is the step
+/// position this heading sits in front of.
+model RecipeStepHeading {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipeId    String    @db.Uuid
+  position    Int
+  beforeIndex Int
+  name        String
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt   DateTime? @db.Timestamptz(6)
+  recipe      Recipe    @relation(fields: [recipeId], references: [id], onDelete: Cascade)
 
   @@index([recipeId])
 }

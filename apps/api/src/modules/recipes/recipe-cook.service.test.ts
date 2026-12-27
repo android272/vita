@@ -36,6 +36,8 @@ const recipe: RecipeRecord = {
     },
   ],
   steps: [],
+  ingredientHeadings: [],
+  stepHeadings: [],
   createdById: 'cook',
   ownershipScope: 'HOUSEHOLD',
   visibility: 'HOUSEHOLD',

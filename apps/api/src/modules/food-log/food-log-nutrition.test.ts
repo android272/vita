@@ -250,6 +250,8 @@ function recipeOf(
       position,
     })),
     steps: [],
+    ingredientHeadings: [],
+    stepHeadings: [],
     createdById: 'user',
     ownershipScope: 'HOUSEHOLD',
     visibility: 'HOUSEHOLD',

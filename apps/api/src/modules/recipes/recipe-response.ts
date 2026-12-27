@@ -38,6 +38,18 @@ export function toRecipeResponse(
       position: step.position,
       text: step.text,
     })),
+    ingredientHeadings: recipe.ingredientHeadings.map((heading) => ({
+      id: heading.id,
+      position: heading.position,
+      beforeIndex: heading.beforeIndex,
+      name: heading.name,
+    })),
+    stepHeadings: recipe.stepHeadings.map((heading) => ({
+      id: heading.id,
+      position: heading.position,
+      beforeIndex: heading.beforeIndex,
+      name: heading.name,
+    })),
     createdById: recipe.createdById,
     createdAt: recipe.createdAt.toISOString(),
     updatedAt: recipe.updatedAt.toISOString(),

@@ -58,6 +58,8 @@ describe('recipe request validation', () => {
         },
       ],
       steps: [{ text: 'Simmer.' }],
+      ingredientHeadings: [],
+      stepHeadings: [],
     });
   });
 
@@ -163,6 +165,7 @@ describe('recipe request validation', () => {
           note: null,
         },
       ],
+      ingredientHeadings: [],
     });
     expect(() => parseUpdateRecipe({ householdId: 'home-1' })).toThrow(
       /field to change/,
@@ -335,5 +338,45 @@ describe('recipe request validation', () => {
     });
     expect(normalizeRecipeDraft(draft).title).toBe('Tea');
     expect(normalizeRecipeDraft(draft).servings).toBe('2');
+  });
+
+  it('stores named headings and rejects an empty heading or a bad position', () => {
+    const parsed = parseCreateRecipe({
+      title: 'Meatloaf',
+      servings: 4,
+      ingredients: [
+        { quantity: '1', unit: 'lb', name: 'beef' },
+        { quantity: '1/4', unit: 'cup', name: 'ketchup' },
+      ],
+      ingredientHeadings: [
+        { name: ' Meatloaf ', beforeIndex: 0 },
+        { name: 'Glaze', beforeIndex: 1 },
+      ],
+      steps: [{ text: 'Mix.' }, { text: 'Glaze.' }],
+      stepHeadings: [{ name: 'Finish', beforeIndex: 1 }],
+    });
+    expect(parsed.draft.ingredientHeadings).toEqual([
+      { name: 'Meatloaf', beforeIndex: 0 },
+      { name: 'Glaze', beforeIndex: 1 },
+    ]);
+    expect(parsed.draft.stepHeadings).toEqual([
+      { name: 'Finish', beforeIndex: 1 },
+    ]);
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Meatloaf',
+        servings: 4,
+        ingredients: [{ quantity: '1', unit: 'lb', name: 'beef' }],
+        ingredientHeadings: [{ name: '   ', beforeIndex: 0 }],
+      }),
+    ).toThrow(/required/);
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Meatloaf',
+        servings: 4,
+        ingredients: [{ quantity: '1', unit: 'lb', name: 'beef' }],
+        ingredientHeadings: [{ name: 'Glaze', beforeIndex: 2 }],
+      }),
+    ).toThrow(/between 0 and 1/);
   });
 });

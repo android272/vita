@@ -106,6 +106,8 @@ function recipe(): RecipeResponse {
     photo: null,
     ingredients: [],
     steps: [],
+    ingredientHeadings: [],
+    stepHeadings: [],
     createdById: null,
     createdAt: '2026-12-22T00:00:00.000Z',
     updatedAt: '2026-12-22T00:00:00.000Z',

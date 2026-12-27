@@ -8,6 +8,7 @@ import { hasControlCharacter } from '../../repository/plain-text.js';
 import { RecipeInputError } from './recipe.error.js';
 import type {
   RecipeDraft,
+  RecipeHeadingDraft,
   RecipeIngredientDraft,
   RecipeStepDraft,
   RecipeUnitSystem,
@@ -25,6 +26,8 @@ const QUERY_MAX = 200;
 const MAX_TAGS = 20;
 const MAX_INGREDIENTS = 100;
 const MAX_STEPS = 100;
+const MAX_HEADINGS = 50;
+const HEADING_MAX = 200;
 const MINUTES_MAX = 10_080;
 const DECIMAL = /^\d{1,10}(\.\d{1,6})?$/;
 const FOOD_ID =
@@ -44,6 +47,16 @@ export function normalizeRecipeDraft(draft: RecipeDraft): RecipeDraft {
       normalizeIngredientDraft(ingredient),
     ),
     steps: readStepList(draft.steps),
+    ingredientHeadings: readHeadingList(
+      draft.ingredientHeadings ?? [],
+      draft.ingredients.length,
+      'Ingredient',
+    ),
+    stepHeadings: readHeadingList(
+      draft.stepHeadings ?? [],
+      draft.steps.length,
+      'Step',
+    ),
   };
 }
 
@@ -80,6 +93,30 @@ export function normalizeRecipeUpdate(update: RecipeUpdate): RecipeUpdate {
   }
   if (update.steps !== undefined) {
     normalized.steps = readStepList(update.steps);
+  }
+  if (update.ingredientHeadings !== undefined) {
+    const ingredientCount =
+      normalized.ingredients === undefined
+        ? undefined
+        : normalized.ingredients.length;
+    normalized.ingredientHeadings = readHeadingList(
+      update.ingredientHeadings,
+      ingredientCount,
+      'Ingredient',
+    );
+  } else if (normalized.ingredients !== undefined) {
+    normalized.ingredientHeadings = [];
+  }
+  if (update.stepHeadings !== undefined) {
+    const stepCount =
+      normalized.steps === undefined ? undefined : normalized.steps.length;
+    normalized.stepHeadings = readHeadingList(
+      update.stepHeadings,
+      stepCount,
+      'Step',
+    );
+  } else if (normalized.steps !== undefined) {
+    normalized.stepHeadings = [];
   }
   if (Object.keys(normalized).length === 0) {
     throw new RecipeInputError('Recipe update must include a field to change.');
@@ -256,6 +293,36 @@ export function readStepList(value: unknown): RecipeStepDraft[] {
   return value.map((item) => readStep(item));
 }
 
+export function readHeadingList(
+  value: unknown,
+  rowCount: number | undefined,
+  label: 'Ingredient' | 'Step',
+): RecipeHeadingDraft[] {
+  if (!Array.isArray(value)) {
+    throw new RecipeInputError(`${label} headings must be an array.`);
+  }
+  if (value.length > MAX_HEADINGS) {
+    throw new RecipeInputError(
+      `A recipe can have at most ${MAX_HEADINGS} ${label.toLowerCase()} headings.`,
+    );
+  }
+  return value.map((item) => readHeading(item, rowCount, label));
+}
+
+export function assertHeadingIndexes(
+  headings: readonly RecipeHeadingDraft[],
+  rowCount: number,
+  label: 'Ingredient' | 'Step',
+): void {
+  for (const heading of headings) {
+    if (heading.beforeIndex > rowCount) {
+      throw new RecipeInputError(
+        `${label} heading position must be between 0 and ${rowCount}.`,
+      );
+    }
+  }
+}
+
 function canonicalUnit(value: string): UnitId | null {
   const trimmed = value.trim();
   if (isUnitId(trimmed)) {
@@ -342,6 +409,41 @@ function readStep(value: unknown): RecipeStepDraft {
   const record = requireRecord(value, 'Step must be a JSON object.');
   rejectOutsideFields(record, ['text'], 'Step');
   return { text: readRequiredText(record.text, 'Step text', STEP_MAX) };
+}
+
+function readHeading(
+  value: unknown,
+  rowCount: number | undefined,
+  label: 'Ingredient' | 'Step',
+): RecipeHeadingDraft {
+  const record = requireRecord(
+    value,
+    `${label} heading must be a JSON object.`,
+  );
+  rejectOutsideFields(record, ['name', 'beforeIndex'], `${label} heading`);
+  const beforeIndex = readBeforeIndex(record.beforeIndex, rowCount, label);
+  return {
+    name: readRequiredText(record.name, `${label} heading`, HEADING_MAX),
+    beforeIndex,
+  };
+}
+
+function readBeforeIndex(
+  value: unknown,
+  rowCount: number | undefined,
+  label: 'Ingredient' | 'Step',
+): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new RecipeInputError(
+      `${label} heading position must be a whole number of 0 or more.`,
+    );
+  }
+  if (rowCount !== undefined && value > rowCount) {
+    throw new RecipeInputError(
+      `${label} heading position must be between 0 and ${rowCount}.`,
+    );
+  }
+  return value;
 }
 
 function readFoodId(value: unknown): string | null {

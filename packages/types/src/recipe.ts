@@ -43,6 +43,18 @@ export interface RecipeStepResponse {
 }
 
 /**
+ * Organizational heading in an ingredient or step list.
+ * `beforeIndex` is the row position the heading sits in front of.
+ * A heading at the end of the list uses the current row count.
+ */
+export interface RecipeHeadingResponse {
+  id: string;
+  position: number;
+  beforeIndex: number;
+  name: string;
+}
+
+/**
  * `GET /recipes/:id`, and the body of create, update, photo attach, and
  * photo remove. `photo` is null when the recipe has no photo.
  * `householdId` is the session household. `moduleId` is `recipes` for
@@ -63,6 +75,8 @@ export interface RecipeResponse {
   photo: RecipePhoto | null;
   ingredients: RecipeIngredientResponse[];
   steps: RecipeStepResponse[];
+  ingredientHeadings: RecipeHeadingResponse[];
+  stepHeadings: RecipeHeadingResponse[];
   createdById: string | null;
   createdAt: string;
   updatedAt: string;
@@ -91,6 +105,12 @@ export interface RecipeStepInput {
   text: string;
 }
 
+/** One group heading on `POST /recipes` and `PATCH /recipes/:id`. */
+export interface RecipeHeadingInput {
+  name: string;
+  beforeIndex: number;
+}
+
 /**
  * Body of `POST /recipes` and `PATCH /recipes/:id`.
  * `unitSystem` null inherits the module, then the instance.
@@ -107,6 +127,8 @@ export interface RecipeWriteInput {
   tags: string[];
   ingredients: RecipeIngredientInput[];
   steps: RecipeStepInput[];
+  ingredientHeadings?: RecipeHeadingInput[];
+  stepHeadings?: RecipeHeadingInput[];
 }
 
 /** Where the servings divisor for `GET /recipes/:id/nutrition` came from. */

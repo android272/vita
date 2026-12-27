@@ -247,6 +247,8 @@ function memoryStore(): {
     photoFileAssetId: null,
     ingredients: [],
     steps: [],
+    ingredientHeadings: [],
+    stepHeadings: [],
     createdById: 'user',
     ownershipScope: 'HOUSEHOLD',
     visibility: 'HOUSEHOLD',

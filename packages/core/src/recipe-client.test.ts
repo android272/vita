@@ -35,6 +35,8 @@ function recipeBody() {
     },
     ingredients: [],
     steps: [],
+    ingredientHeadings: [],
+    stepHeadings: [],
     createdById: null,
     createdAt: '2026-12-21T00:00:00.000Z',
     updatedAt: '2026-12-21T00:00:00.000Z',
