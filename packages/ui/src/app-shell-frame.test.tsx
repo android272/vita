@@ -74,6 +74,32 @@ describe('AppShellFrame', () => {
     ).toBeTruthy();
   });
 
+  it('shows the gallery-horizontal-end icon on the Switcher button', () => {
+    const { container } = render(
+      <AppShellFrame
+        currentPath="/"
+        showSettings
+        status={{ kind: 'ready' }}
+        onRetry={vi.fn()}
+      >
+        <h1>Vita</h1>
+      </AppShellFrame>,
+    );
+
+    const sidebar = container.querySelector('[data-nav="sidebar"]');
+    const tabs = container.querySelector('[data-nav="tabs"]');
+    const switcherButtons = screen.getAllByRole('button', { name: 'Switcher' });
+    expect(switcherButtons).toHaveLength(2);
+    expect(sidebar?.contains(switcherButtons[0] ?? null)).toBe(true);
+    expect(tabs?.contains(switcherButtons[1] ?? null)).toBe(true);
+    for (const button of switcherButtons) {
+      expect(
+        button.querySelector('svg.lucide-gallery-horizontal-end'),
+      ).toBeTruthy();
+      expect(button.querySelector('svg.lucide-box')).toBeNull();
+    }
+  });
+
   it('explains an empty module list and still shows Home', () => {
     render(
       <AppShellFrame
