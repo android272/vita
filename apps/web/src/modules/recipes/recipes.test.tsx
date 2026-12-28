@@ -208,6 +208,40 @@ function renderWithModules(
   );
 }
 
+function expectIngredientBullet(item: Element | null): void {
+  expect(item).toBeTruthy();
+  const bullet = item?.querySelector(':scope > [aria-hidden="true"]');
+  expect(bullet).toBeTruthy();
+  expect(bullet?.className).toContain('rounded-full');
+  expect(bullet?.className).toContain('bg-foreground');
+  expect(bullet?.className).toContain('size-2');
+  expect(bullet?.textContent).toBe('');
+}
+
+function expectHeadingHasNoBullet(name: string): void {
+  const heading = screen.getByRole('heading', { name });
+  expect(heading.querySelector('[aria-hidden="true"]')).toBeNull();
+  expect(heading.tagName === 'H3' || heading.tagName === 'H4').toBe(true);
+}
+
+function expectIngredientListsHaveBullets(): void {
+  const ingredientSection = screen.getByRole('region', {
+    name: 'Ingredients',
+  });
+  const lists = ingredientSection.querySelectorAll('ul');
+  expect(lists.length).toBeGreaterThan(0);
+  for (const list of lists) {
+    expect(list.className).toContain('gap-3');
+    expect(list.className).toContain('pl-5');
+    const items = list.querySelectorAll<HTMLLIElement>(':scope > li');
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item.className).toContain('leading-7');
+      expectIngredientBullet(item);
+    }
+  }
+}
+
 function kitchenQuantity(
   amount: number,
   unit: 'cup',
@@ -470,6 +504,88 @@ describe('recipe detail', () => {
     expect(screen.getByText('parsley')).toBeTruthy();
     expect(screen.getByText('Chop the garlic.')).toBeTruthy();
     expect(screen.getByText('Simmer the chili.')).toBeTruthy();
+    expectIngredientListsHaveBullets();
+    expectHeadingHasNoBullet('Sauce');
+    expectHeadingHasNoBullet('Finish');
+  });
+
+  it('shows ingredients as a bulleted list that matches the step list layout', async () => {
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () =>
+          recipe({
+            ingredients: [
+              {
+                id: 'flour',
+                position: 0,
+                quantity: '1',
+                quantityDisplay: '1',
+                quantityFormat: 'decimal',
+                quantityNumerator: '1',
+                quantityDenominator: '1',
+                unit: 'cup',
+                foodId: 'food-flour',
+                name: 'flour',
+                note: 'sifted, plus extra for dusting the work surface',
+              },
+              {
+                id: 'garlic',
+                position: 1,
+                quantity: '2',
+                quantityDisplay: '2',
+                quantityFormat: 'decimal',
+                quantityNumerator: '2',
+                quantityDenominator: '1',
+                unit: 'clove',
+                foodId: null,
+                name: 'garlic',
+                note: null,
+              },
+            ],
+          }),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Weeknight chili' }),
+    ).toBeTruthy();
+
+    const ingredientSection = screen.getByRole('region', {
+      name: 'Ingredients',
+    });
+    const preparationSection = screen.getByRole('region', {
+      name: 'Preparation',
+    });
+    const ingredientList = ingredientSection.querySelector('ul');
+    const stepList = preparationSection.querySelector('ol');
+    expect(ingredientList).toBeTruthy();
+    expect(stepList).toBeTruthy();
+    expect(ingredientList?.className).toContain('flex');
+    expect(ingredientList?.className).toContain('flex-col');
+    expect(ingredientList?.className).toContain('gap-3');
+    expect(ingredientList?.className).toContain('pl-5');
+    expect(stepList?.className).toContain('gap-3');
+    expect(stepList?.className).toContain('pl-5');
+
+    const flourItem = screen.getByText('flour').closest('li');
+    expect(flourItem).toBeTruthy();
+    expect(flourItem?.className).toContain('leading-7');
+    expect(flourItem?.textContent).toContain(
+      'sifted, plus extra for dusting the work surface',
+    );
+    expect(flourItem?.querySelector('.font-medium')?.textContent).toBeTruthy();
+    expectIngredientBullet(flourItem);
+
+    const garlicItem = screen.getByText('garlic').closest('li');
+    expect(garlicItem?.className).toContain('leading-7');
+    expectIngredientBullet(garlicItem);
+
+    const stepItem = screen.getByText('Chop the garlic.').closest('li');
+    expect(stepItem?.className).toContain('leading-7');
+    expect(ingredientSection.querySelectorAll('ul > li')).toHaveLength(2);
   });
 
   it('shows one quiet partial nutrition note for an ingredient gap', async () => {
@@ -645,6 +761,12 @@ describe('recipe detail', () => {
     expect(screen.getByRole('heading', { name: 'Dough' })).toBeTruthy();
     expect(screen.getByText('¼ cup')).toBeTruthy();
     expect(screen.getByText('Cut in the butter.')).toBeTruthy();
+    expectIngredientListsHaveBullets();
+    expectHeadingHasNoBullet('Dough');
+    for (const heading of headings) {
+      expect(heading.querySelector('[aria-hidden="true"]')).toBeNull();
+      expect(heading.tagName === 'H3' || heading.tagName === 'H4').toBe(true);
+    }
     expect(screen.getByText('Fill and bake.')).toBeTruthy();
     const times = screen.getByText('Prep 20 min').parentElement;
     expect(times?.className).toContain('flex');

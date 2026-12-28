@@ -633,9 +633,13 @@ function IngredientList({
   servingsScale: ServingsScale;
 }): ReactElement {
   return (
-    <ul className="flex flex-col gap-3">
+    <ul className="flex flex-col gap-3 pl-5">
       {items.map((ingredient) => (
-        <li key={ingredient.id} className="flex flex-col gap-2">
+        <li
+          key={ingredient.id}
+          className="relative flex flex-col gap-2 leading-7"
+        >
+          <IngredientBullet />
           <IngredientLine ingredient={ingredient} />
           {ingredient.subRecipeId === null ? null : (
             <SubRecipeIngredients
@@ -652,6 +656,15 @@ function IngredientList({
   );
 }
 
+function IngredientBullet(): ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      className="absolute top-[0.7em] -left-[0.85rem] size-2 rounded-full bg-foreground"
+    />
+  );
+}
+
 function IngredientLine({
   ingredient,
 }: {
@@ -660,7 +673,7 @@ function IngredientLine({
   const linked =
     ingredient.subRecipeId !== null && ingredient.subRecipe !== null;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1 leading-7">
       <p>
         <span className="font-medium">{ingredient.quantityText}</span>{' '}
         {linked && ingredient.subRecipe !== null ? (
