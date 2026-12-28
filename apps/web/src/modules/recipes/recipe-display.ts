@@ -85,11 +85,16 @@ export function maxTotalMinutes(value: string): number | undefined {
 export function totalMinutes(
   prepMinutes: number | null,
   cookMinutes: number | null,
+  extraTimes: readonly { minutes: number }[] = [],
 ): number | null {
-  if (prepMinutes === null && cookMinutes === null) {
+  if (prepMinutes === null && cookMinutes === null && extraTimes.length === 0) {
     return null;
   }
-  return (prepMinutes ?? 0) + (cookMinutes ?? 0);
+  return (
+    (prepMinutes ?? 0) +
+    (cookMinutes ?? 0) +
+    extraTimes.reduce((sum, extraTime) => sum + extraTime.minutes, 0)
+  );
 }
 
 export function isSubRecipeDisplayUnit(unit: string): boolean {
@@ -121,6 +126,7 @@ export function subRecipeUnitLabel(unit: string, amountText: string): string {
 export function subRecipeTimeParts(
   prepMinutes: number | null,
   cookMinutes: number | null,
+  extraTimes: readonly { name: string; minutes: number }[] = [],
 ): string[] {
   const parts: string[] = [];
   if (prepMinutes !== null) {
@@ -129,11 +135,24 @@ export function subRecipeTimeParts(
   if (cookMinutes !== null) {
     parts.push(`Cook ${formatDuration(cookMinutes)}`);
   }
-  const total = totalMinutes(prepMinutes, cookMinutes);
+  for (const extraTime of extraTimes) {
+    parts.push(`${extraTime.name} ${formatDuration(extraTime.minutes)}`);
+  }
+  const total = totalMinutes(prepMinutes, cookMinutes, extraTimes);
   if (total !== null) {
     parts.push(`Total ${formatDuration(total)}`);
   }
   return parts;
+}
+
+/** Narrow screens show only the total when the full timing line would crowd. */
+export function subRecipeTotalPart(
+  prepMinutes: number | null,
+  cookMinutes: number | null,
+  extraTimes: readonly { minutes: number }[] = [],
+): string | null {
+  const total = totalMinutes(prepMinutes, cookMinutes, extraTimes);
+  return total === null ? null : `Total ${formatDuration(total)}`;
 }
 
 /** Format a stored cook timestamp in the viewer's local time zone. */

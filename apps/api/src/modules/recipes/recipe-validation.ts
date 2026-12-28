@@ -8,6 +8,7 @@ import { hasControlCharacter } from '../../repository/plain-text.js';
 import { RecipeInputError } from './recipe.error.js';
 import type {
   RecipeDraft,
+  RecipeExtraTimeDraft,
   RecipeHeadingDraft,
   RecipeIngredientDraft,
   RecipeStepDraft,
@@ -32,6 +33,8 @@ const MAX_INGREDIENTS = 100;
 const MAX_STEPS = 100;
 const MAX_HEADINGS = 50;
 const HEADING_MAX = 200;
+const MAX_EXTRA_TIMES = 20;
+const EXTRA_TIME_NAME_MAX = 40;
 const MINUTES_MAX = 10_080;
 const DECIMAL = /^\d{1,10}(\.\d{1,6})?$/;
 const FOOD_ID =
@@ -61,6 +64,7 @@ export function normalizeRecipeDraft(draft: RecipeDraft): RecipeDraft {
       draft.steps.length,
       'Step',
     ),
+    extraTimes: readExtraTimeList(draft.extraTimes ?? []),
   };
 }
 
@@ -121,6 +125,9 @@ export function normalizeRecipeUpdate(update: RecipeUpdate): RecipeUpdate {
     );
   } else if (normalized.steps !== undefined) {
     normalized.stepHeadings = [];
+  }
+  if (update.extraTimes !== undefined) {
+    normalized.extraTimes = readExtraTimeList(update.extraTimes);
   }
   if (Object.keys(normalized).length === 0) {
     throw new RecipeInputError('Recipe update must include a field to change.');
@@ -327,6 +334,18 @@ export function readStepList(value: unknown): RecipeStepDraft[] {
   return value.map((item) => readStep(item));
 }
 
+export function readExtraTimeList(value: unknown): RecipeExtraTimeDraft[] {
+  if (!Array.isArray(value)) {
+    throw new RecipeInputError('Extra times must be an array.');
+  }
+  if (value.length > MAX_EXTRA_TIMES) {
+    throw new RecipeInputError(
+      `A recipe can have at most ${MAX_EXTRA_TIMES} extra times.`,
+    );
+  }
+  return value.map((item) => readExtraTime(item));
+}
+
 export function readHeadingList(
   value: unknown,
   rowCount: number | undefined,
@@ -453,6 +472,19 @@ function readStep(value: unknown): RecipeStepDraft {
   const record = requireRecord(value, 'Step must be a JSON object.');
   rejectOutsideFields(record, ['text'], 'Step');
   return { text: readRequiredText(record.text, 'Step text', STEP_MAX) };
+}
+
+function readExtraTime(value: unknown): RecipeExtraTimeDraft {
+  const record = requireRecord(value, 'Extra time must be a JSON object.');
+  rejectOutsideFields(record, ['name', 'minutes'], 'Extra time');
+  const minutes = readMinutes(record.minutes, 'Extra time');
+  if (minutes === null) {
+    throw new RecipeInputError('Extra time must be a whole number of minutes.');
+  }
+  return {
+    name: readRequiredText(record.name, 'Extra time name', EXTRA_TIME_NAME_MAX),
+    minutes,
+  };
 }
 
 function readHeading(

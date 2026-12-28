@@ -23,6 +23,12 @@ export function toRecipeResponse(
     description: recipe.description,
     prepMinutes: recipe.prepMinutes,
     cookMinutes: recipe.cookMinutes,
+    extraTimes: recipe.extraTimes.map((extraTime) => ({
+      id: extraTime.id,
+      position: extraTime.position,
+      name: extraTime.name,
+      minutes: extraTime.minutes,
+    })),
     servings: recipe.servings,
     sourceUrl: recipe.sourceUrl,
     unitSystem: recipe.unitSystem,
@@ -86,6 +92,12 @@ function toSubRecipeResponse(
     servings: subRecipe.servings,
     prepMinutes: subRecipe.prepMinutes,
     cookMinutes: subRecipe.cookMinutes,
+    extraTimes: subRecipe.extraTimes.map((extraTime) => ({
+      id: extraTime.id,
+      position: extraTime.position,
+      name: extraTime.name,
+      minutes: extraTime.minutes,
+    })),
     scale: subRecipe.scale,
     ingredients: subRecipe.ingredients.map(toIngredientResponse),
     steps: subRecipe.steps.map((step) => ({

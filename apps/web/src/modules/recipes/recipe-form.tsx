@@ -27,12 +27,15 @@ import { expandUnicodeFractions } from './recipe-amount';
 import {
   applyIngredientChoice,
   blankHeading,
+  EXTRA_TIME_NAME_SUGGESTIONS,
+  extraTimeFieldId,
   headingFieldId,
   headingOrdinal,
   ingredientFieldId,
   ingredientOrdinal,
   insertHeadingBeforeTrailing,
   isHeadingRow,
+  isTrailingBlankExtraTime,
   isTrailingBlankIngredient,
   isTrailingBlankStep,
   moveRecipeRow,
@@ -192,6 +195,90 @@ export function RecipeForm({
               change({ ...values, cookMinutes });
             }}
           />
+        </div>
+        <section aria-label="Other times" className="flex flex-col gap-4">
+          <SectionHeader
+            title="Other times"
+            description="Optional named times such as marinating, chilling, or resting. Leave a row blank to skip it."
+            error={errors.extraTimesSection}
+          />
+          <datalist id="recipe-extra-time-names">
+            {EXTRA_TIME_NAME_SUGGESTIONS.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+          <ul className="flex flex-col gap-3">
+            {(values.extraTimes ?? []).map((row, index) => {
+              const position = index + 1;
+              const trailingBlank = isTrailingBlankExtraTime(
+                values.extraTimes ?? [],
+                index,
+              );
+              const fieldErrors = errors.extraTimes[row.key];
+              return (
+                <li
+                  key={row.key}
+                  aria-label={`Extra time ${position}`}
+                  className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3"
+                >
+                  <div className="flex flex-wrap gap-2">
+                    <IconButton
+                      label={`Remove extra time ${position}`}
+                      icon={Trash2}
+                      variant="danger"
+                      disabled={pending || trailingBlank}
+                      onClick={() => {
+                        change({
+                          ...values,
+                          extraTimes: values.extraTimes.filter(
+                            (item) => item.key !== row.key,
+                          ),
+                        });
+                      }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Input
+                      id={extraTimeFieldId(row.key, 'name')}
+                      label={`Name for extra time ${position}`}
+                      value={row.name}
+                      disabled={pending}
+                      error={fieldErrors?.name}
+                      list="recipe-extra-time-names"
+                      description="Marinate, Chill, Rise, Rest, Soak, or a custom name."
+                      onChange={(name) => {
+                        change({
+                          ...values,
+                          extraTimes: values.extraTimes.map((item) =>
+                            item.key === row.key ? { ...item, name } : item,
+                          ),
+                        });
+                      }}
+                    />
+                    <Input
+                      id={extraTimeFieldId(row.key, 'minutes')}
+                      label={`Minutes for extra time ${position}`}
+                      value={row.minutes}
+                      disabled={pending}
+                      error={fieldErrors?.minutes}
+                      inputMode="numeric"
+                      description="Whole minutes."
+                      onChange={(minutes) => {
+                        change({
+                          ...values,
+                          extraTimes: values.extraTimes.map((item) =>
+                            item.key === row.key ? { ...item, minutes } : item,
+                          ),
+                        });
+                      }}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input
             id="recipe-servings"
             label="Servings"

@@ -196,6 +196,7 @@ export function toSubRecipeView(
     servings: recipe.servings,
     prepMinutes: recipe.prepMinutes,
     cookMinutes: recipe.cookMinutes,
+    extraTimes: recipe.extraTimes,
     scale,
     ingredients,
     steps: recipe.steps,

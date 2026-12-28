@@ -479,6 +479,7 @@ function copyForm(values: RecipeFormValues): RecipeFormValues {
     ...values,
     ingredients: values.ingredients.map((row) => ({ ...row })),
     steps: values.steps.map((row) => ({ ...row })),
+    extraTimes: values.extraTimes.map((row) => ({ ...row })),
   };
 }
 

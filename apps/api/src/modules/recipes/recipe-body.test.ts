@@ -62,6 +62,7 @@ describe('recipe request validation', () => {
       steps: [{ text: 'Simmer.' }],
       ingredientHeadings: [],
       stepHeadings: [],
+      extraTimes: [],
     });
   });
 
@@ -458,5 +459,37 @@ describe('recipe request validation', () => {
         ],
       }),
     ).toThrow(/cannot link both/);
+  });
+
+  it('stores named extra times in order and rejects a partial extra time', () => {
+    const parsed = parseCreateRecipe({
+      title: 'Dough',
+      servings: 1,
+      extraTimes: [
+        { name: ' Rise ', minutes: 45 },
+        { name: 'Rest', minutes: '10' },
+      ],
+    });
+    expect(parsed.draft.extraTimes).toEqual([
+      { name: 'Rise', minutes: 45 },
+      { name: 'Rest', minutes: 10 },
+    ]);
+    expect(
+      parseCreateRecipe({ title: 'Plain', servings: 1 }).draft.extraTimes,
+    ).toEqual([]);
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Dough',
+        servings: 1,
+        extraTimes: [{ name: 'Rise' }],
+      }),
+    ).toThrow(/whole number of minutes/);
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Dough',
+        servings: 1,
+        extraTimes: [{ minutes: 20 }],
+      }),
+    ).toThrow(/required/);
   });
 });

@@ -5,6 +5,7 @@ import {
   RECIPE_NUTRITION_SERVINGS_SOURCES,
   RECIPE_NUTRITION_STATUSES,
   RECIPE_QUANTITY_FORMATS,
+  type RecipeExtraTimeResponse,
   type RecipeHeadingResponse,
   type RecipeIngredientResponse,
   type RecipeListResponse,
@@ -159,6 +160,13 @@ export function parseRecipe(
     cookMinutes: readMinutes(
       value.cookMinutes,
       'cookMinutes',
+      label,
+      url,
+      status,
+    ),
+    extraTimes: readExtraTimes(
+      value.extraTimes,
+      'extra times',
       label,
       url,
       status,
@@ -464,6 +472,13 @@ function readSubRecipe(
       url,
       status,
     ),
+    extraTimes: readExtraTimes(
+      value.extraTimes,
+      'sub-recipe extra times',
+      label,
+      url,
+      status,
+    ),
     scale: readString(value.scale, 'sub-recipe scale', label, url, status),
     ingredients: readIngredients(value.ingredients, label, url, status),
     steps: readSteps(value.steps, label, url, status),
@@ -482,6 +497,54 @@ function readSubRecipe(
       status,
     ),
   };
+}
+
+function readExtraTimes(
+  value: unknown,
+  field: string,
+  label: string,
+  url: string,
+  status: number,
+): RecipeExtraTimeResponse[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new ApiClientError(
+      `${label} returned ${field} that are not a list.`,
+      {
+        status,
+        url,
+      },
+    );
+  }
+  return value.map((entry) => {
+    if (!isRecord(entry)) {
+      throw new ApiClientError(
+        `${label} returned an extra time that is not an object.`,
+        { status, url },
+      );
+    }
+    const minutes = readMinutes(
+      entry.minutes,
+      'extra time minutes',
+      label,
+      url,
+      status,
+    );
+    if (minutes === null) {
+      throw new ApiClientError(
+        `${label} returned an extra time without minutes.`,
+        { status, url },
+      );
+    }
+    return {
+      id: readString(entry.id, 'extra time id', label, url, status),
+      position: readPosition(entry.position, label, url, status),
+      name: readString(entry.name, 'extra time name', label, url, status),
+      minutes,
+    };
+  });
 }
 
 function readHeadings(

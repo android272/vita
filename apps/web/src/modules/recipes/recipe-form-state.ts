@@ -2,6 +2,7 @@ import {
   KitchenAmountError,
   formatIngredientAmountEdit,
   parseIngredientAmount,
+  type RecipeExtraTimeInput,
   type RecipeHeadingInput,
   type RecipeIngredientInput,
   type RecipeResponse,
@@ -16,11 +17,20 @@ const NAME_MAX = 200;
 const NOTE_MAX = 500;
 const STEP_MAX = 2000;
 const HEADING_MAX = 200;
+const EXTRA_TIME_NAME_MAX = 40;
 const URL_MAX = 2000;
 const TAG_MAX = 40;
 const MAX_TAGS = 20;
 export const MAX_INGREDIENTS = 100;
 export const MAX_STEPS = 100;
+export const MAX_EXTRA_TIMES = 20;
+export const EXTRA_TIME_NAME_SUGGESTIONS = [
+  'Marinate',
+  'Chill',
+  'Rise',
+  'Rest',
+  'Soak',
+] as const;
 /** A preselected unit on a new row does not by itself make the row filled. */
 export const DEFAULT_INGREDIENT_UNIT = '';
 const MINUTES_MAX = 10_080;
@@ -50,6 +60,12 @@ export interface StepFormRow {
   text: string;
 }
 
+export interface ExtraTimeFormRow {
+  key: string;
+  name: string;
+  minutes: string;
+}
+
 export interface HeadingFormRow {
   kind: 'heading';
   key: string;
@@ -66,6 +82,7 @@ export interface RecipeFormValues {
   description: string;
   prepMinutes: string;
   cookMinutes: string;
+  extraTimes: ExtraTimeFormRow[];
   servings: string;
   sourceUrl: string;
   unitSystem: RecipeUnitChoice;
@@ -86,12 +103,18 @@ export interface StepFieldErrors {
   text?: string;
 }
 
+export interface ExtraTimeFieldErrors {
+  name?: string;
+  minutes?: string;
+}
+
 export interface RecipeFormErrorMap {
   form?: string;
   title?: string;
   description?: string;
   prepMinutes?: string;
   cookMinutes?: string;
+  extraTimesSection?: string;
   servings?: string;
   sourceUrl?: string;
   tags?: string;
@@ -99,6 +122,7 @@ export interface RecipeFormErrorMap {
   stepsSection?: string;
   ingredients: { [key: string]: IngredientFieldErrors };
   steps: { [key: string]: StepFieldErrors };
+  extraTimes: { [key: string]: ExtraTimeFieldErrors };
 }
 
 export type RecipeFormValidation =
@@ -112,13 +136,13 @@ export type RecipeDraftRead =
 
 let rowSequence = 0;
 
-export function recipeRowKey(prefix: 'ing' | 'step'): string {
+export function recipeRowKey(prefix: 'ing' | 'step' | 'time'): string {
   rowSequence += 1;
   return `${prefix}-${rowSequence}`;
 }
 
 export function emptyRecipeErrors(): RecipeFormErrorMap {
-  return { ingredients: {}, steps: {} };
+  return { ingredients: {}, steps: {}, extraTimes: {} };
 }
 
 export function emptyRecipeForm(): RecipeFormValues {
@@ -127,6 +151,7 @@ export function emptyRecipeForm(): RecipeFormValues {
     description: '',
     prepMinutes: '',
     cookMinutes: '',
+    extraTimes: [blankExtraTime()],
     servings: '',
     sourceUrl: '',
     unitSystem: '',
@@ -145,6 +170,13 @@ export function recipeFormFromResponse(
     description: recipe.description ?? '',
     prepMinutes: recipe.prepMinutes === null ? '' : String(recipe.prepMinutes),
     cookMinutes: recipe.cookMinutes === null ? '' : String(recipe.cookMinutes),
+    extraTimes: [...(recipe.extraTimes ?? [])]
+      .sort((left, right) => left.position - right.position)
+      .map((extraTime) => ({
+        key: recipeRowKey('time'),
+        name: extraTime.name,
+        minutes: String(extraTime.minutes),
+      })),
     servings: recipe.servings,
     sourceUrl: recipe.sourceUrl ?? '',
     unitSystem: recipe.unitSystem ?? '',
@@ -203,6 +235,10 @@ export function blankStep(): StepFormRow {
   return { key: recipeRowKey('step'), text: '' };
 }
 
+export function blankExtraTime(): ExtraTimeFormRow {
+  return { key: recipeRowKey('time'), name: '', minutes: '' };
+}
+
 export function blankHeading(prefix: 'ing' | 'step'): HeadingFormRow {
   return { kind: 'heading', key: recipeRowKey(prefix), name: '' };
 }
@@ -232,6 +268,10 @@ export function stepIsBlank(row: StepFormRow): boolean {
   return row.text.trim() === '';
 }
 
+export function extraTimeIsBlank(row: ExtraTimeFormRow): boolean {
+  return row.name.trim() === '' && row.minutes.trim() === '';
+}
+
 export function withTrailingBlankRows(
   values: RecipeFormValues,
 ): RecipeFormValues {
@@ -248,6 +288,12 @@ export function withTrailingBlankRows(
       stepListRowIsBlank,
       blankStep,
       MAX_STEPS,
+    ),
+    extraTimes: ensureTrailingBlankRow(
+      values.extraTimes ?? [blankExtraTime()],
+      extraTimeIsBlank,
+      blankExtraTime,
+      MAX_EXTRA_TIMES,
     ),
   };
 }
@@ -275,6 +321,16 @@ export function isTrailingBlankStep(
     index === rows.length - 1 &&
     !isHeadingRow(row) &&
     stepIsBlank(row)
+  );
+}
+
+export function isTrailingBlankExtraTime(
+  rows: readonly ExtraTimeFormRow[],
+  index: number,
+): boolean {
+  const row = rows[index];
+  return (
+    row !== undefined && index === rows.length - 1 && extraTimeIsBlank(row)
   );
 }
 
@@ -426,6 +482,7 @@ export function recipeFormsEqual(
     left.description === right.description &&
     left.prepMinutes === right.prepMinutes &&
     left.cookMinutes === right.cookMinutes &&
+    sameExtraTimes(left.extraTimes, right.extraTimes) &&
     left.servings === right.servings &&
     left.sourceUrl === right.sourceUrl &&
     left.unitSystem === right.unitSystem &&
@@ -463,6 +520,46 @@ export function validateRecipeForm(
   const cook = readMinutes(values.cookMinutes, 'Cook time');
   if (typeof cook === 'string') {
     errors.cookMinutes = cook;
+  }
+
+  const extraTimeValues = values.extraTimes ?? [];
+  const filledExtraTimeCount = extraTimeValues.filter(
+    (row) => !extraTimeIsBlank(row),
+  ).length;
+  if (filledExtraTimeCount > MAX_EXTRA_TIMES) {
+    errors.extraTimesSection = `A recipe can have at most ${MAX_EXTRA_TIMES} extra times.`;
+  }
+  const extraTimes: RecipeExtraTimeInput[] = [];
+  const extraTimeRows: ExtraTimeFormRow[] = [];
+  for (const row of extraTimeValues) {
+    if (extraTimeIsBlank(row)) {
+      extraTimeRows.push(row);
+      continue;
+    }
+    const fieldErrors: ExtraTimeFieldErrors = {};
+    const name = flattenText(row.name);
+    if (name === '') {
+      fieldErrors.name = 'Name is required.';
+    } else if (name.length > EXTRA_TIME_NAME_MAX) {
+      fieldErrors.name = `Name must be ${EXTRA_TIME_NAME_MAX} characters or fewer.`;
+    } else {
+      const control = controlMessage(name, 'Name');
+      if (control !== undefined) {
+        fieldErrors.name = control;
+      }
+    }
+    const minutes = readMinutes(row.minutes, 'Duration');
+    if (row.minutes.trim() === '') {
+      fieldErrors.minutes = 'Duration is required.';
+    } else if (typeof minutes === 'string') {
+      fieldErrors.minutes = minutes;
+    }
+    if (Object.keys(fieldErrors).length > 0) {
+      errors.extraTimes[row.key] = fieldErrors;
+    } else if (typeof minutes === 'number') {
+      extraTimes.push({ name, minutes });
+    }
+    extraTimeRows.push({ ...row, name, minutes: row.minutes.trim() });
   }
 
   let servings = '';
@@ -686,6 +783,7 @@ export function validateRecipeForm(
     description: description === '' ? null : description,
     prepMinutes: prep,
     cookMinutes: cook,
+    extraTimes,
     servings,
     sourceUrl: source.value,
     unitSystem: values.unitSystem === '' ? null : values.unitSystem,
@@ -704,6 +802,8 @@ export function validateRecipeForm(
       description,
       prepMinutes: input.prepMinutes === null ? '' : String(input.prepMinutes),
       cookMinutes: input.cookMinutes === null ? '' : String(input.cookMinutes),
+      extraTimes:
+        extraTimeRows.length === 0 ? [blankExtraTime()] : extraTimeRows,
       servings,
       sourceUrl: input.sourceUrl ?? '',
       tags: input.tags.join(', '),
@@ -729,6 +829,15 @@ export function firstInvalidFieldId(
   }
   if (errors.cookMinutes !== undefined) {
     return 'recipe-cook';
+  }
+  for (const row of values.extraTimes ?? []) {
+    const field = errors.extraTimes[row.key];
+    if (field?.name !== undefined) {
+      return extraTimeFieldId(row.key, 'name');
+    }
+    if (field?.minutes !== undefined) {
+      return extraTimeFieldId(row.key, 'minutes');
+    }
   }
   if (errors.servings !== undefined) {
     return 'recipe-servings';
@@ -783,6 +892,13 @@ export function headingFieldId(key: string): string {
   return `heading-${key}`;
 }
 
+export function extraTimeFieldId(
+  key: string,
+  field: 'name' | 'minutes',
+): string {
+  return `extra-time-${key}-${field}`;
+}
+
 export function isRecipeDraftId(value: string): boolean {
   return DRAFT_ID.test(value);
 }
@@ -817,14 +933,15 @@ export function readRecipeDraft(raw: string | null): RecipeDraftRead {
       message: 'The saved draft could not be read.',
     };
   }
-  const restored = normalizeDraftIngredients(values);
+  const restored = normalizeDraftRows(values);
   noteRecipeRowKeys(restored);
   return { status: 'restored', values: withTrailingBlankRows(restored) };
 }
 
-function normalizeDraftIngredients(values: RecipeFormValues): RecipeFormValues {
+function normalizeDraftRows(values: RecipeFormValues): RecipeFormValues {
   return {
     ...values,
+    extraTimes: values.extraTimes ?? [],
     ingredients: values.ingredients.map((row) =>
       isHeadingRow(row)
         ? row
@@ -930,7 +1047,11 @@ function ensureTrailingBlankRow<T>(
 }
 
 function noteRecipeRowKeys(values: RecipeFormValues): void {
-  for (const row of [...values.ingredients, ...values.steps]) {
+  for (const row of [
+    ...values.ingredients,
+    ...values.steps,
+    ...(values.extraTimes ?? []),
+  ]) {
     const match = /-(\d+)$/.exec(row.key);
     const number = match?.[1] === undefined ? 0 : Number(match[1]);
     if (number > rowSequence) {
@@ -956,13 +1077,15 @@ function isFormValues(value: unknown): value is RecipeFormValues {
       value.unitSystem !== 'IMPERIAL' &&
       value.unitSystem !== 'METRIC') ||
     !Array.isArray(value.ingredients) ||
-    !Array.isArray(value.steps)
+    !Array.isArray(value.steps) ||
+    (value.extraTimes !== undefined && !Array.isArray(value.extraTimes))
   ) {
     return false;
   }
   return (
     value.ingredients.every(isIngredientListRow) &&
-    value.steps.every(isStepListRow)
+    value.steps.every(isStepListRow) &&
+    (value.extraTimes === undefined || value.extraTimes.every(isExtraTimeRow))
   );
 }
 
@@ -1015,6 +1138,18 @@ function isStepRow(value: unknown): value is StepFormRow {
     typeof value.key === 'string' &&
     ROW_KEY.test(value.key) &&
     typeof value.text === 'string'
+  );
+}
+
+function isExtraTimeRow(value: unknown): value is ExtraTimeFormRow {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.key === 'string' &&
+    ROW_KEY.test(value.key) &&
+    typeof value.name === 'string' &&
+    typeof value.minutes === 'string'
   );
 }
 
@@ -1087,6 +1222,25 @@ function comparableStepRows(rows: readonly StepListRow[]): StepListRow[] {
   return rows.filter((row) =>
     isHeadingRow(row) ? row.name.trim() !== '' : row.text.trim() !== '',
   );
+}
+
+function sameExtraTimes(
+  left: readonly ExtraTimeFormRow[],
+  right: readonly ExtraTimeFormRow[],
+): boolean {
+  const a = left.filter((row) => !extraTimeIsBlank(row));
+  const b = right.filter((row) => !extraTimeIsBlank(row));
+  if (a.length !== b.length) {
+    return false;
+  }
+  return a.every((row, index) => {
+    const other = b[index];
+    return (
+      other !== undefined &&
+      row.name === other.name &&
+      row.minutes === other.minutes
+    );
+  });
 }
 
 function readMinutes(value: string, label: string): number | null | string {
@@ -1201,6 +1355,7 @@ function hasFieldErrors(errors: RecipeFormErrorMap): boolean {
     errors.description !== undefined ||
     errors.prepMinutes !== undefined ||
     errors.cookMinutes !== undefined ||
+    errors.extraTimesSection !== undefined ||
     errors.servings !== undefined ||
     errors.sourceUrl !== undefined ||
     errors.tags !== undefined ||
@@ -1208,7 +1363,8 @@ function hasFieldErrors(errors: RecipeFormErrorMap): boolean {
     errors.stepsSection !== undefined ||
     errors.form !== undefined ||
     Object.keys(errors.ingredients).length > 0 ||
-    Object.keys(errors.steps).length > 0
+    Object.keys(errors.steps).length > 0 ||
+    Object.keys(errors.extraTimes).length > 0
   );
 }
 

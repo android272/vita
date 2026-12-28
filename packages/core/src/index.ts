@@ -125,6 +125,8 @@ export type {
   ModuleUnitSystemSetting,
   PasswordResetResult,
   JsonValue,
+  RecipeExtraTimeInput,
+  RecipeExtraTimeResponse,
   RecipeHeadingInput,
   RecipeHeadingResponse,
   RecipeIngredientInput,

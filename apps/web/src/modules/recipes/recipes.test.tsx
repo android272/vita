@@ -140,6 +140,7 @@ function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
     ],
     ingredientHeadings: [],
     stepHeadings: [],
+    extraTimes: [],
     createdById: null,
     lastCookedAt: null,
     createdAt: '2026-12-21T00:00:00.000Z',
@@ -284,7 +285,13 @@ describe('recipe list', () => {
           return false;
         }
         if (input.maxTotalMinutes !== undefined) {
-          const total = (item.prepMinutes ?? 0) + (item.cookMinutes ?? 0);
+          const total =
+            (item.prepMinutes ?? 0) +
+            (item.cookMinutes ?? 0) +
+            (item.extraTimes ?? []).reduce(
+              (sum, extraTime) => sum + extraTime.minutes,
+              0,
+            );
           if (total > input.maxTotalMinutes) {
             return false;
           }
@@ -338,6 +345,29 @@ describe('recipe list', () => {
 });
 
 describe('recipe detail', () => {
+  it('shows extra times alongside prep and cook and includes them in the total', async () => {
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () =>
+          recipe({
+            extraTimes: [
+              { id: 'marinate', position: 0, name: 'Marinate', minutes: 20 },
+              { id: 'rest', position: 1, name: 'Rest', minutes: 10 },
+            ],
+          }),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(await screen.findByText('Marinate')).toBeTruthy();
+    expect(screen.getByText('Rest')).toBeTruthy();
+    expect(screen.getByText('20 min')).toBeTruthy();
+    expect(screen.getByText('10 min')).toBeTruthy();
+    expect(screen.getByText('1 hr 15 min')).toBeTruthy();
+  });
+
   it('scales ingredient quantities and nutrition when servings change', async () => {
     const user = userEvent.setup();
     const loaded = recipe({ unitSystem: 'IMPERIAL' });
@@ -751,6 +781,14 @@ describe('recipe detail', () => {
                   servings: '2',
                   prepMinutes: 20,
                   cookMinutes: 25,
+                  extraTimes: [
+                    {
+                      id: 'chill',
+                      position: 0,
+                      name: 'Chill',
+                      minutes: 30,
+                    },
+                  ],
                   scale: '0.5',
                   ingredients: [
                     {
@@ -817,7 +855,9 @@ describe('recipe detail', () => {
     const times = screen.getByText('Prep 20 min').parentElement;
     expect(times?.className).toContain('flex');
     expect(times?.textContent).toContain('Cook 25 min');
-    expect(times?.textContent).toContain('Total 45 min');
+    expect(times?.textContent).toContain('Chill 30 min');
+    expect(times?.textContent).toContain('Total 1 hr 15 min');
+    expect(screen.getAllByText('Total 1 hr 15 min').length).toBeGreaterThan(0);
     const ingredientSection = screen.getByRole('region', {
       name: 'Ingredients',
     });

@@ -512,6 +512,7 @@ function recipeOf(
     steps: [],
     ingredientHeadings: [],
     stepHeadings: [],
+    extraTimes: [],
     createdById: 'user',
     ownershipScope: 'HOUSEHOLD',
     visibility: 'HOUSEHOLD',

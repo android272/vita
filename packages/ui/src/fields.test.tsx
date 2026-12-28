@@ -34,6 +34,21 @@ describe('Input', () => {
     ).toBe('Oats');
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('passes a datalist id through to the native input', () => {
+    render(
+      <Input
+        id="time-name"
+        label="Time name"
+        value=""
+        list="time-names"
+        onChange={() => undefined}
+      />,
+    );
+    expect(
+      screen.getByRole('combobox', { name: /Time name/ }).getAttribute('list'),
+    ).toBe('time-names');
+  });
 });
 
 describe('Textarea', () => {

@@ -4,6 +4,7 @@ import type { RecipeCookMode } from '@vita/types';
 import type { RecipeDraft, RecipeSearch, RecipeUpdate } from './recipe.js';
 import {
   readDescription,
+  readExtraTimeList,
   readHeadingList,
   readIngredientList,
   readMinutes,
@@ -31,6 +32,7 @@ const CREATE_KEYS = [
   'steps',
   'ingredientHeadings',
   'stepHeadings',
+  'extraTimes',
   'householdId',
 ] as const;
 
@@ -47,6 +49,7 @@ const UPDATE_KEYS = [
   'steps',
   'ingredientHeadings',
   'stepHeadings',
+  'extraTimes',
   'householdId',
 ] as const;
 
@@ -110,6 +113,9 @@ export function parseCreateRecipe(body: unknown): ParsedRecipeCreate {
       steps.length,
       'Step',
     ),
+    extraTimes: readExtraTimeList(
+      record.extraTimes === undefined ? [] : record.extraTimes,
+    ),
   };
   return { draft, ...claim(record) };
 }
@@ -165,6 +171,9 @@ export function parseUpdateRecipe(body: unknown): ParsedRecipeUpdate {
     );
   } else if (has(record, 'steps')) {
     update.stepHeadings = [];
+  }
+  if (has(record, 'extraTimes')) {
+    update.extraTimes = readExtraTimeList(record.extraTimes);
   }
   if (Object.keys(update).length === 0) {
     throw new RecipeInputError('Recipe update must include a field to change.');

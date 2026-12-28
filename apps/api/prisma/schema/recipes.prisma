@@ -54,6 +54,7 @@ model Recipe {
   steps        RecipeStep[]
   ingredientHeadings RecipeIngredientHeading[]
   stepHeadings RecipeStepHeading[]
+  extraTimes   RecipeExtraTime[]
   /// Parent ingredient lines that use this recipe as a sub-recipe.
   usedAsSubRecipe RecipeIngredient[] @relation("RecipeSubRecipe")
 
@@ -127,6 +128,23 @@ model RecipeIngredientHeading {
   updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt   DateTime? @db.Timestamptz(6)
   recipe      Recipe    @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@index([recipeId])
+}
+
+/// Named time beyond prep and cook, such as marinating or chilling.
+/// Position is the order within the recipe. Soft delete when the list
+/// or its recipe is replaced or removed.
+model RecipeExtraTime {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipeId  String    @db.Uuid
+  position  Int
+  name      String
+  minutes   Int
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
+  deletedAt DateTime? @db.Timestamptz(6)
+  recipe    Recipe    @relation(fields: [recipeId], references: [id], onDelete: Cascade)
 
   @@index([recipeId])
 }

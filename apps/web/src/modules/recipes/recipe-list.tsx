@@ -243,7 +243,11 @@ export function RecipesScreen({
 }
 
 function RecipeCard({ recipe }: { recipe: RecipeResponse }): ReactElement {
-  const minutes = totalMinutes(recipe.prepMinutes, recipe.cookMinutes);
+  const minutes = totalMinutes(
+    recipe.prepMinutes,
+    recipe.cookMinutes,
+    recipe.extraTimes,
+  );
   const photo = recipe.photo?.thumbnailUrl ?? null;
   return (
     <Link

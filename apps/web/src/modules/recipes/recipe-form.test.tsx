@@ -113,6 +113,7 @@ function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
     steps: [{ id: 'step-1', position: 0, text: 'Simmer.' }],
     ingredientHeadings: [],
     stepHeadings: [],
+    extraTimes: [],
     createdById: null,
     lastCookedAt: null,
     createdAt: '2026-12-21T00:00:00.000Z',
@@ -466,7 +467,109 @@ describe('recipe form', () => {
       servings: '1',
       ingredients: [],
       steps: [],
+      extraTimes: [],
     });
+  });
+
+  it('appends a blank extra time as soon as the trailing row is edited', async () => {
+    const user = userEvent.setup();
+    renderEditor(<RecipeCreateScreen />, stubApiClient());
+
+    const name = await screen.findByRole('combobox', {
+      name: /Name for extra time 1/,
+    });
+    expect(
+      screen.queryByRole('combobox', { name: /Name for extra time 2/ }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add time/i })).toBeNull();
+    expect(name.getAttribute('list')).toBe('recipe-extra-time-names');
+    expect(
+      document.querySelector(
+        '#recipe-extra-time-names option[value="Marinate"]',
+      ),
+    ).toBeTruthy();
+    await user.type(name, 'Marinate');
+    expect(document.activeElement).toBe(name);
+    expect((name as HTMLInputElement).value).toBe('Marinate');
+    expect(
+      screen.getByRole('combobox', { name: /Name for extra time 2/ }),
+    ).toBeTruthy();
+  });
+
+  it('shows a validation error for a partial extra time and saves a filled one', async () => {
+    const user = userEvent.setup();
+    const createRecipe = vi.fn(async (input: RecipeWriteInput) =>
+      recipe({
+        title: input.title,
+        photo: null,
+        extraTimes: (input.extraTimes ?? []).map((extraTime, position) => ({
+          id: `time-${position}`,
+          position,
+          name: extraTime.name,
+          minutes: extraTime.minutes,
+        })),
+      }),
+    );
+    renderEditor(<RecipeCreateScreen />, stubApiClient({ createRecipe }));
+
+    await user.type(
+      await screen.findByRole('textbox', { name: /Title/ }),
+      'Dough',
+    );
+    await user.type(screen.getByRole('textbox', { name: /Servings/ }), '1');
+    await user.type(
+      screen.getByRole('combobox', { name: /Name for extra time 1/ }),
+      'Rise',
+    );
+    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    expect(await screen.findByText('Duration is required.')).toBeTruthy();
+    expect(createRecipe).not.toHaveBeenCalled();
+
+    await user.type(
+      screen.getByRole('textbox', { name: /Minutes for extra time 1/ }),
+      '45',
+    );
+    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => {
+      expect(createRecipe).toHaveBeenCalledTimes(1);
+    });
+    expect(createRecipe.mock.calls[0]?.[0]).toMatchObject({
+      extraTimes: [{ name: 'Rise', minutes: 45 }],
+    });
+  });
+
+  it('keeps a trailing blank extra time after removing a filled row', async () => {
+    const user = userEvent.setup();
+    renderEditor(<RecipeCreateScreen />, stubApiClient());
+
+    await user.type(
+      await screen.findByRole('combobox', { name: /Name for extra time 1/ }),
+      'Rest',
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: /Minutes for extra time 1/ }),
+      '10',
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Remove extra time 1' }),
+    );
+    expect(
+      (
+        screen.getByRole('combobox', {
+          name: /Name for extra time 1/,
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('');
+    expect(
+      screen.queryByRole('combobox', { name: /Name for extra time 2/ }),
+    ).toBeNull();
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Remove extra time 1',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
 
   it('keeps a trailing blank row after removing a filled ingredient', async () => {
@@ -869,6 +972,7 @@ describe('recipe form', () => {
                   steps: [{ id: 'crust-step', position: 0, text: 'Chill.' }],
                   ingredientHeadings: [],
                   stepHeadings: [],
+                  extraTimes: [],
                 },
                 name: 'Pie crust',
                 note: null,

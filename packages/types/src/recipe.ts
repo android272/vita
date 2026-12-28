@@ -36,6 +36,8 @@ export interface RecipeSubRecipeResponse {
   servings: string;
   prepMinutes: number | null;
   cookMinutes: number | null;
+  /** Named times beyond prep and cook. Empty when the sub-recipe has none. */
+  extraTimes: RecipeExtraTimeResponse[];
   /** Fraction of one full batch contributed by this use. */
   scale: string;
   ingredients: RecipeIngredientResponse[];
@@ -86,6 +88,14 @@ export interface RecipeHeadingResponse {
   name: string;
 }
 
+/** One named extra time on a recipe response. */
+export interface RecipeExtraTimeResponse {
+  id: string;
+  position: number;
+  name: string;
+  minutes: number;
+}
+
 /**
  * `GET /recipes/:id`, and the body of create, update, photo attach, and
  * photo remove. `photo` is null when the recipe has no photo.
@@ -100,6 +110,8 @@ export interface RecipeResponse {
   description: string | null;
   prepMinutes: number | null;
   cookMinutes: number | null;
+  /** Named times beyond prep and cook, in stored order. Empty when none. */
+  extraTimes: RecipeExtraTimeResponse[];
   servings: string;
   sourceUrl: string | null;
   unitSystem: 'IMPERIAL' | 'METRIC' | null;
@@ -151,6 +163,12 @@ export interface RecipeHeadingInput {
   beforeIndex: number;
 }
 
+/** One named extra time on `POST /recipes` and `PATCH /recipes/:id`. */
+export interface RecipeExtraTimeInput {
+  name: string;
+  minutes: number;
+}
+
 /**
  * Body of `POST /recipes` and `PATCH /recipes/:id`.
  * `unitSystem` null inherits the module, then the instance.
@@ -161,6 +179,7 @@ export interface RecipeWriteInput {
   description: string | null;
   prepMinutes: number | null;
   cookMinutes: number | null;
+  extraTimes?: RecipeExtraTimeInput[];
   servings: string;
   sourceUrl: string | null;
   unitSystem: 'IMPERIAL' | 'METRIC' | null;
