@@ -928,19 +928,26 @@ function RecipeTimeline({
     <div className="flex flex-col gap-5">
       <LastCooked lastCookedAt={lastCookedAt} />
       <ol aria-label="Times and servings" className="flex flex-col">
-        {timeEntries.map((entry) => (
+        {timeEntries.map((entry, index) => (
           <TimelineItem
             key={entry.key}
             icon={Hourglass}
             label={entry.label}
             connected={connected}
+            first={index === 0}
           >
             <p className="text-lg leading-none font-medium">
               {formatDuration(entry.minutes)}
             </p>
           </TimelineItem>
         ))}
-        <TimelineItem icon={Utensils} label="Servings" last>
+        <TimelineItem
+          icon={Utensils}
+          label="Servings"
+          connected={connected}
+          first={!connected}
+          last
+        >
           <ServingsStepper
             servingsText={servingsText}
             servingsError={servingsError}
@@ -1035,36 +1042,42 @@ function TimelineItem({
   icon,
   label,
   connected = false,
+  first = false,
   last = false,
   children,
 }: {
   icon: LucideIcon;
   label: string;
   connected?: boolean;
+  first?: boolean;
   last?: boolean;
   children: ReactNode;
 }): ReactElement {
   return (
-    <li className="flex gap-3">
-      <div className="flex w-10 shrink-0 flex-col items-center">
-        <span className="flex size-10 items-center justify-center rounded-full bg-foreground text-background">
+    <li className="flex flex-col">
+      <TimelineGap show={connected && !first} />
+      <div className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
           <Icon icon={icon} size={20} />
         </span>
-        {connected && !last ? (
-          <span
-            aria-hidden="true"
-            data-timeline-connector=""
-            className="w-px flex-1 bg-line"
-          />
-        ) : null}
+        <div className="flex min-h-10 min-w-0 flex-1 flex-col justify-center gap-0.5">
+          <p className="text-sm leading-none text-muted">{label}</p>
+          {children}
+        </div>
       </div>
-      <div
-        className={`flex min-h-10 min-w-0 flex-1 flex-col justify-center gap-0.5 ${last ? '' : 'pb-4'}`}
-      >
-        <p className="text-sm leading-none text-muted">{label}</p>
-        {children}
-      </div>
+      <TimelineGap show={connected && !last} />
     </li>
+  );
+}
+
+function TimelineGap({ show }: { show: boolean }): ReactElement | null {
+  if (!show) {
+    return null;
+  }
+  return (
+    <span aria-hidden="true" className="flex w-10 justify-center">
+      <span data-timeline-connector="" className="h-3 w-px bg-line" />
+    </span>
   );
 }
 
@@ -1077,8 +1090,8 @@ function LastCooked({
     return null;
   }
   return (
-    <div className="flex gap-3">
-      <div className="flex w-10 shrink-0 items-center">
+    <div className="flex items-center gap-3">
+      <div className="flex w-10 shrink-0 items-center justify-center">
         <span className="flex size-10 items-center justify-center rounded-full bg-foreground text-background">
           <Icon icon={Calendar} size={20} />
         </span>
