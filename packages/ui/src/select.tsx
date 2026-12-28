@@ -8,6 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
+  type RefObject,
 } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { classes } from './classes.js';
@@ -64,8 +65,7 @@ export function Select({
   const listId = useId();
   assertOptions(options);
   const selected = options.find((option) => option.value === value);
-  const shown =
-    selected?.label ?? (options.length === 0 ? 'No options' : placeholder);
+  const filled = selected !== undefined || options.length === 0;
 
   useEffect(() => {
     if (!open) {
@@ -197,33 +197,25 @@ export function Select({
       description={description}
       error={error}
       required={required}
+      filled={filled}
     >
       {(field) => (
         <div ref={rootRef} className="relative">
           {name === undefined ? null : (
             <input type="hidden" name={name} value={value} />
           )}
-          <button
-            ref={buttonRef}
-            id={field.id}
-            type="button"
-            className={classes(
-              inputClassName,
-              'flex items-center justify-between gap-2 text-left',
-            )}
+          <SelectButton
+            buttonRef={buttonRef}
+            field={field}
             disabled={disabled}
-            aria-invalid={field['aria-invalid']}
-            aria-describedby={field['aria-describedby']}
-            aria-required={field['aria-required']}
-            aria-haspopup="listbox"
-            aria-expanded={open}
-            aria-controls={listId}
+            open={open}
+            listId={listId}
+            selectedLabel={selected?.label}
+            emptyLabel={options.length === 0 ? 'No options' : placeholder}
+            filled={filled}
             onKeyDown={onButtonKeyDown}
             onClick={onButtonClick}
-          >
-            <span>{shown}</span>
-            <Icon icon={ChevronDown} size={20} />
-          </button>
+          />
           {open ? (
             <div
               id={listId}
@@ -279,6 +271,65 @@ export function Select({
         </div>
       )}
     </Field>
+  );
+}
+
+function SelectButton({
+  buttonRef,
+  field,
+  disabled,
+  open,
+  listId,
+  selectedLabel,
+  emptyLabel,
+  filled,
+  onKeyDown,
+  onClick,
+}: {
+  buttonRef: RefObject<HTMLButtonElement | null>;
+  field: {
+    id: string;
+    'aria-invalid': true | undefined;
+    'aria-describedby': string | undefined;
+    'aria-required': true | undefined;
+  };
+  disabled: boolean;
+  open: boolean;
+  listId: string;
+  selectedLabel: string | undefined;
+  emptyLabel: string;
+  filled: boolean;
+  onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+}): ReactElement {
+  return (
+    <button
+      ref={buttonRef}
+      id={field.id}
+      type="button"
+      data-vita-control=""
+      data-filled={filled ? 'true' : 'false'}
+      className={classes(
+        inputClassName,
+        'flex items-center justify-between gap-2 text-left',
+      )}
+      disabled={disabled}
+      aria-invalid={field['aria-invalid']}
+      aria-describedby={field['aria-describedby']}
+      aria-required={field['aria-required']}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      aria-controls={listId}
+      onKeyDown={onKeyDown}
+      onClick={onClick}
+    >
+      {selectedLabel === undefined ? (
+        <span className="vita-field-placeholder text-muted">{emptyLabel}</span>
+      ) : (
+        <span>{selectedLabel}</span>
+      )}
+      <Icon icon={ChevronDown} size={20} />
+    </button>
   );
 }
 

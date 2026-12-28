@@ -66,6 +66,48 @@
   html {
     scroll-behavior: auto;
   }
+
+  .vita-field label {
+    transition: none;
+  }
+}
+
+@keyframes vita-on-autofill {
+  from {
+    opacity: 0.99;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.vita-field input:-webkit-autofill,
+.vita-field textarea:-webkit-autofill {
+  animation-name: vita-on-autofill;
+  animation-duration: 0.001s;
+}
+
+.vita-field input::placeholder,
+.vita-field textarea::placeholder,
+.vita-field-placeholder {
+  opacity: 0;
+}
+
+.vita-field:focus-within input::placeholder,
+.vita-field:focus-within textarea::placeholder,
+.vita-field[data-float='raised'] input::placeholder,
+.vita-field[data-float='raised'] textarea::placeholder,
+.vita-field:focus-within .vita-field-placeholder,
+.vita-field[data-float='raised'] .vita-field-placeholder {
+  opacity: 1;
+}
+
+.vita-field:focus-within label,
+.vita-field[data-float='raised'] label {
+  top: 0;
+  transform: translateY(-50%);
+  font-size: 0.75rem;
+  line-height: 1rem;
 }
 
 body {

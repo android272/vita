@@ -127,6 +127,8 @@ Core matches, authorizes, and dispatches. The component MUST NOT call a module h
 
 Shared fields include label, optional help, a minority-set marker, error text, and pending/saved status. Modules compute domain validation. The field renders it.
 
+Text, textarea, and select labels float. An empty unfocused field keeps the label inside like a placeholder. Focus, a value, or browser autofill shrinks the label and moves it to the top edge, including the minority-set marker. An example placeholder appears only after the label has moved up. Date, time, and other controls that always show content keep the label raised. Help text sits below the field so it does not collide with the floating label. Checkboxes, switches, radio buttons, file inputs, and the command palette keep their existing labels.
+
 `Form` takes `markerMode`:
 
 - `optional` shows a muted `(optional)` on fields that are not required. Use it when most fields are mandatory.

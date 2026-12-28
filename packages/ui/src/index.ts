@@ -31,7 +31,12 @@ export { EmptyState } from './empty-state.js';
 export type { EmptyStateProps } from './empty-state.js';
 export { ErrorState } from './error-state.js';
 export type { ErrorStateProps } from './error-state.js';
-export { Field, FieldError, fieldLabelId } from './field.js';
+export {
+  Field,
+  FieldError,
+  fieldLabelId,
+  useFieldLabelRaised,
+} from './field.js';
 export type { FieldBindings, FieldErrorProps, FieldProps } from './field.js';
 export {
   Form,
@@ -45,6 +50,7 @@ export type {
   FormMarkerProviderProps,
   FormProps,
 } from './form.js';
+export { inputClassName, textareaClassName } from './styles.js';
 export { Icon, ICON_SIZES, ICON_STROKE_WIDTH } from './icon.js';
 export type { IconProps, IconSize } from './icon.js';
 export { IconButton } from './icon-button.js';

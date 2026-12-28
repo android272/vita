@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useState, type ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Checkbox } from './checkbox.js';
-import { FieldError } from './field.js';
+import { Field, FieldError } from './field.js';
 import { Input, Textarea } from './field.js';
+import { Form } from './form.js';
 import { Select, type SelectOption } from './select.js';
 import { Switch } from './switch.js';
 
@@ -70,6 +71,175 @@ describe('Textarea', () => {
         .value,
     ).toBe('Simmer\nthe chili');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('Floating labels', () => {
+  it('rests inside an empty field and rises on focus, fill, and blur with a value', async () => {
+    const user = userEvent.setup();
+    render(<NameField />);
+
+    const input = screen.getByRole('textbox', { name: /Name/ });
+    const label = floatingLabel('name');
+    expect(label.getAttribute('data-float')).toBe('resting');
+    expect(input.getAttribute('placeholder')).toBe('Your name');
+
+    await user.click(input);
+    expect(document.activeElement).toBe(input);
+    await user.keyboard('O');
+    expect(
+      (screen.getByRole('textbox', { name: /Name/ }) as HTMLInputElement).value,
+    ).toBe('O');
+    await user.keyboard('ats');
+    await user.tab();
+    expect(floatingLabel('name').getAttribute('data-float')).toBe('raised');
+    expect(
+      (screen.getByRole('textbox', { name: /Name/ }) as HTMLInputElement).value,
+    ).toBe('Oats');
+  });
+
+  it('shows an example placeholder only after the label has moved up', async () => {
+    const user = userEvent.setup();
+    render(
+      <Input
+        id="expiry"
+        label="Expiry date"
+        value=""
+        placeholder="YYYY-MM-DD"
+        onChange={() => undefined}
+      />,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'Expiry date' });
+    expect(input.getAttribute('placeholder')).toBe('YYYY-MM-DD');
+    expect(floatingLabel('expiry').getAttribute('data-float')).toBe('resting');
+    await user.click(input);
+    expect(document.activeElement).toBe(input);
+    expect(input.closest('.vita-field')).toBeTruthy();
+  });
+
+  it('raises the label for a filled field and keeps the optional marker', () => {
+    render(
+      <Form markerMode="optional" aria-label="Pantry">
+        <Input
+          id="note"
+          label="Note"
+          value="Use soon"
+          onChange={() => undefined}
+        />
+      </Form>,
+    );
+
+    const label = floatingLabel('note');
+    expect(label.getAttribute('data-float')).toBe('raised');
+    expect(label.textContent).toContain('Note');
+    expect(label.textContent).toContain('(optional)');
+    expect(
+      screen.getByRole('textbox', { name: 'Note (optional)' }),
+    ).toBeTruthy();
+  });
+
+  it('keeps the required marker on the floating label', () => {
+    render(
+      <Form markerMode="required" aria-label="Recipe">
+        <Input
+          id="title"
+          label="Title"
+          value=""
+          required
+          onChange={() => undefined}
+        />
+      </Form>,
+    );
+
+    const label = floatingLabel('title');
+    expect(label.getAttribute('data-float')).toBe('resting');
+    expect(label.textContent).toContain('*');
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty(
+      'required',
+      true,
+    );
+  });
+
+  it('raises the label when the control is autofilled', async () => {
+    render(
+      <Field id="email" label="Email">
+        {(field) => <input {...field} defaultValue="" autoComplete="email" />}
+      </Field>,
+    );
+
+    const input = screen.getByRole('textbox', {
+      name: 'Email',
+    }) as HTMLInputElement;
+    expect(floatingLabel('email').getAttribute('data-float')).toBe('resting');
+    input.value = 'cook@example.com';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(await screen.findByDisplayValue('cook@example.com')).toBeTruthy();
+    await waitFor(() => {
+      expect(floatingLabel('email').getAttribute('data-float')).toBe('raised');
+    });
+  });
+
+  it('keeps the label raised for a date control that always shows content', () => {
+    render(
+      <Field id="day" label="Day" alwaysRaised>
+        {(field) => <input {...field} type="date" defaultValue="2026-12-28" />}
+      </Field>,
+    );
+
+    expect(floatingLabel('day').getAttribute('data-float')).toBe('raised');
+    expect(screen.getByLabelText('Day')).toBeTruthy();
+  });
+
+  it('hides a select placeholder until the label rises', async () => {
+    const user = userEvent.setup();
+    render(<EmptyLocationField />);
+
+    const button = screen.getByRole('button', { name: 'Location' });
+    expect(floatingLabel('empty-location').getAttribute('data-float')).toBe(
+      'resting',
+    );
+    expect(button.querySelector('.vita-field-placeholder')?.textContent).toBe(
+      'Choose a location',
+    );
+
+    await user.click(button);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Location' }));
+    await user.keyboard('{Enter}');
+    expect(floatingLabel('empty-location').getAttribute('data-float')).toBe(
+      'raised',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Location' }).textContent,
+    ).toContain('Pantry');
+  });
+
+  it('moves the description below the field so it does not sit on the label', () => {
+    render(
+      <Input
+        id="servings"
+        label="Servings"
+        value=""
+        description="A number or fraction, such as 1 1/2."
+        onChange={() => undefined}
+      />,
+    );
+
+    const field = document.getElementById('servings')?.closest('.vita-field');
+    const description = document.getElementById('servings-description');
+    expect(field).toBeTruthy();
+    expect(description).toBeTruthy();
+    if (field === undefined || field === null || description === null) {
+      throw new Error('Expected the servings field and its description.');
+    }
+    expect(
+      Boolean(
+        field.compareDocumentPosition(description) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
   });
 });
 
@@ -168,6 +338,14 @@ const locations: readonly SelectOption[] = [
   { value: 'fridge', label: 'Fridge' },
 ];
 
+function floatingLabel(id: string): HTMLElement {
+  const label = document.getElementById(`${id}-label`);
+  if (label === null) {
+    throw new Error(`Missing floating label for ${id}.`);
+  }
+  return label;
+}
+
 function NameField(): ReactElement {
   const [value, setValue] = useState('');
   return (
@@ -177,6 +355,7 @@ function NameField(): ReactElement {
       value={value}
       onChange={setValue}
       description="Shown on the recipe."
+      placeholder="Your name"
       required
       error={value === '' ? 'Name is required.' : undefined}
     />
@@ -193,6 +372,20 @@ function NoteField(): ReactElement {
       onChange={setValue}
       required
       error={value === '' ? 'Notes are required.' : undefined}
+    />
+  );
+}
+
+function EmptyLocationField(): ReactElement {
+  const [value, setValue] = useState('');
+  return (
+    <Select
+      id="empty-location"
+      label="Location"
+      value={value}
+      options={locations}
+      placeholder="Choose a location"
+      onChange={setValue}
     />
   );
 }

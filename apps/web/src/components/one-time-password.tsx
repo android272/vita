@@ -1,7 +1,8 @@
 'use client';
 
+import { Field, inputClassName } from '@vita/ui';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
-import { inputClassName, secondaryButtonClassName } from './form-controls';
+import { secondaryButtonClassName } from './form-controls';
 
 export interface OneTimePasswordProps {
   password: string;
@@ -18,7 +19,6 @@ export function OneTimePassword({
   accountLabel,
 }: OneTimePasswordProps): ReactElement {
   const inputId = useId();
-  const hintId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
 
@@ -45,23 +45,26 @@ export function OneTimePassword({
 
   return (
     <div className="rounded-lg border border-line bg-surface p-4">
-      <label htmlFor={inputId} className="text-sm font-medium">
-        Generated password for {accountLabel}
-      </label>
-      <p id={hintId} className="mt-1 text-sm leading-5 text-muted">
-        This password is shown once. Copy it now. Vita does not keep a copy and
-        cannot show it again.
-      </p>
-      <input
-        ref={inputRef}
+      <Field
         id={inputId}
-        readOnly
-        value={password}
-        aria-describedby={hintId}
-        spellCheck={false}
-        autoComplete="off"
-        className={inputClassName}
-      />
+        label={`Generated password for ${accountLabel}`}
+        description="This password is shown once. Copy it now. Vita does not keep a copy and cannot show it again."
+        filled
+        alwaysRaised
+      >
+        {(field) => (
+          <input
+            {...field}
+            ref={inputRef}
+            readOnly
+            value={password}
+            spellCheck={false}
+            autoComplete="off"
+            data-vita-control=""
+            className={inputClassName}
+          />
+        )}
+      </Field>
       <button
         type="button"
         className={`${secondaryButtonClassName} mt-3`}

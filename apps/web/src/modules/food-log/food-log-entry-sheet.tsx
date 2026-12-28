@@ -18,6 +18,7 @@ import {
   Sheet,
   Tabs,
   Textarea,
+  inputClassName,
 } from '@vita/ui';
 import {
   useEffect,
@@ -35,7 +36,7 @@ import {
   unitChoices,
 } from './food-log-display';
 
-const fieldClassName =
+const fileFieldClassName =
   'mt-1 min-h-[44px] w-full rounded-lg border border-line bg-surface px-3 text-base text-foreground';
 
 type EntrySource = 'recipe' | 'food' | 'free-text';
@@ -486,13 +487,15 @@ export function FoodLogEntrySheet({
             description="UTC time on the selected day."
             error={fieldErrors.time}
             required
+            alwaysRaised
           >
             {(field) => (
               <input
                 {...field}
                 type="time"
                 value={time}
-                className={fieldClassName}
+                data-vita-control=""
+                className={inputClassName}
                 onChange={(event) => {
                   setTime(event.target.value);
                   setFieldErrors((current) => ({
@@ -539,7 +542,7 @@ export function FoodLogEntrySheet({
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 disabled={pending}
-                className={fieldClassName}
+                className={fileFieldClassName}
                 onChange={(event) => {
                   choosePhoto(event.target.files?.[0] ?? null);
                 }}

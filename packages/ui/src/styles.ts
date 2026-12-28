@@ -39,7 +39,9 @@ export function iconButtonClasses(
 }
 
 export const inputClassName =
-  'mt-1 min-h-[44px] w-full rounded-lg border border-line bg-surface px-3 text-base text-foreground disabled:opacity-60';
+  'min-h-[52px] w-full rounded-lg border border-line bg-surface px-3 pb-2 pt-5 text-base text-foreground disabled:opacity-60';
+
+export const textareaClassName = `${inputClassName} min-h-[7.5rem] py-2 pt-6`;
 
 export const popupClassName =
   'absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-line bg-surface p-1 text-foreground';

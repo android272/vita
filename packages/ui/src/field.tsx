@@ -1,10 +1,30 @@
 'use client';
 
-import type { ReactElement } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react';
 import { CircleAlert } from 'lucide-react';
+import { classes } from './classes.js';
 import { useFormMarkerMode } from './form.js';
 import { Icon } from './icon.js';
-import { inputClassName } from './styles.js';
+import { inputClassName, textareaClassName } from './styles.js';
+
+const ALWAYS_RAISED_INPUT_TYPES = new Set([
+  'date',
+  'time',
+  'datetime-local',
+  'month',
+  'week',
+]);
+
+const FieldFloatContext = createContext(false);
 
 export interface FieldBindings {
   id: string;
@@ -20,15 +40,31 @@ export interface FieldProps {
   description?: string;
   error?: string;
   required?: boolean;
+  /** When set, skips DOM detection. Input and Textarea pass the current value. */
+  filled?: boolean;
+  /** Date, time, and other controls that always show content. */
+  alwaysRaised?: boolean;
+  kind?: 'single' | 'multiline';
   children: (field: FieldBindings) => ReactElement;
+}
+
+/**
+ * True when the floating label is raised because the field is focused,
+ * filled, autofilled, or always showing a value.
+ */
+export function useFieldLabelRaised(): boolean {
+  return useContext(FieldFloatContext);
 }
 
 /**
  * Label, description, and error for one control.
  * The accessible name is the label. Required controls set `aria-required`.
  * Visual markers follow the nearest form marker mode and never use danger
- * color. The description and error are tied to the control with
- * `aria-describedby`. This component does not write `localStorage`.
+ * color. The description and error sit below the field and are tied to the
+ * control with `aria-describedby`. The label floats: it rests inside an
+ * empty unfocused field and rises to the top edge when the field is
+ * focused, filled, or autofilled. This component does not write
+ * `localStorage`.
  */
 export function Field({
   id,
@@ -36,9 +72,17 @@ export function Field({
   description,
   error,
   required = false,
+  filled,
+  alwaysRaised = false,
+  kind = 'single',
   children,
 }: FieldProps): ReactElement {
   const markerMode = useFormMarkerMode();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [detected, setDetected] = useState({
+    filled: false,
+    alwaysRaised: false,
+  });
   const labelId = `${id}-label`;
   const descriptionId =
     description === undefined ? undefined : `${id}-description`;
@@ -47,28 +91,84 @@ export function Field({
     .filter((value): value is string => value !== undefined)
     .join(' ');
 
+  const syncFromDom = useCallback(() => {
+    const root = rootRef.current;
+    if (root === null) {
+      return;
+    }
+    const next = readControlFloatState(root);
+    setDetected((current) =>
+      current.filled === next.filled &&
+      current.alwaysRaised === next.alwaysRaised
+        ? current
+        : next,
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    syncFromDom();
+  }, [alwaysRaised, filled, syncFromDom]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (root === null) {
+      return;
+    }
+    const onSync = (): void => {
+      window.setTimeout(syncFromDom, 0);
+    };
+    root.addEventListener('change', onSync);
+    root.addEventListener('animationstart', onSync);
+    const timeoutId = window.setTimeout(onSync, 300);
+    return () => {
+      root.removeEventListener('change', onSync);
+      root.removeEventListener('animationstart', onSync);
+      window.clearTimeout(timeoutId);
+    };
+  }, [syncFromDom]);
+
+  const raised =
+    alwaysRaised || detected.alwaysRaised || filled === true || detected.filled;
+
   return (
     <div>
-      <label
-        id={labelId}
-        htmlFor={id}
-        className="text-sm font-medium text-foreground"
+      <div
+        ref={rootRef}
+        className={classes(
+          'vita-field relative pt-2',
+          kind === 'multiline' ? 'vita-field-multiline' : undefined,
+        )}
+        data-float={raised ? 'raised' : 'resting'}
+        onBlur={() => {
+          window.setTimeout(syncFromDom, 0);
+        }}
       >
-        {label}
-        <FieldMarker required={required} mode={markerMode} />
-      </label>
+        <FieldFloatContext.Provider value={raised}>
+          <div className="relative">
+            {children({
+              id,
+              required,
+              'aria-invalid': error === undefined ? undefined : true,
+              'aria-describedby': describedBy === '' ? undefined : describedBy,
+              'aria-required': required ? true : undefined,
+            })}
+            <label
+              id={labelId}
+              htmlFor={id}
+              data-float={raised ? 'raised' : 'resting'}
+              className={floatingLabelClassName(raised, kind)}
+            >
+              {label}
+              <FieldMarker required={required} mode={markerMode} />
+            </label>
+          </div>
+        </FieldFloatContext.Provider>
+      </div>
       {descriptionId === undefined ? null : (
         <p id={descriptionId} className="mt-1 text-sm leading-5 text-muted">
           {description}
         </p>
       )}
-      {children({
-        id,
-        required,
-        'aria-invalid': error === undefined ? undefined : true,
-        'aria-describedby': describedBy === '' ? undefined : describedBy,
-        'aria-required': required ? true : undefined,
-      })}
       {errorId === undefined || error === undefined ? null : (
         <FieldError id={errorId}>{error}</FieldError>
       )}
@@ -124,7 +224,8 @@ export interface InputProps {
  * Single-line text field. The parent owns the value.
  * Keyboard: the native input. Tab focuses it. Typing changes the value.
  * Empty is an empty string. `error` renders `FieldError` and sets `aria-invalid`.
- * The accessible name is the label.
+ * The accessible name is the label. An example placeholder appears only
+ * after the floating label has moved up.
  */
 export function Input({
   id,
@@ -151,10 +252,11 @@ export function Input({
       description={description}
       error={error}
       required={required}
+      filled={value !== ''}
     >
       {(field) => (
-        <input
-          {...field}
+        <FloatingInput
+          field={field}
           name={name}
           type={type}
           value={value}
@@ -165,10 +267,7 @@ export function Input({
           spellCheck={spellCheck}
           inputMode={inputMode}
           list={list}
-          className={inputClassName}
-          onChange={(event) => {
-            onChange(event.target.value);
-          }}
+          onChange={onChange}
         />
       )}
     </Field>
@@ -217,20 +316,19 @@ export function Textarea({
       description={description}
       error={error}
       required={required}
+      filled={value !== ''}
+      kind="multiline"
     >
       {(field) => (
-        <textarea
-          {...field}
+        <FloatingTextarea
+          field={field}
           name={name}
           rows={rows}
           value={value}
           disabled={disabled}
           placeholder={placeholder}
           maxLength={maxLength}
-          className={`${inputClassName} py-2`}
-          onChange={(event) => {
-            onChange(event.target.value);
-          }}
+          onChange={onChange}
         />
       )}
     </Field>
@@ -239,6 +337,92 @@ export function Textarea({
 
 export function fieldLabelId(id: string): string {
   return `${id}-label`;
+}
+
+function FloatingInput({
+  field,
+  name,
+  type,
+  value,
+  disabled,
+  autoComplete,
+  placeholder,
+  maxLength,
+  spellCheck,
+  inputMode,
+  list,
+  onChange,
+}: {
+  field: FieldBindings;
+  name?: string;
+  type: NonNullable<InputProps['type']>;
+  value: string;
+  disabled: boolean;
+  autoComplete?: string;
+  placeholder?: string;
+  maxLength?: number;
+  spellCheck?: boolean;
+  inputMode?: InputProps['inputMode'];
+  list?: string;
+  onChange: (value: string) => void;
+}): ReactElement {
+  return (
+    <input
+      {...field}
+      name={name}
+      type={type}
+      value={value}
+      disabled={disabled}
+      autoComplete={autoComplete}
+      placeholder={placeholder}
+      maxLength={maxLength}
+      spellCheck={spellCheck}
+      inputMode={inputMode}
+      list={list}
+      data-vita-control=""
+      className={inputClassName}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+    />
+  );
+}
+
+function FloatingTextarea({
+  field,
+  name,
+  rows,
+  value,
+  disabled,
+  placeholder,
+  maxLength,
+  onChange,
+}: {
+  field: FieldBindings;
+  name?: string;
+  rows: number;
+  value: string;
+  disabled: boolean;
+  placeholder?: string;
+  maxLength?: number;
+  onChange: (value: string) => void;
+}): ReactElement {
+  return (
+    <textarea
+      {...field}
+      name={name}
+      rows={rows}
+      value={value}
+      disabled={disabled}
+      placeholder={placeholder}
+      maxLength={maxLength}
+      data-vita-control=""
+      className={textareaClassName}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+    />
+  );
 }
 
 function FieldMarker({
@@ -260,4 +444,89 @@ function FieldMarker({
     return <span className="text-muted"> (optional)</span>;
   }
   return null;
+}
+
+function floatingLabelClassName(
+  raised: boolean,
+  kind: 'single' | 'multiline',
+): string {
+  return classes(
+    'pointer-events-none absolute left-3 z-10 max-w-[calc(100%-1.5rem)] truncate bg-surface px-1 font-medium text-muted',
+    'motion-safe:transition-[top,transform,font-size,color] motion-safe:duration-150',
+    raised
+      ? 'top-0 -translate-y-1/2 text-xs'
+      : kind === 'multiline'
+        ? 'top-4 translate-y-0 text-base'
+        : 'top-1/2 -translate-y-1/2 text-base',
+  );
+}
+
+function readControlFloatState(root: HTMLElement): {
+  filled: boolean;
+  alwaysRaised: boolean;
+} {
+  const control = findFloatControl(root);
+  if (control === null) {
+    return { filled: false, alwaysRaised: false };
+  }
+  if (control.dataset.float === 'always') {
+    return { filled: true, alwaysRaised: true };
+  }
+  if (control instanceof HTMLInputElement) {
+    if (ALWAYS_RAISED_INPUT_TYPES.has(control.type)) {
+      return { filled: true, alwaysRaised: true };
+    }
+    return {
+      filled: control.value !== '' || isAutofilled(control),
+      alwaysRaised: false,
+    };
+  }
+  if (control instanceof HTMLTextAreaElement) {
+    return { filled: control.value !== '', alwaysRaised: false };
+  }
+  if (control instanceof HTMLSelectElement) {
+    return {
+      filled: control.value !== '' || control.selectedIndex >= 0,
+      alwaysRaised: control.options.length > 0,
+    };
+  }
+  if (control instanceof HTMLButtonElement) {
+    if (control.dataset.filled === 'true') {
+      return { filled: true, alwaysRaised: false };
+    }
+    return { filled: false, alwaysRaised: false };
+  }
+  return { filled: false, alwaysRaised: false };
+}
+
+function findFloatControl(root: HTMLElement): HTMLElement | null {
+  const preferred = root.querySelector<HTMLElement>('[data-vita-control]');
+  if (preferred !== null) {
+    return preferred;
+  }
+  const input = root.querySelector<HTMLElement>(
+    'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"])',
+  );
+  if (input !== null) {
+    return input;
+  }
+  const textarea = root.querySelector('textarea');
+  if (textarea !== null) {
+    return textarea;
+  }
+  const select = root.querySelector('select');
+  if (select !== null) {
+    return select;
+  }
+  return root.querySelector('button[aria-haspopup="listbox"]');
+}
+
+function isAutofilled(
+  control: HTMLInputElement | HTMLTextAreaElement,
+): boolean {
+  try {
+    return control.matches(':-webkit-autofill') || control.matches(':autofill');
+  } catch {
+    return false;
+  }
 }
