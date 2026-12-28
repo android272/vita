@@ -91,6 +91,46 @@ export function scaleIngredientRecord(
   };
 }
 
+/** One ingredient line after accessible sub-recipes have been expanded. */
+export interface ExpandedRecipeIngredient {
+  readonly id: string;
+  readonly name: string;
+  readonly foodId: string | null;
+  readonly quantity: string;
+  readonly unit: string;
+}
+
+/**
+ * Flatten a hydrated recipe into the lines shopping and pantry use.
+ * An expanded sub-recipe is replaced by its already scaled ingredients,
+ * including nested sub-recipes. The link line itself is omitted. An
+ * inaccessible sub-recipe contributes nothing: the stored name is not
+ * added as a line, and the linked recipe's ingredients are not included.
+ */
+export function flattenExpandedIngredients(
+  ingredients: readonly RecipeIngredientRecord[],
+): ExpandedRecipeIngredient[] {
+  const flat: ExpandedRecipeIngredient[] = [];
+  for (const ingredient of ingredients) {
+    if (ingredient.subRecipeId === null) {
+      flat.push({
+        id: ingredient.id,
+        name: ingredient.name,
+        foodId: ingredient.foodId,
+        quantity: ingredient.quantity,
+        unit: ingredient.unit,
+      });
+      continue;
+    }
+    const nested = ingredient.subRecipe;
+    if (nested === undefined || nested === null) {
+      continue;
+    }
+    flat.push(...flattenExpandedIngredients(nested.ingredients));
+  }
+  return flat;
+}
+
 export function collectSubRecipeIds(
   recipe: Pick<RecipeRecord, 'ingredients'>,
 ): string[] {

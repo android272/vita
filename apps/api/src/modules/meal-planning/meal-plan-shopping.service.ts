@@ -10,6 +10,7 @@ import { FoodService } from '../../catalog/food.service.js';
 import { PantryService } from '../pantry/pantry.service.js';
 import { RecipeNotFoundError } from '../recipes/recipe.error.js';
 import { RECIPES_MODULE_ID } from '../recipes/recipe.js';
+import { flattenExpandedIngredients } from '../recipes/recipe-sub-recipe.js';
 import { RecipeService } from '../recipes/recipe.service.js';
 import { shoppingNameKey } from '../shopping/shopping.js';
 import type { ShoppingItemRecord } from '../shopping/shopping.js';
@@ -157,12 +158,14 @@ export class MealPlanShoppingService {
         meals.push({
           recipeServings: recipe.servings,
           plannedServings: entry.servings,
-          ingredients: recipe.ingredients.map((ingredient) => ({
-            foodId: ingredient.foodId,
-            name: ingredient.name,
-            quantity: ingredient.quantity,
-            unit: ingredient.unit,
-          })),
+          ingredients: flattenExpandedIngredients(recipe.ingredients).map(
+            (ingredient) => ({
+              foodId: ingredient.foodId,
+              name: ingredient.name,
+              quantity: ingredient.quantity,
+              unit: ingredient.unit,
+            }),
+          ),
         });
       } catch (error: unknown) {
         if (error instanceof RecipeNotFoundError) {
