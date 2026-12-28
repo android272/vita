@@ -925,29 +925,22 @@ function RecipeTimeline({
 }): ReactElement {
   const connected = timeEntries.length > 0;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <LastCooked lastCookedAt={lastCookedAt} />
       <ol aria-label="Times and servings" className="flex flex-col">
-        {timeEntries.map((entry, index) => (
+        {timeEntries.map((entry) => (
           <TimelineItem
             key={entry.key}
             icon={Hourglass}
             label={entry.label}
             connected={connected}
-            first={index === 0}
           >
             <p className="text-lg leading-none font-medium">
               {formatDuration(entry.minutes)}
             </p>
           </TimelineItem>
         ))}
-        <TimelineItem
-          icon={Utensils}
-          label="Servings"
-          connected={connected}
-          first={!connected}
-          last
-        >
+        <TimelineItem icon={Utensils} label="Servings" last>
           <ServingsStepper
             servingsText={servingsText}
             servingsError={servingsError}
@@ -1042,44 +1035,36 @@ function TimelineItem({
   icon,
   label,
   connected = false,
-  first = false,
   last = false,
   children,
 }: {
   icon: LucideIcon;
   label: string;
   connected?: boolean;
-  first?: boolean;
   last?: boolean;
   children: ReactNode;
 }): ReactElement {
   return (
-    <li className={`flex gap-3 ${last ? '' : 'pb-4'}`}>
-      <div className="flex w-10 shrink-0 flex-col items-center self-stretch">
-        <TimelineConnector show={connected && !first} />
+    <li className="flex gap-3">
+      <div className="flex w-10 shrink-0 flex-col items-center">
         <span className="flex size-10 items-center justify-center rounded-full bg-foreground text-background">
           <Icon icon={icon} size={20} />
         </span>
-        <TimelineConnector show={connected && !last} />
+        {connected && !last ? (
+          <span
+            aria-hidden="true"
+            data-timeline-connector=""
+            className="w-px flex-1 bg-line"
+          />
+        ) : null}
       </div>
-      <div className="flex min-h-10 min-w-0 flex-1 flex-col justify-center gap-0.5">
+      <div
+        className={`flex min-h-10 min-w-0 flex-1 flex-col justify-center gap-0.5 ${last ? '' : 'pb-4'}`}
+      >
         <p className="text-sm leading-none text-muted">{label}</p>
         {children}
       </div>
     </li>
-  );
-}
-
-function TimelineConnector({ show }: { show: boolean }): ReactElement {
-  if (!show) {
-    return <span aria-hidden="true" className="flex-1" />;
-  }
-  return (
-    <span
-      aria-hidden="true"
-      data-timeline-connector=""
-      className="w-px min-h-2 flex-1 bg-line"
-    />
   );
 }
 
