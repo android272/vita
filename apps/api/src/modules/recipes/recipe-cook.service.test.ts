@@ -124,6 +124,51 @@ describe('RecipeCookService', () => {
     });
   });
 
+  it('deducts expanded sub-recipe ingredients and skips an inaccessible link', async () => {
+    const seen: Array<{ name: string; quantity: string; unit: string }> = [];
+    const service = new RecipeCookService(
+      {
+        get: async () => pieWithSubRecipes(),
+      } as unknown as RecipeService,
+      {
+        previewRecipeDeduction: async (
+          _householdId: string,
+          request: {
+            ingredients: Array<{
+              name: string;
+              quantity: string;
+              unit: string;
+            }>;
+          },
+        ) => {
+          seen.push(
+            ...request.ingredients.map((ingredient) => ({
+              name: ingredient.name,
+              quantity: ingredient.quantity,
+              unit: ingredient.unit,
+            })),
+          );
+          return plan;
+        },
+      } as unknown as PantryService,
+    );
+
+    await service.cook(
+      { householdId: 'home' },
+      'pie-1',
+      { servings: '4', mode: 'preview', createFoodLog: false },
+      { userId: 'cook', householdId: 'home' },
+    );
+
+    expect(seen).toEqual([
+      { name: 'flour', quantity: '0.5', unit: 'cup' },
+      { name: 'butter', quantity: '0.25', unit: 'cup' },
+      { name: 'filling', quantity: '2', unit: 'cup' },
+    ]);
+    expect(seen.map((line) => line.name)).not.toContain('Pie crust');
+    expect(seen.map((line) => line.name)).not.toContain('Secret crust');
+  });
+
   it('refuses a Food Log entry on preview', async () => {
     const service = new RecipeCookService(recipes([]), pantry([]), foodLog([]));
     await expect(
@@ -136,6 +181,103 @@ describe('RecipeCookService', () => {
     ).rejects.toBeInstanceOf(RecipeInputError);
   });
 });
+
+function pieWithSubRecipes(): RecipeRecord {
+  return {
+    ...recipe,
+    id: 'pie-1',
+    title: 'Pot pie',
+    ingredients: [
+      {
+        id: 'crust-link',
+        position: 0,
+        quantity: '0.5',
+        quantityDisplay: '1/2',
+        quantityFormat: 'fraction',
+        quantityNumerator: '1',
+        quantityDenominator: '2',
+        unit: 'batch',
+        foodId: null,
+        subRecipeId: 'crust',
+        name: 'Pie crust',
+        note: null,
+        subRecipe: {
+          id: 'crust',
+          title: 'Pie crust',
+          servings: '2',
+          prepMinutes: null,
+          cookMinutes: null,
+          scale: '0.5',
+          ingredients: [
+            {
+              id: 'flour',
+              position: 0,
+              quantity: '0.5',
+              quantityDisplay: '1/2',
+              quantityFormat: 'fraction',
+              quantityNumerator: '1',
+              quantityDenominator: '2',
+              unit: 'cup',
+              foodId: 'food-flour',
+              subRecipeId: null,
+              subRecipe: null,
+              name: 'flour',
+              note: null,
+            },
+            {
+              id: 'butter',
+              position: 1,
+              quantity: '0.25',
+              quantityDisplay: '1/4',
+              quantityFormat: 'fraction',
+              quantityNumerator: '1',
+              quantityDenominator: '4',
+              unit: 'cup',
+              foodId: 'food-butter',
+              subRecipeId: null,
+              subRecipe: null,
+              name: 'butter',
+              note: null,
+            },
+          ],
+          steps: [],
+          ingredientHeadings: [],
+          stepHeadings: [],
+        },
+      },
+      {
+        id: 'filling',
+        position: 1,
+        quantity: '2',
+        quantityDisplay: '2',
+        quantityFormat: 'decimal',
+        quantityNumerator: '2',
+        quantityDenominator: '1',
+        unit: 'cup',
+        foodId: null,
+        subRecipeId: null,
+        subRecipe: null,
+        name: 'filling',
+        note: null,
+      },
+      {
+        id: 'secret-link',
+        position: 2,
+        quantity: '1',
+        quantityDisplay: '1',
+        quantityFormat: 'decimal',
+        quantityNumerator: '1',
+        quantityDenominator: '1',
+        unit: 'batch',
+        foodId: null,
+        subRecipeId: 'secret',
+        subRecipe: null,
+        name: 'Secret crust',
+        note: null,
+      },
+    ],
+  };
+}
 
 function recipes(calls: string[]): RecipeService {
   return {

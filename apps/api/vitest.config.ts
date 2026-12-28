@@ -45,6 +45,7 @@ export default defineConfig({
       'test/notifications.e2e-spec.ts',
       'test/recipe-cook.e2e-spec.ts',
       'test/recipe-sub-recipes.e2e-spec.ts',
+      'test/recipe-sub-recipe-use.e2e-spec.ts',
     ],
   },
 });

@@ -5,6 +5,7 @@ import { PantryService } from '../pantry/pantry.service.js';
 import type { RecipeDeductionRequest } from '../pantry/pantry-recipe-deduction.js';
 import { RecipeInputError } from './recipe.error.js';
 import type { RecipeRecord, RecipeScopeInput } from './recipe.js';
+import { flattenExpandedIngredients } from './recipe-sub-recipe.js';
 import { RecipeService } from './recipe.service.js';
 
 export interface RecipeCookActor {
@@ -105,13 +106,15 @@ function deductionRequest(
     moduleId: recipe.moduleId,
     servings,
     recipeServings: recipe.servings,
-    ingredients: recipe.ingredients.map((ingredient) => ({
-      ingredientId: ingredient.id,
-      name: ingredient.name,
-      foodId: ingredient.foodId,
-      quantity: ingredient.quantity,
-      unit: ingredient.unit,
-    })),
+    ingredients: flattenExpandedIngredients(recipe.ingredients).map(
+      (ingredient) => ({
+        ingredientId: ingredient.id,
+        name: ingredient.name,
+        foodId: ingredient.foodId,
+        quantity: ingredient.quantity,
+        unit: ingredient.unit,
+      }),
+    ),
   };
 }
 

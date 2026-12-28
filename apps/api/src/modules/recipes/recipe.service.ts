@@ -666,7 +666,9 @@ export class RecipeService {
             scope,
             scaled,
             actorUserId,
-            scale,
+            // Nested lines are already scaled to this use, so the next
+            // level multiplies only by its own batch or serving amount.
+            '1',
             depth + 1,
             nextVisiting,
           ),
