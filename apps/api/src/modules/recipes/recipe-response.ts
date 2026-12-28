@@ -47,6 +47,8 @@ export function toRecipeResponse(
       name: heading.name,
     })),
     createdById: recipe.createdById,
+    lastCookedAt:
+      recipe.lastCookedAt === null ? null : recipe.lastCookedAt.toISOString(),
     createdAt: recipe.createdAt.toISOString(),
     updatedAt: recipe.updatedAt.toISOString(),
   };

@@ -19,7 +19,7 @@ import {
   SectionHeader,
   Select,
 } from '@vita/ui';
-import { BookOpen, Minus, Pencil, Plus } from 'lucide-react';
+import { BookOpen, Calendar, Minus, Pencil, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState, type ReactElement } from 'react';
 import { ModuleAvailability } from '../../components/module-screen';
@@ -30,6 +30,7 @@ import { usePageTitle } from '../../lib/page-title';
 import { useModuleWorkspace } from '../../lib/use-module-workspace';
 import {
   formatDuration,
+  formatLastCooked,
   formatServings,
   httpUrl,
   partialNutritionNote,
@@ -373,6 +374,7 @@ function RecipeBody({
         <TimeItem label="Cook" minutes={recipe.cookMinutes} />
         <TimeItem label="Total" minutes={minutes} />
       </dl>
+      <LastCooked lastCookedAt={recipe.lastCookedAt} />
       {recipe.tags.length === 0 ? null : (
         <ul aria-label="Tags" className="flex flex-wrap gap-2">
           {recipe.tags.map((tag) => (
@@ -912,6 +914,25 @@ function TimeItem({
       <dt className="text-sm text-muted">{label}</dt>
       <dd className="text-lg font-medium">{formatDuration(minutes)}</dd>
     </div>
+  );
+}
+
+function LastCooked({
+  lastCookedAt,
+}: {
+  lastCookedAt: string | null;
+}): ReactElement | null {
+  if (lastCookedAt === null) {
+    return null;
+  }
+  return (
+    <p className="flex items-center gap-2 text-muted">
+      <Icon icon={Calendar} size={20} />
+      <span>
+        Last cooked{' '}
+        <time dateTime={lastCookedAt}>{formatLastCooked(lastCookedAt)}</time>
+      </span>
+    </p>
   );
 }
 

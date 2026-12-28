@@ -151,6 +151,8 @@ export interface RecipeRecord {
   visibility: 'HOUSEHOLD' | 'PRIVATE' | 'SELECTED_USERS';
   privacyControllerUserId: string | null;
   sensitivity: 'STANDARD' | 'SENSITIVE';
+  /** When this recipe was last cooked. Null until a cook is recorded. */
+  lastCookedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

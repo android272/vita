@@ -136,6 +136,18 @@ export function subRecipeTimeParts(
   return parts;
 }
 
+/** Format a stored cook timestamp in the viewer's local time zone. */
+export function formatLastCooked(iso: string): string {
+  const cookedAt = new Date(iso);
+  if (Number.isNaN(cookedAt.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(cookedAt);
+}
+
 export function formatDuration(minutes: number | null): string {
   if (minutes === null || !Number.isInteger(minutes) || minutes < 0) {
     return 'Not set';

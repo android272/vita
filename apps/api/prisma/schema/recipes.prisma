@@ -44,6 +44,9 @@ model Recipe {
   privacyControllerUserId String? @db.Uuid
   /// Record-level Standard or Sensitive. Users may raise; they cannot go below the module mandatory level.
   sensitivity  RecordSensitivity  @default(STANDARD)
+  /// When this recipe was last cooked. Null until a cook is recorded.
+  /// Recording a cook does not change content or content-edit attribution.
+  lastCookedAt DateTime?          @db.Timestamptz(6)
   createdAt    DateTime           @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime           @updatedAt @db.Timestamptz(6)
   deletedAt    DateTime?          @db.Timestamptz(6)

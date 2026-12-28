@@ -114,6 +114,7 @@ function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
     ingredientHeadings: [],
     stepHeadings: [],
     createdById: null,
+    lastCookedAt: null,
     createdAt: '2026-12-21T00:00:00.000Z',
     updatedAt: '2026-12-21T00:00:00.000Z',
     ...overrides,

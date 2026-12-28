@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ModulesContext } from '../../components/modules-context';
 import { stubApiClient } from '../../test/stub-api-client';
 import { RecipeDetailScreen } from './recipe-detail';
+import { formatLastCooked } from './recipe-display';
 import { RecipesScreen } from './recipe-list';
 
 const navigation = vi.hoisted(() => ({
@@ -140,6 +141,7 @@ function recipe(overrides: Partial<RecipeResponse> = {}): RecipeResponse {
     ingredientHeadings: [],
     stepHeadings: [],
     createdById: null,
+    lastCookedAt: null,
     createdAt: '2026-12-21T00:00:00.000Z',
     updatedAt: '2026-12-21T00:00:00.000Z',
     ...overrides,
@@ -379,6 +381,50 @@ describe('recipe detail', () => {
     expect(screen.getByText('50 kcal')).toBeTruthy();
     expect(screen.getByText('400 kcal')).toBeTruthy();
     expect(screen.getByText('Showing amounts for 8 servings.')).toBeTruthy();
+  });
+
+  it('hides last cooked when the recipe has never been cooked', async () => {
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe(),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Weeknight chili' }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Last cooked/)).toBeNull();
+    expect(screen.getByText('Prep')).toBeTruthy();
+    expect(screen.getByText('Cook')).toBeTruthy();
+    expect(screen.getByText('Prep').closest('dl')?.textContent).toContain(
+      'Total',
+    );
+  });
+
+  it('shows last cooked with a calendar icon, separate from prep and cook times', async () => {
+    const lastCookedAt = '2026-12-20T18:30:00.000Z';
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe({ lastCookedAt }),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Weeknight chili' }),
+    ).toBeTruthy();
+    const cooked = screen.getByText(/Last cooked/).closest('p');
+    expect(cooked?.textContent).toContain(formatLastCooked(lastCookedAt));
+    const time = cooked?.querySelector('time');
+    expect(time?.getAttribute('dateTime')).toBe(lastCookedAt);
+    expect(cooked?.querySelector('[aria-hidden="true"]')).toBeTruthy();
+    const times = screen.getByText('Prep').closest('dl');
+    expect(times?.textContent).not.toContain('Last cooked');
   });
 
   it('shows pretty fractions in view and scales 1/3 exactly', async () => {

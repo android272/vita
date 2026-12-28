@@ -420,6 +420,7 @@ export {
   type RecipeIngredientInput,
   type RecipePhoto,
   type RecipeQuantityFormat,
+  type RecipeRecordCookedRequest,
   type RecipeResponse,
   type RecipeStepInput,
   type RecipeStepResponse,

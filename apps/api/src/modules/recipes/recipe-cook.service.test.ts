@@ -44,6 +44,7 @@ const recipe: RecipeRecord = {
   visibility: 'HOUSEHOLD',
   privacyControllerUserId: 'cook',
   sensitivity: 'STANDARD',
+  lastCookedAt: null,
   createdAt: new Date('2026-12-01T00:00:00.000Z'),
   updatedAt: new Date('2026-12-01T00:00:00.000Z'),
 };
@@ -115,7 +116,7 @@ describe('RecipeCookService', () => {
       { userId: 'cook', householdId: 'home' },
     );
 
-    expect(calls).toEqual(['get', 'apply', 'food-log']);
+    expect(calls).toEqual(['get', 'apply', 'record-cooked', 'food-log']);
     expect(applied.applied).toBe(true);
     expect(applied.foodLogEntry).toMatchObject({
       id: 'log-1',
@@ -283,6 +284,10 @@ function recipes(calls: string[]): RecipeService {
   return {
     get: async () => {
       calls.push('get');
+      return recipe;
+    },
+    recordCooked: async () => {
+      calls.push('record-cooked');
       return recipe;
     },
   } as unknown as RecipeService;

@@ -7,6 +7,7 @@ import {
   parseNutritionQuery,
   parseRecipeId,
   parseRecipeSearch,
+  parseRecordCooked,
   parseUpdateRecipe,
 } from './recipe-body.js';
 import { normalizeRecipeDraft } from './recipe-validation.js';
@@ -255,6 +256,28 @@ describe('recipe request validation', () => {
     expect(() =>
       parseCookRecipe({ servings: '2', mode: 'preview', confirm: true }),
     ).toThrow(/do not agree/);
+  });
+
+  it('defaults a recorded cook to now and accepts a past timestamp', () => {
+    expect(parseRecordCooked(undefined)).toEqual({});
+    expect(parseRecordCooked({})).toEqual({});
+    const past = '2026-12-20T18:30:00.000Z';
+    expect(parseRecordCooked({ cookedAt: past }).cookedAt?.toISOString()).toBe(
+      past,
+    );
+    expect(() => parseRecordCooked({ cookedAt: 'soon' })).toThrow(/ISO-8601/);
+    expect(() =>
+      parseRecordCooked({ cookedAt: '2999-01-01T00:00:00.000Z' }),
+    ).toThrow(/future/);
+    expect(() => parseRecordCooked({ lastCookedAt: past })).toThrow(
+      /outside the request/,
+    );
+    expect(() =>
+      parseCreateRecipe({ title: 'Soup', servings: 1, lastCookedAt: past }),
+    ).toThrow(/outside the request/);
+    expect(() => parseUpdateRecipe({ lastCookedAt: past })).toThrow(
+      /outside the request/,
+    );
   });
 
   it('requires a UUID recipe id', () => {
