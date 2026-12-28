@@ -255,6 +255,12 @@ function photoStore(initial: RecipeRecord): {
       state.removed = true;
       return Promise.resolve(true);
     },
+    findActiveSubRecipeParents() {
+      return Promise.resolve([]);
+    },
+    listSubRecipeIds() {
+      return Promise.resolve([]);
+    },
   } as unknown as RecipeRepository;
   return state;
 }

@@ -44,6 +44,7 @@ export default defineConfig({
       'test/record-sensitivity.e2e-spec.ts',
       'test/notifications.e2e-spec.ts',
       'test/recipe-cook.e2e-spec.ts',
+      'test/recipe-sub-recipes.e2e-spec.ts',
     ],
   },
 });

@@ -31,6 +31,7 @@ const recipe: RecipeRecord = {
       quantityDenominator: '1',
       unit: 'cup',
       foodId: 'food-1',
+      subRecipeId: null,
       name: 'broth',
       note: null,
     },

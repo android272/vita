@@ -78,6 +78,39 @@ describe('recipe form state', () => {
     expect(valid.input.unitSystem).toBeNull();
   });
 
+  it('keeps a sub-recipe link and accepts batch or serving units', () => {
+    const blank = emptyRecipeForm();
+    const ingredient = blank.ingredients[0];
+    if (ingredient === undefined || 'kind' in ingredient) {
+      throw new Error('Expected a blank ingredient row.');
+    }
+    const valid = validateRecipeForm({
+      ...blank,
+      title: 'Pot pie',
+      servings: '4',
+      ingredients: [
+        {
+          ...ingredient,
+          quantity: '1/2',
+          unit: 'batch',
+          name: 'Pie crust',
+          foodId: null,
+          subRecipeId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+        },
+      ],
+    });
+    expect(valid.ok).toBe(true);
+    if (!valid.ok) {
+      return;
+    }
+    expect(valid.input.ingredients[0]).toMatchObject({
+      quantity: '1/2',
+      unit: 'batch',
+      subRecipeId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      name: 'Pie crust',
+    });
+  });
+
   it('rejects a duplicated tag', () => {
     const form = emptyRecipeForm();
     const result = validateRecipeForm({
@@ -161,6 +194,7 @@ describe('recipe form state', () => {
       quantity: '3/4',
       unit: 'tsp',
       foodId: null,
+      subRecipeId: null,
       name: 'salt',
       note: '',
     };
@@ -259,6 +293,7 @@ describe('recipe form state', () => {
       quantity: '3/4',
       unit: 'tsp',
       foodId: null,
+      subRecipeId: null,
       name: 'salt',
       note: '',
     };

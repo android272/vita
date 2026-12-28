@@ -5,6 +5,16 @@ export class RecipeInputError extends Error {
   }
 }
 
+/** A recipe cannot be deleted while another active recipe uses it as a sub-recipe. */
+export class RecipeInUseError extends Error {
+  constructor() {
+    super(
+      'This recipe is used as a sub-recipe and cannot be deleted until those links are removed.',
+    );
+    this.name = 'RecipeInUseError';
+  }
+}
+
 export class RecipeNotFoundError extends Error {
   constructor() {
     super('Recipe was not found.');

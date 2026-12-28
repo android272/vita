@@ -14,6 +14,10 @@ import type {
   RecipeUnitSystem,
   RecipeUpdate,
 } from './recipe.js';
+import {
+  canonicalSubRecipeUnit,
+  isSubRecipeUnit,
+} from './recipe-sub-recipe.js';
 
 const TITLE_MAX = 200;
 const DESCRIPTION_MAX = 8000;
@@ -181,6 +185,36 @@ export function readUnit(value: unknown): string {
   if (unit === null) {
     throw new RecipeInputError(
       'Ingredient unit must be a unit from the units package.',
+    );
+  }
+  return unit;
+}
+
+export function readIngredientUnit(
+  value: unknown,
+  subRecipeId: string | null,
+): string {
+  if (subRecipeId === null) {
+    const unit = readUnit(value);
+    if (
+      isSubRecipeUnit(unit) ||
+      canonicalSubRecipeUnit(String(value)) !== null
+    ) {
+      throw new RecipeInputError(
+        'Batch and serving units are only used for a sub-recipe ingredient.',
+      );
+    }
+    return unit;
+  }
+  if (typeof value !== 'string' || hasControlCharacter(value)) {
+    throw new RecipeInputError(
+      'A sub-recipe ingredient must use batch or serving.',
+    );
+  }
+  const unit = canonicalSubRecipeUnit(value);
+  if (unit === null) {
+    throw new RecipeInputError(
+      'A sub-recipe ingredient must use batch or serving.',
     );
   }
   return unit;
@@ -360,12 +394,16 @@ function readIngredient(value: unknown): RecipeIngredientDraft {
   const record = requireRecord(value, 'Ingredient must be a JSON object.');
   rejectOutsideFields(
     record,
-    ['quantity', 'unit', 'foodId', 'name', 'note'],
+    ['quantity', 'unit', 'foodId', 'subRecipeId', 'name', 'note'],
     'Ingredient',
   );
+  const foodId = readFoodId(record.foodId);
+  const subRecipeId = readSubRecipeId(record.subRecipeId);
+  assertIngredientLink(foodId, subRecipeId);
   return ingredientDraftFromAmount(readIngredientAmount(record.quantity), {
-    unit: readUnit(record.unit),
-    foodId: readFoodId(record.foodId),
+    unit: readIngredientUnit(record.unit, subRecipeId),
+    foodId,
+    subRecipeId,
     name: readRequiredText(record.name, 'Ingredient name', NAME_MAX),
     note: readOptionalText(record.note, 'Ingredient note', NOTE_MAX),
   });
@@ -375,9 +413,13 @@ function normalizeIngredientDraft(
   ingredient: RecipeIngredientDraft,
 ): RecipeIngredientDraft {
   const source = ingredient.quantityDisplay ?? ingredient.quantity;
+  const foodId = readFoodId(ingredient.foodId);
+  const subRecipeId = readSubRecipeId(ingredient.subRecipeId);
+  assertIngredientLink(foodId, subRecipeId);
   return ingredientDraftFromAmount(readIngredientAmount(source), {
-    unit: readUnit(ingredient.unit),
-    foodId: readFoodId(ingredient.foodId),
+    unit: readIngredientUnit(ingredient.unit, subRecipeId),
+    foodId,
+    subRecipeId,
     name: readRequiredText(ingredient.name, 'Ingredient name', NAME_MAX),
     note: readOptionalText(ingredient.note, 'Ingredient note', NOTE_MAX),
   });
@@ -388,6 +430,7 @@ function ingredientDraftFromAmount(
   rest: {
     unit: string;
     foodId: string | null;
+    subRecipeId: string | null;
     name: string;
     note: string | null;
   },
@@ -400,6 +443,7 @@ function ingredientDraftFromAmount(
     quantityDenominator: amount.denominator,
     unit: rest.unit,
     foodId: rest.foodId,
+    subRecipeId: rest.subRecipeId,
     name: rest.name,
     note: rest.note,
   };
@@ -454,6 +498,27 @@ function readFoodId(value: unknown): string | null {
     throw new RecipeInputError('Ingredient food id must be a UUID.');
   }
   return value.toLowerCase();
+}
+
+function readSubRecipeId(value: unknown): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== 'string' || !FOOD_ID.test(value)) {
+    throw new RecipeInputError('Sub-recipe id must be a UUID.');
+  }
+  return value.toLowerCase();
+}
+
+function assertIngredientLink(
+  foodId: string | null,
+  subRecipeId: string | null,
+): void {
+  if (foodId !== null && subRecipeId !== null) {
+    throw new RecipeInputError(
+      'An ingredient cannot link both a food and a sub-recipe.',
+    );
+  }
 }
 
 function readPositiveDecimal(value: unknown, label: string): string {

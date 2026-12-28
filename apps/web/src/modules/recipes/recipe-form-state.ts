@@ -35,6 +35,7 @@ export interface IngredientFormRow {
   quantity: string;
   unit: string;
   foodId: string | null;
+  subRecipeId: string | null;
   name: string;
   note: string;
 }
@@ -153,6 +154,7 @@ export function recipeFormFromResponse(
           ),
           unit: ingredient.unit,
           foodId: ingredient.foodId,
+          subRecipeId: ingredient.subRecipeId ?? null,
           name: ingredient.name,
           note: ingredient.note ?? '',
         })),
@@ -181,6 +183,7 @@ export function blankIngredient(): IngredientFormRow {
     quantity: '',
     unit: DEFAULT_INGREDIENT_UNIT,
     foodId: null,
+    subRecipeId: null,
     name: '',
     note: '',
   };
@@ -210,7 +213,8 @@ export function ingredientIsBlank(row: IngredientFormRow): boolean {
     ingredientUnitIsBlank(row.unit) &&
     row.name.trim() === '' &&
     row.note.trim() === '' &&
-    row.foodId === null
+    row.foodId === null &&
+    row.subRecipeId === null
   );
 }
 
@@ -329,10 +333,32 @@ export function recipeUnitOptions(): { value: string; label: string }[] {
   }));
 }
 
+const SUB_RECIPE_UNITS = [
+  { value: 'batch', label: 'batch' },
+  { value: 'serving', label: 'serving' },
+] as const;
+
+export function isSubRecipeUnit(unit: string): boolean {
+  const key = unit.trim().toLowerCase();
+  return (
+    key === 'batch' ||
+    key === 'batches' ||
+    key === 'serving' ||
+    key === 'servings'
+  );
+}
+
 export function unitOptionsFor(
   unit: string,
 ): { value: string; label: string }[] {
   const options = recipeUnitOptions();
+  if (isSubRecipeUnit(unit)) {
+    for (const option of SUB_RECIPE_UNITS) {
+      if (!options.some((entry) => entry.value === option.value)) {
+        options.push(option);
+      }
+    }
+  }
   if (unit !== '' && !options.some((option) => option.value === unit)) {
     options.push({ value: unit, label: `${unit} (not a supported unit)` });
   }
@@ -468,6 +494,14 @@ export function validateRecipeForm(
     let unit = '';
     if (row.unit.trim() === '') {
       fieldErrors.unit = 'Choose a unit.';
+    } else if (row.subRecipeId !== null) {
+      if (!isSubRecipeUnit(row.unit)) {
+        fieldErrors.unit = 'Choose batch or serving.';
+      } else {
+        unit = row.unit.trim().toLowerCase().startsWith('batch')
+          ? 'batch'
+          : 'serving';
+      }
     } else if (!isUnitId(row.unit)) {
       fieldErrors.unit = 'Choose a unit from the list.';
     } else {
@@ -517,6 +551,8 @@ export function validateRecipeForm(
         quantity,
         unit,
         foodId: row.foodId === null ? null : row.foodId.toLowerCase(),
+        subRecipeId:
+          row.subRecipeId === null ? null : row.subRecipeId.toLowerCase(),
         name,
         note: note === '' ? null : note,
       });
@@ -723,8 +759,20 @@ export function readRecipeDraft(raw: string | null): RecipeDraftRead {
       message: 'The saved draft could not be read.',
     };
   }
-  noteRecipeRowKeys(values);
-  return { status: 'restored', values: withTrailingBlankRows(values) };
+  const restored = normalizeDraftIngredients(values);
+  noteRecipeRowKeys(restored);
+  return { status: 'restored', values: withTrailingBlankRows(restored) };
+}
+
+function normalizeDraftIngredients(values: RecipeFormValues): RecipeFormValues {
+  return {
+    ...values,
+    ingredients: values.ingredients.map((row) =>
+      isHeadingRow(row)
+        ? row
+        : { ...row, subRecipeId: row.subRecipeId ?? null },
+    ),
+  };
 }
 
 function ingredientListRowIsBlank(row: IngredientListRow): boolean {
@@ -883,6 +931,9 @@ function isIngredientRow(value: unknown): value is IngredientFormRow {
     typeof value.quantity === 'string' &&
     typeof value.unit === 'string' &&
     (value.foodId === null || typeof value.foodId === 'string') &&
+    (value.subRecipeId === undefined ||
+      value.subRecipeId === null ||
+      typeof value.subRecipeId === 'string') &&
     typeof value.name === 'string' &&
     typeof value.note === 'string'
   );
@@ -924,6 +975,7 @@ function sameIngredients(
       row.quantity === other.quantity &&
       row.unit === other.unit &&
       row.foodId === other.foodId &&
+      row.subRecipeId === other.subRecipeId &&
       row.name === other.name &&
       row.note === other.note
     );

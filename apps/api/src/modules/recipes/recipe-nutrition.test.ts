@@ -304,6 +304,90 @@ describe('RecipeService nutrition', () => {
   });
 });
 
+describe('sub-recipe nutrition', () => {
+  it('adds half a batch of the sub-recipe nutrients', () => {
+    const child = {
+      ...recipeOf('4', [line('flour', '200', 'g', flourId, 'flour')]),
+      id: 'child',
+      title: 'Bisque',
+    };
+    const parent = recipeOf('2', [
+      {
+        ...line('bisque', '0.5', 'batch', null, 'Bisque'),
+        subRecipeId: 'child',
+      },
+    ]);
+    const result = buildRecipeNutrition(
+      parent,
+      [energyFood(flourId, 'Flour')],
+      undefined,
+      new Map([['child', child]]),
+    );
+
+    expect(result.status).toBe('complete');
+    expect(result.perRecipe[0]?.amount).toBe(100);
+    expect(result.perServing?.[0]?.amount).toBe(50);
+    expect(result.ingredients[0]).toMatchObject({
+      ingredientId: 'bisque',
+      status: 'calculated',
+      grams: null,
+    });
+  });
+
+  it('includes nested sub-recipe nutrients in proportion to the amount used', () => {
+    const stock = {
+      ...recipeOf('2', [line('flour', '200', 'g', flourId, 'flour')]),
+      id: 'stock',
+    };
+    const bisque = {
+      ...recipeOf('4', [
+        {
+          ...line('stock-line', '1', 'batch', null, 'Stock'),
+          subRecipeId: 'stock',
+        },
+      ]),
+      id: 'bisque',
+    };
+    const parent = recipeOf('2', [
+      {
+        ...line('bisque-line', '2', 'serving', null, 'Bisque'),
+        subRecipeId: 'bisque',
+      },
+    ]);
+    const result = buildRecipeNutrition(
+      parent,
+      [energyFood(flourId, 'Flour')],
+      undefined,
+      new Map([
+        ['stock', stock],
+        ['bisque', bisque],
+      ]),
+    );
+
+    expect(result.perRecipe[0]?.amount).toBe(100);
+  });
+
+  it('leaves an inaccessible sub-recipe out of the totals', () => {
+    const parent = recipeOf('2', [
+      {
+        ...line('secret', '1', 'batch', null, 'Secret sauce'),
+        subRecipeId: 'hidden',
+      },
+    ]);
+    const result = buildRecipeNutrition(
+      parent,
+      [energyFood(flourId, 'Flour')],
+      undefined,
+      new Map(),
+    );
+
+    expect(result.status).toBe('partial');
+    expect(result.perRecipe).toEqual([]);
+    expect(result.issues[0]?.message).toMatch(/unavailable/);
+    expect(result.issues[0]?.message).not.toMatch(/flour/i);
+  });
+});
+
 function nutrient(
   amount: number,
   status: RecipeNutritionResponse['status'],
@@ -397,6 +481,8 @@ function line(
     quantityDenominator: '1',
     unit,
     foodId,
+    subRecipeId: null,
+    subRecipe: null,
     name,
     note: null,
   };

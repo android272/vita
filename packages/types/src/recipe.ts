@@ -20,6 +20,30 @@ export const RECIPE_QUANTITY_FORMATS = ['fraction', 'decimal'] as const;
 
 export type RecipeQuantityFormat = (typeof RECIPE_QUANTITY_FORMATS)[number];
 
+/** Units allowed on a sub-recipe ingredient. Measured units are out of scope. */
+export const RECIPE_SUB_RECIPE_UNITS = ['batch', 'serving'] as const;
+
+export type RecipeSubRecipeUnit = (typeof RECIPE_SUB_RECIPE_UNITS)[number];
+
+/**
+ * Sub-recipe data fetched with a parent recipe.
+ * Ingredient quantities are scaled to the amount used. `prepMinutes` and
+ * `cookMinutes` are the sub-recipe's stored times and are not scaled.
+ */
+export interface RecipeSubRecipeResponse {
+  id: string;
+  title: string;
+  servings: string;
+  prepMinutes: number | null;
+  cookMinutes: number | null;
+  /** Fraction of one full batch contributed by this use. */
+  scale: string;
+  ingredients: RecipeIngredientResponse[];
+  steps: RecipeStepResponse[];
+  ingredientHeadings: RecipeHeadingResponse[];
+  stepHeadings: RecipeHeadingResponse[];
+}
+
 export interface RecipeIngredientResponse {
   id: string;
   position: number;
@@ -32,6 +56,14 @@ export interface RecipeIngredientResponse {
   quantityDenominator: string;
   unit: string;
   foodId: string | null;
+  /** Linked recipe used as an ingredient. Null for a food or free-text line. */
+  subRecipeId?: string | null;
+  /**
+   * Fetched sub-recipe, scaled to the amount used.
+   * Null when the line is not a sub-recipe, the list omitted expansion, or
+   * the viewer cannot read the linked recipe.
+   */
+  subRecipe?: RecipeSubRecipeResponse | null;
   name: string;
   note: string | null;
 }
@@ -96,6 +128,8 @@ export interface RecipeIngredientInput {
   quantity: string;
   unit: string;
   foodId: string | null;
+  /** When set, this line uses another recipe. `foodId` must be null. */
+  subRecipeId?: string | null;
   name: string;
   note: string | null;
 }

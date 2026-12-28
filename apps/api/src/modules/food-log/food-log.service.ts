@@ -35,7 +35,7 @@ import { utcDayEnd, utcDayStart } from './food-log-dates.js';
 import {
   snapshotFoodNutrition,
   snapshotFreeTextNutrition,
-  snapshotRecipeNutrition,
+  snapshotRecipeNutritionFromTotals,
 } from './food-log-nutrition.js';
 import { toFoodLogPhoto } from './food-log-photo.js';
 import { aggregateFoodLogTotals } from './food-log-totals.js';
@@ -541,7 +541,13 @@ export class FoodLogService {
     const next = { ...draft, title };
     return {
       draft: next,
-      snapshot: await this.computeSnapshot(householdId, next, recipe, food),
+      snapshot: await this.computeSnapshot(
+        householdId,
+        next,
+        recipe,
+        food,
+        actorUserId,
+      ),
     };
   }
 
@@ -550,10 +556,19 @@ export class FoodLogService {
     draft: FoodLogEntryDraft,
     recipe: RecipeRecord | null,
     food: FoodRecord | null,
+    actorUserId: string,
   ): Promise<FoodLogEntryRecord['nutritionSnapshot']> {
     if (recipe !== null) {
-      const foods = await this.readRecipeFoods(householdId, recipe);
-      return snapshotRecipeNutrition(recipe, foods, draft.servings ?? '1');
+      const nutrition = await this.recipes.nutrition(
+        { householdId, moduleId: RECIPES_MODULE_ID },
+        recipe.id,
+        undefined,
+        actorUserId,
+      );
+      return snapshotRecipeNutritionFromTotals(
+        nutrition,
+        draft.servings ?? '1',
+      );
     }
     if (food !== null) {
       if (draft.quantity === null || draft.unit === null) {
@@ -564,30 +579,6 @@ export class FoodLogService {
       return snapshotFoodNutrition(food, draft.quantity, draft.unit);
     }
     return snapshotFreeTextNutrition();
-  }
-
-  private async readRecipeFoods(
-    householdId: string,
-    recipe: RecipeRecord,
-  ): Promise<FoodRecord[]> {
-    const foods: FoodRecord[] = [];
-    const seen = new Set<string>();
-    for (const ingredient of recipe.ingredients) {
-      const foodId = ingredient.foodId;
-      if (foodId === null || seen.has(foodId)) {
-        continue;
-      }
-      seen.add(foodId);
-      try {
-        foods.push(await this.foods.get(householdId, foodId));
-      } catch (error: unknown) {
-        if (error instanceof FoodNotFoundError) {
-          continue;
-        }
-        throw error;
-      }
-    }
-    return foods;
   }
 
   private async requireMember(
