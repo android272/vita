@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  recipeTimeEntries,
   subRecipeTimeParts,
   subRecipeTotalPart,
   totalMinutes,
@@ -25,5 +26,25 @@ describe('recipe times', () => {
     expect(subRecipeTotalPart(20, 25, [{ minutes: 30 }])).toBe(
       'Total 1 hr 15 min',
     );
+  });
+
+  it('builds timeline times in order and omits missing values', () => {
+    expect(
+      recipeTimeEntries(15, 30, [
+        { id: 'marinate', name: 'Marinate', minutes: 20 },
+        { id: 'rest', name: 'Rest', minutes: 10 },
+      ]),
+    ).toEqual([
+      { key: 'prep', label: 'Prep', minutes: 15 },
+      { key: 'cook', label: 'Cook', minutes: 30 },
+      { key: 'marinate', label: 'Marinate', minutes: 20 },
+      { key: 'rest', label: 'Rest', minutes: 10 },
+      { key: 'total', label: 'Total', minutes: 75 },
+    ]);
+    expect(recipeTimeEntries(15, null)).toEqual([
+      { key: 'prep', label: 'Prep', minutes: 15 },
+      { key: 'total', label: 'Total', minutes: 15 },
+    ]);
+    expect(recipeTimeEntries(null, null)).toEqual([]);
   });
 });

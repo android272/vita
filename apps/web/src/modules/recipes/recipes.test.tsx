@@ -366,6 +366,71 @@ describe('recipe detail', () => {
     expect(screen.getByText('20 min')).toBeTruthy();
     expect(screen.getByText('10 min')).toBeTruthy();
     expect(screen.getByText('1 hr 15 min')).toBeTruthy();
+    const timeline = screen.getByRole('list', { name: 'Times and servings' });
+    expect(
+      [...timeline.querySelectorAll('li')].map(
+        (item) => item.querySelector('p')?.textContent,
+      ),
+    ).toEqual(['Prep', 'Cook', 'Marinate', 'Rest', 'Total', 'Servings']);
+  });
+
+  it('omits missing times from the timeline', async () => {
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () =>
+          recipe({
+            prepMinutes: 15,
+            cookMinutes: null,
+            extraTimes: [],
+          }),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    const partial = await screen.findByRole('list', {
+      name: 'Times and servings',
+    });
+    expect(partial.textContent).toContain('Prep');
+    expect(partial.textContent).not.toContain('Cook');
+    expect(partial.textContent).toContain('Total');
+    expect(
+      partial.querySelectorAll('[data-timeline-connector]').length,
+    ).toBeGreaterThan(0);
+    expect(partial.textContent).not.toContain('Not set');
+  });
+
+  it('shows only servings without a connecting line when a recipe has no times', async () => {
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () =>
+          recipe({
+            prepMinutes: null,
+            cookMinutes: null,
+            extraTimes: [],
+          }),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    const timeline = await screen.findByRole('list', {
+      name: 'Times and servings',
+    });
+    expect(
+      [...timeline.querySelectorAll('li')].map(
+        (item) => item.querySelector('p')?.textContent,
+      ),
+    ).toEqual(['Servings']);
+    expect(timeline.querySelector('[data-timeline-connector]')).toBeNull();
+    expect(timeline.textContent).not.toContain('Prep');
+    expect(timeline.textContent).not.toContain('Cook');
+    expect(timeline.textContent).not.toContain('Total');
+    expect(
+      screen.getByRole('button', { name: 'Increase servings' }),
+    ).toBeTruthy();
   });
 
   it('scales ingredient quantities and nutrition when servings change', async () => {
@@ -410,7 +475,69 @@ describe('recipe detail', () => {
     expect(screen.getByText('Shown as entered.')).toBeTruthy();
     expect(screen.getByText('50 kcal')).toBeTruthy();
     expect(screen.getByText('400 kcal')).toBeTruthy();
-    expect(screen.getByText('Showing amounts for 8 servings.')).toBeTruthy();
+    const status = screen.getByText('Showing amounts for 8 servings.');
+    expect(status.getAttribute('role')).toBe('status');
+    expect(status.className).toContain('sr-only');
+    expect(
+      screen.queryByText('Amounts are scaled from 4 servings.'),
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Reset to 4 servings' }),
+    ).toBeTruthy();
+  });
+
+  it('resets scaled servings and hides the reset control at the original amount', async () => {
+    const user = userEvent.setup();
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe({ unitSystem: 'IMPERIAL' }),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Weeknight chili' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Reset to 4 servings' }),
+    ).toBeNull();
+    expect(
+      screen.queryByText('Amounts are scaled from 4 servings.'),
+    ).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    expect(await screen.findByText('1.25 cups')).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: 'Reset to 4 servings' }),
+    );
+    expect(await screen.findByText('1 cup')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Reset to 4 servings' }),
+    ).toBeNull();
+    expect(screen.getByText('Showing amounts for 4 servings.')).toBeTruthy();
+  });
+
+  it('shows a servings validation error below the compact stepper', async () => {
+    const user = userEvent.setup();
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe(),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    const input = await screen.findByRole('textbox', { name: 'Servings' });
+    await user.clear(input);
+    await user.type(input, '0');
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      screen.getByRole('button', { name: 'Reset to 4 servings' }),
+    ).toBeTruthy();
   });
 
   it('hides last cooked when the recipe has never been cooked', async () => {
@@ -429,9 +556,9 @@ describe('recipe detail', () => {
     expect(screen.queryByText(/Last cooked/)).toBeNull();
     expect(screen.getByText('Prep')).toBeTruthy();
     expect(screen.getByText('Cook')).toBeTruthy();
-    expect(screen.getByText('Prep').closest('dl')?.textContent).toContain(
-      'Total',
-    );
+    expect(
+      screen.getByRole('list', { name: 'Times and servings' }).textContent,
+    ).toContain('Total');
   });
 
   it('shows last cooked with a calendar icon, separate from prep and cook times', async () => {
@@ -448,13 +575,24 @@ describe('recipe detail', () => {
     expect(
       await screen.findByRole('heading', { name: 'Weeknight chili' }),
     ).toBeTruthy();
-    const cooked = screen.getByText(/Last cooked/).closest('p');
+    const cookedLabel = screen.getByText('Last cooked');
+    const cooked = cookedLabel.parentElement;
     expect(cooked?.textContent).toContain(formatLastCooked(lastCookedAt));
     const time = cooked?.querySelector('time');
     expect(time?.getAttribute('dateTime')).toBe(lastCookedAt);
-    expect(cooked?.querySelector('[aria-hidden="true"]')).toBeTruthy();
-    const times = screen.getByText('Prep').closest('dl');
-    expect(times?.textContent).not.toContain('Last cooked');
+    expect(
+      cooked?.parentElement?.querySelector('[aria-hidden="true"]'),
+    ).toBeTruthy();
+    const timeline = screen.getByRole('list', { name: 'Times and servings' });
+    expect(timeline.textContent).not.toContain('Last cooked');
+    expect(
+      cookedLabel.compareDocumentPosition(screen.getByText('Prep')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      cooked?.parentElement?.querySelector('[data-timeline-connector]'),
+    ).toBeNull();
+    expect(screen.getAllByText('Last cooked')).toHaveLength(1);
   });
 
   it('shows pretty fractions in view and scales 1/3 exactly', async () => {
