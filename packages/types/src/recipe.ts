@@ -110,6 +110,12 @@ export interface RecipeResponse {
   ingredientHeadings: RecipeHeadingResponse[];
   stepHeadings: RecipeHeadingResponse[];
   createdById: string | null;
+  /**
+   * When the recipe was last cooked, as an ISO-8601 timestamp.
+   * Null when no cook has been recorded. This is stored on the recipe,
+   * not derived from Meal Plan or Food Log entries.
+   */
+  lastCookedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -163,6 +169,16 @@ export interface RecipeWriteInput {
   steps: RecipeStepInput[];
   ingredientHeadings?: RecipeHeadingInput[];
   stepHeadings?: RecipeHeadingInput[];
+}
+
+/**
+ * Body of `POST /recipes/:id/cooked`.
+ * `cookedAt` defaults to the current time. A supplied value must be a past
+ * or current ISO-8601 timestamp. Recording a cook does not deduct pantry
+ * stock or create a Food Log entry.
+ */
+export interface RecipeRecordCookedRequest {
+  cookedAt?: string;
 }
 
 /** Where the servings divisor for `GET /recipes/:id/nutrition` came from. */

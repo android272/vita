@@ -40,6 +40,7 @@ export default defineConfig({
       'test/recipe-cook.e2e-spec.ts',
       'test/recipe-sub-recipes.e2e-spec.ts',
       'test/recipe-sub-recipe-use.e2e-spec.ts',
+      'test/recipe-last-cooked.e2e-spec.ts',
     ],
     fileParallelism: false,
     hookTimeout: 30_000,

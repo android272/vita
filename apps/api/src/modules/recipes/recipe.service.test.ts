@@ -165,6 +165,24 @@ describe('RecipeService', () => {
     ]);
   });
 
+  it('records a cook without rewriting recipe content', async () => {
+    const store = memoryStore();
+    const service = new RecipeService(store.repo, foods().service, idleFiles());
+    const cookedAt = new Date('2026-12-20T18:30:00.000Z');
+
+    const recorded = await service.recordCooked(
+      { householdId: 'home' },
+      'recipe-1',
+      'cook',
+      cookedAt,
+    );
+
+    expect(store.cooked).toEqual([cookedAt]);
+    expect(store.updates).toEqual([]);
+    expect(recorded.lastCookedAt).toEqual(cookedAt);
+    expect(recorded.title).toBe('Soup');
+  });
+
   it('rejects an empty household, module, or actor', async () => {
     const service = new RecipeService(
       memoryStore().repo,
@@ -227,11 +245,13 @@ function memoryStore(): {
   created: Array<{ unit: string }>;
   actors: string[];
   updates: Array<{ moduleId: string; title?: string }>;
+  cooked: Date[];
 } {
   const scopes: RecipeScope[] = [];
   const created: Array<{ unit: string }> = [];
   const actors: string[] = [];
   const updates: Array<{ moduleId: string; title?: string }> = [];
+  const cooked: Date[] = [];
   const record = (scope: RecipeScope): RecipeRecord => ({
     id: 'recipe-1',
     householdId: scope.householdId,
@@ -254,6 +274,7 @@ function memoryStore(): {
     visibility: 'HOUSEHOLD',
     privacyControllerUserId: 'user',
     sensitivity: 'STANDARD',
+    lastCookedAt: null,
     createdAt: new Date('2026-12-21T00:00:00.000Z'),
     updatedAt: new Date('2026-12-21T00:00:00.000Z'),
   });
@@ -283,6 +304,13 @@ function memoryStore(): {
       });
       return Promise.resolve(record(scope));
     },
+    setLastCookedAt(scope: RecipeScope, id: string, lastCookedAt: Date) {
+      scopes.push(scope);
+      cooked.push(lastCookedAt);
+      return Promise.resolve(
+        id === 'recipe-1' ? { ...record(scope), lastCookedAt } : null,
+      );
+    },
     remove(scope: RecipeScope) {
       scopes.push(scope);
       return Promise.resolve(false);
@@ -294,5 +322,5 @@ function memoryStore(): {
       return Promise.resolve([]);
     },
   } as unknown as RecipeRepository;
-  return { repo, scopes, created, actors, updates };
+  return { repo, scopes, created, actors, updates, cooked };
 }

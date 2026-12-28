@@ -179,6 +179,10 @@ describe('recipe cook', () => {
       where: { id: stock.id },
     });
     expect(unchanged.quantity.toString()).toMatch(/^4(\.0+)?$/);
+    const previewRecipe = await prisma.recipe.findUniqueOrThrow({
+      where: { id: recipe.id },
+    });
+    expect(previewRecipe.lastCookedAt).toBeNull();
 
     const applied = await request(server)
       .post(`/recipes/${recipe.id}/cook`)
@@ -193,6 +197,10 @@ describe('recipe cook', () => {
       where: { id: stock.id },
     });
     expect(left.quantity.toString()).toMatch(/^3(\.0+)?$/);
+    const cookedRecipe = await prisma.recipe.findUniqueOrThrow({
+      where: { id: recipe.id },
+    });
+    expect(cookedRecipe.lastCookedAt).not.toBeNull();
   });
 
   it('reports missing, unlinked, short, and incompatible ingredients', async () => {

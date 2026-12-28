@@ -209,6 +209,40 @@ export class RecipeService {
     return this.hydrateSubRecipes(resolved, recipe, actorId);
   }
 
+  /**
+   * Record that the recipe was cooked. Defaults to now. Does not change
+   * recipe content, `updatedAt`, or `updatedById`, and does not deduct
+   * pantry stock or write a Food Log entry.
+   */
+  async recordCooked(
+    scope: RecipeScopeInput,
+    id: string,
+    actorUserId: string,
+    cookedAt: Date = new Date(),
+  ): Promise<RecipeRecord> {
+    const resolved = resolveRecipeScope(scope);
+    const actorId = requireActor(actorUserId);
+    const existing = await this.get(scope, id, actorId);
+    const recipe = await this.recipes.setLastCookedAt(
+      resolved,
+      existing.id,
+      cookedAt,
+    );
+    if (recipe === null) {
+      throw new RecipeNotFoundError();
+    }
+    await recordChange(this.audit, {
+      actorUserId: actorId,
+      action: 'UPDATED',
+      resourceType: 'recipe',
+      resourceId: recipe.id,
+      moduleId: resolved.moduleId,
+      householdId: resolved.householdId,
+      sensitivity: recipe.sensitivity,
+    });
+    return this.hydrateSubRecipes(resolved, recipe, actorId);
+  }
+
   async remove(
     scope: RecipeScopeInput,
     id: string,

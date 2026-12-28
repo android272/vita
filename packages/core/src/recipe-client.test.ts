@@ -38,6 +38,7 @@ function recipeBody() {
     ingredientHeadings: [],
     stepHeadings: [],
     createdById: null,
+    lastCookedAt: null,
     createdAt: '2026-12-21T00:00:00.000Z',
     updatedAt: '2026-12-21T00:00:00.000Z',
   };
@@ -96,6 +97,7 @@ describe('recipe API client', () => {
     expect(page.recipes[0]?.photo?.contentUrl).toBe(
       'http://127.0.0.1:3001/files/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/content',
     );
+    expect(page.recipes[0]?.lastCookedAt).toBeNull();
 
     const loaded = await client.getRecipeNutrition(recipeId, { servings: '8' });
     expect(calls[1]).toBe(

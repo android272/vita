@@ -36,6 +36,7 @@ import {
   parseNutritionQuery,
   parseRecipeId,
   parseRecipeSearch,
+  parseRecordCooked,
   parseUpdateRecipe,
 } from './recipe-body.js';
 import { RecipeCookService } from './recipe-cook.service.js';
@@ -172,6 +173,33 @@ export class RecipesController {
         },
         actor,
       );
+    } catch (error: unknown) {
+      rethrowRecipe(error);
+    }
+  }
+
+  @Post(':id/cooked')
+  @HttpCode(HttpStatus.OK)
+  async recordCooked(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<RecipeResponse> {
+    try {
+      const recipeId = parseRecipeId(id);
+      const parsed = parseRecordCooked(body);
+      const actor = await this.allow(
+        request,
+        'recipes:read',
+        parsed.clientHouseholdId,
+      );
+      const recipe = await this.recipes.recordCooked(
+        { householdId: actor.householdId },
+        recipeId,
+        actor.userId,
+        parsed.cookedAt,
+      );
+      return this.respond(actor, recipe);
     } catch (error: unknown) {
       rethrowRecipe(error);
     }

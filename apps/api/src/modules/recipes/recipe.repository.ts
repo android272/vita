@@ -252,6 +252,33 @@ export class RecipeRepository {
     return toRecord(row);
   }
 
+  /**
+   * Store when the recipe was cooked. This write leaves content, `updatedAt`,
+   * and `updatedById` unchanged.
+   */
+  async setLastCookedAt(
+    scope: RecipeScope,
+    id: string,
+    lastCookedAt: Date,
+  ): Promise<RecipeRecord | null> {
+    const existing = await this.prisma.recipe.findFirst({
+      where: whereNotDeleted({
+        id,
+        householdId: scope.householdId,
+        moduleId: scope.moduleId,
+      }),
+    });
+    if (existing === null) {
+      return null;
+    }
+    const row = await this.prisma.recipe.update({
+      where: { id: existing.id },
+      data: { lastCookedAt, updatedAt: existing.updatedAt },
+      include: recipeInclude,
+    });
+    return toRecord(row);
+  }
+
   async setSensitivity(
     scope: RecipeScope,
     id: string,
@@ -538,6 +565,7 @@ function toRecord(row: RecipeRow): RecipeRecord {
     privacyControllerUserId: row.privacyControllerUserId,
     sensitivity: row.sensitivity,
     photoFileAssetId: row.photoFileAssetId,
+    lastCookedAt: row.lastCookedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

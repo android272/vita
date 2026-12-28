@@ -109,6 +109,7 @@ function recipe(): RecipeResponse {
     ingredientHeadings: [],
     stepHeadings: [],
     createdById: null,
+    lastCookedAt: null,
     createdAt: '2026-12-22T00:00:00.000Z',
     updatedAt: '2026-12-22T00:00:00.000Z',
   };

@@ -62,6 +62,7 @@ export class RecipeCookService {
       request,
       actor.userId,
     );
+    await this.recipes.recordCooked(scope, recipeId, actor.userId);
     const foodLogEntry = command.createFoodLog
       ? await this.createPersonalLog(recipe, command.servings, actor)
       : null;

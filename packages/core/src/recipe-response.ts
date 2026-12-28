@@ -197,6 +197,13 @@ export function parseRecipe(
       url,
       status,
     ),
+    lastCookedAt: readNullableTimestamp(
+      value.lastCookedAt,
+      'lastCookedAt',
+      label,
+      url,
+      status,
+    ),
     createdAt: readString(value.createdAt, 'createdAt', label, url, status),
     updatedAt: readString(value.updatedAt, 'updatedAt', label, url, status),
   };
@@ -855,6 +862,31 @@ function readNullableString(
     return null;
   }
   if (typeof value !== 'string') {
+    throw new ApiClientError(`${label} returned an invalid ${field}.`, {
+      status,
+      url,
+    });
+  }
+  return value;
+}
+
+function readNullableTimestamp(
+  value: unknown,
+  field: string,
+  label: string,
+  url: string,
+  status: number,
+): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new ApiClientError(`${label} returned an invalid ${field}.`, {
+      status,
+      url,
+    });
+  }
+  if (Number.isNaN(new Date(value).getTime())) {
     throw new ApiClientError(`${label} returned an invalid ${field}.`, {
       status,
       url,

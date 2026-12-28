@@ -172,6 +172,7 @@ describe('recipe form state', () => {
       ingredientHeadings: [],
       stepHeadings: [],
       createdById: null,
+      lastCookedAt: null,
       createdAt: '2026-12-21T00:00:00.000Z',
       updatedAt: '2026-12-21T00:00:00.000Z',
     });
@@ -451,6 +452,7 @@ describe('recipe form state', () => {
         },
       ],
       createdById: null,
+      lastCookedAt: null,
       createdAt: '2026-12-21T00:00:00.000Z',
       updatedAt: '2026-12-21T00:00:00.000Z',
     });

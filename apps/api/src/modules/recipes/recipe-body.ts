@@ -62,6 +62,8 @@ const COOK_KEYS = [
   'householdId',
 ] as const;
 
+const RECORD_COOKED_KEYS = ['cookedAt', 'householdId'] as const;
+
 const RECIPE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -250,6 +252,29 @@ export function parseCookRecipe(body: unknown): ParsedRecipeCook {
   return { servings, mode, createFoodLog, ...claim(record) };
 }
 
+export interface ParsedRecipeRecordCooked {
+  cookedAt?: Date;
+  clientHouseholdId?: string;
+}
+
+/**
+ * `POST /recipes/:id/cooked`.
+ * An omitted `cookedAt` means the current time. A supplied value must be a
+ * valid ISO-8601 timestamp that is not in the future.
+ */
+export function parseRecordCooked(body: unknown): ParsedRecipeRecordCooked {
+  if (body === undefined || body === null || body === '') {
+    return {};
+  }
+  const record = requireObject(body, 'Cooked body must be a JSON object.');
+  rejectOutsideFields(record, RECORD_COOKED_KEYS, 'Cooked body');
+  const parsed: ParsedRecipeRecordCooked = { ...claim(record) };
+  if (record.cookedAt !== undefined && record.cookedAt !== null) {
+    parsed.cookedAt = readCookedAt(record.cookedAt);
+  }
+  return parsed;
+}
+
 export function parseRecipeId(id: string): string {
   if (!RECIPE_ID.test(id)) {
     throw new RecipeInputError('Recipe id must be a UUID.');
@@ -320,4 +345,22 @@ function requireObject(
     throw new RecipeInputError(message);
   }
   return value as Record<string, unknown>;
+}
+
+function readCookedAt(value: unknown): Date {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new RecipeInputError(
+      'cookedAt must be an ISO-8601 timestamp or omitted.',
+    );
+  }
+  const cookedAt = new Date(value);
+  if (Number.isNaN(cookedAt.getTime())) {
+    throw new RecipeInputError(
+      'cookedAt must be an ISO-8601 timestamp or omitted.',
+    );
+  }
+  if (cookedAt.getTime() > Date.now()) {
+    throw new RecipeInputError('cookedAt cannot be in the future.');
+  }
+  return cookedAt;
 }
