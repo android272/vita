@@ -216,6 +216,63 @@ describe('Floating labels', () => {
     ).toContain('Pantry');
   });
 
+  it('keeps a row number in the accessible name without changing the visible label', () => {
+    render(
+      <Input
+        id="quantity"
+        label="Quantity"
+        labelContext="for ingredient 1"
+        value=""
+        onChange={() => undefined}
+      />,
+    );
+
+    const label = floatingLabel('quantity');
+    expect(label.childNodes[0]?.textContent).toBe('Quantity');
+    expect(label.querySelector('.sr-only')?.textContent).toBe(
+      ' for ingredient 1',
+    );
+    expect(
+      screen.getByRole('textbox', { name: 'Quantity for ingredient 1' }),
+    ).toBeTruthy();
+  });
+
+  it('grows an auto-grow textarea from two rows as the value lengthens', () => {
+    const { rerender } = render(
+      <Textarea
+        id="note"
+        label="Note"
+        value=""
+        rows={2}
+        autoGrow
+        onChange={() => undefined}
+      />,
+    );
+
+    const note = screen.getByRole('textbox', {
+      name: 'Note',
+    }) as HTMLTextAreaElement;
+    expect(note.getAttribute('rows')).toBe('2');
+    Object.defineProperty(note, 'scrollHeight', {
+      configurable: true,
+      get: () => 96,
+    });
+    rerender(
+      <Textarea
+        id="note"
+        label="Note"
+        value={'Line one\nLine two\nLine three'}
+        rows={2}
+        autoGrow
+        onChange={() => undefined}
+      />,
+    );
+    expect(
+      (screen.getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement)
+        .style.height,
+    ).toBe('96px');
+  });
+
   it('moves the description below the field so it does not sit on the label', () => {
     render(
       <Input

@@ -43,6 +43,10 @@ export const inputClassName =
 
 export const textareaClassName = `${inputClassName} min-h-[7.5rem] py-2 pt-6`;
 
+/** Two-line note that grows with its content. Pair with `Textarea` `autoGrow`. */
+export const growingTextareaClassName =
+  'min-h-[5.5rem] w-full resize-none overflow-hidden rounded-lg border border-line bg-surface px-3 pb-2 pt-6 text-base text-foreground disabled:opacity-60';
+
 export const popupClassName =
   'absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-line bg-surface p-1 text-foreground';
 

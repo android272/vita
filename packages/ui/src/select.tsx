@@ -26,6 +26,7 @@ export interface SelectOption {
 export interface SelectProps {
   id: string;
   label: string;
+  labelContext?: string;
   value: string;
   options: readonly SelectOption[];
   onChange: (value: string) => void;
@@ -48,6 +49,7 @@ export interface SelectProps {
 export function Select({
   id,
   label,
+  labelContext,
   value,
   options,
   onChange,
@@ -194,6 +196,7 @@ export function Select({
     <Field
       id={id}
       label={label}
+      labelContext={labelContext}
       description={description}
       error={error}
       required={required}

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { ApiClientError } from '@vita/core';
 import type {
@@ -159,6 +159,72 @@ describe('recipe form', () => {
     sessionStorage.clear();
     localStorage.clear();
     navigation.push.mockReset();
+  });
+
+  it('lays out ingredient cards with the name first and compact labels', async () => {
+    const user = userEvent.setup();
+    renderEditor(<RecipeCreateScreen />, stubApiClient());
+
+    const card = await screen.findByRole('listitem', { name: 'Ingredient 1' });
+    const name = within(card).getByRole('combobox', { name: 'Ingredient 1' });
+    const quantity = within(card).getByRole('textbox', {
+      name: 'Quantity for ingredient 1',
+    });
+    const unit = within(card).getByRole('button', {
+      name: 'Unit for ingredient 1',
+    });
+    const note = within(card).getByRole('textbox', {
+      name: 'Note for ingredient 1',
+    });
+
+    expect(follows(name, quantity)).toBe(true);
+    expect(follows(quantity, unit)).toBe(true);
+    expect(follows(unit, note)).toBe(true);
+    expect(quantity.closest('.grid-cols-2')).toBe(unit.closest('.grid-cols-2'));
+    expect(quantity.getAttribute('placeholder')).toBe('1 1/2');
+    expect(screen.queryByText('1 1/2, 3/4, 0.5, or 2.')).toBeNull();
+    expect(note.tagName).toBe('TEXTAREA');
+    expect(note.getAttribute('rows')).toBe('2');
+    expect(visibleLabelText(name)).toBe('Ingredient');
+    expect(visibleLabelText(quantity)).toBe('Quantity');
+    expect(visibleLabelText(unit)).toBe('Unit');
+    expect(visibleLabelText(note)).toBe('Note');
+    expect(quantity.hasAttribute('required')).toBe(false);
+    expect(visibleLabelText(note)).not.toContain('(optional)');
+    expect(visibleLabelText(quantity)).not.toContain('(optional)');
+
+    await user.type(quantity, '1');
+    const started = screen.getByRole('listitem', { name: 'Ingredient 1' });
+    const startedNote = within(started).getByRole('textbox', {
+      name: 'Note for ingredient 1 (optional)',
+    });
+    expect(visibleLabelText(startedNote)).toBe('Note (optional)');
+    expect(
+      visibleLabelText(
+        within(started).getByRole('textbox', {
+          name: 'Quantity for ingredient 1',
+        }),
+      ),
+    ).toBe('Quantity');
+    expect(
+      within(started)
+        .getByRole('textbox', { name: 'Quantity for ingredient 1' })
+        .getAttribute('aria-required'),
+    ).toBe('true');
+
+    const trailing = screen.getByRole('listitem', { name: 'Ingredient 2' });
+    const trailingNote = within(trailing).getByRole('textbox', {
+      name: 'Note for ingredient 2',
+    });
+    expect(visibleLabelText(trailingNote)).toBe('Note');
+    expect(
+      within(trailing)
+        .getByRole('textbox', { name: 'Quantity for ingredient 2' })
+        .hasAttribute('required'),
+    ).toBe(false);
+    expect(
+      document.getElementById('recipe-title-label')?.textContent,
+    ).toContain('*');
   });
 
   it('creates a recipe with a fraction, a catalog food, and free text', async () => {
@@ -993,6 +1059,23 @@ describe('recipe form', () => {
     ).toBe('Pie crust');
     expect(screen.queryByDisplayValue('butter')).toBeNull();
     expect(screen.queryByDisplayValue('Chill.')).toBeNull();
+    const subRecipeCard = screen.getByRole('listitem', {
+      name: 'Ingredient 1',
+    });
+    const subRecipeName = within(subRecipeCard).getByRole('combobox', {
+      name: 'Ingredient 1',
+    });
+    const subRecipeQuantity = within(subRecipeCard).getByRole('textbox', {
+      name: 'Quantity for ingredient 1',
+    });
+    const subRecipeUnit = within(subRecipeCard).getByRole('button', {
+      name: 'Unit for ingredient 1',
+    });
+    expect(follows(subRecipeName, subRecipeQuantity)).toBe(true);
+    expect(subRecipeQuantity.closest('.grid-cols-2')).toBe(
+      subRecipeUnit.closest('.grid-cols-2'),
+    );
+    expect(visibleLabelText(subRecipeName)).toBe('Ingredient');
     const quantity = screen.getByRole('textbox', {
       name: /Quantity for ingredient 1/,
     });
@@ -1140,3 +1223,28 @@ describe('recipe form', () => {
     expect(getRecipe).not.toHaveBeenCalled();
   });
 });
+
+function follows(first: Element, second: Element): boolean {
+  return Boolean(
+    first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+}
+
+function visibleLabelText(control: Element): string {
+  const id = control.getAttribute('id');
+  if (id === null) {
+    throw new Error('Expected the control to have an id.');
+  }
+  const label = document.getElementById(`${id}-label`);
+  if (label === null) {
+    throw new Error(`Missing floating label for ${id}.`);
+  }
+  const clone = label.cloneNode(true);
+  if (!(clone instanceof HTMLElement)) {
+    throw new Error(`Expected a label element for ${id}.`);
+  }
+  for (const hidden of clone.querySelectorAll('.sr-only')) {
+    hidden.remove();
+  }
+  return clone.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+}
