@@ -1053,6 +1053,31 @@ function TimelineItem({
   last?: boolean;
   children: ReactNode;
 }): ReactElement {
+  if (last) {
+    return (
+      <li className="flex gap-3">
+        <div className="flex w-10 shrink-0 flex-col items-center self-stretch">
+          {connected ? (
+            <span
+              aria-hidden="true"
+              data-timeline-connector=""
+              className="w-px flex-1 bg-line"
+            />
+          ) : (
+            <span aria-hidden="true" className="flex-1" />
+          )}
+          <span className="flex size-10 items-center justify-center rounded-full bg-foreground text-background">
+            <Icon icon={icon} size={20} />
+          </span>
+          <span aria-hidden="true" className="flex-1" />
+        </div>
+        <div className="flex min-h-10 min-w-0 flex-1 flex-col justify-center gap-0.5">
+          <p className="text-sm leading-none text-muted">{label}</p>
+          {children}
+        </div>
+      </li>
+    );
+  }
   return (
     <li className="flex flex-col">
       <TimelineGap show={connected && !first} />
