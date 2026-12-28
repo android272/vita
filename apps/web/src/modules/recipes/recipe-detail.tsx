@@ -19,9 +19,18 @@ import {
   SectionHeader,
   Select,
 } from '@vita/ui';
-import { BookOpen, Calendar, Minus, Pencil, Plus } from 'lucide-react';
+import {
+  BookOpen,
+  Calendar,
+  Hourglass,
+  Minus,
+  Pencil,
+  Plus,
+  Utensils,
+  type LucideIcon,
+} from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { ModuleAvailability } from '../../components/module-screen';
 import { useModules } from '../../components/modules-context';
 import { NutritionFacts } from '../../components/nutrition-facts';
@@ -36,12 +45,12 @@ import {
   partialNutritionNote,
   groupRecipeSections,
   presentIngredients,
+  recipeTimeEntries,
   scaleIngredientQuantities,
   shownNutrients,
   stepServings,
   subRecipeTimeParts,
   subRecipeTotalPart,
-  totalMinutes,
   type UnitDisplayChoice,
 } from './recipe-display';
 import { RecipeDeleteControl } from './recipe-delete';
@@ -314,10 +323,10 @@ function RecipeBody({
     toServings: acceptedServings,
   };
   const source = recipe.sourceUrl === null ? null : httpUrl(recipe.sourceUrl);
-  const minutes = totalMinutes(
+  const timeEntries = recipeTimeEntries(
     recipe.prepMinutes,
     recipe.cookMinutes,
-    recipe.extraTimes,
+    recipe.extraTimes ?? [],
   );
   const nutrients =
     nutrition === null ? [] : shownNutrients(nutrition, scaled.factor);
@@ -374,19 +383,16 @@ function RecipeBody({
       {recipe.description === null ? null : (
         <p className="max-w-2xl leading-7">{recipe.description}</p>
       )}
-      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <TimeItem label="Prep" minutes={recipe.prepMinutes} />
-        <TimeItem label="Cook" minutes={recipe.cookMinutes} />
-        {(recipe.extraTimes ?? []).map((extraTime) => (
-          <TimeItem
-            key={extraTime.id}
-            label={extraTime.name}
-            minutes={extraTime.minutes}
-          />
-        ))}
-        <TimeItem label="Total" minutes={minutes} />
-      </dl>
-      <LastCooked lastCookedAt={recipe.lastCookedAt} />
+      <RecipeTimeline
+        lastCookedAt={recipe.lastCookedAt}
+        timeEntries={timeEntries}
+        servingsText={servingsText}
+        servingsError={servingsError}
+        scaledServings={scaled.toServings}
+        storedServings={recipe.servings}
+        onServingsChange={applyServings}
+        onServingsStep={changeServings}
+      />
       {recipe.tags.length === 0 ? null : (
         <ul aria-label="Tags" className="flex flex-wrap gap-2">
           {recipe.tags.map((tag) => (
@@ -412,41 +418,7 @@ function RecipeBody({
         </p>
       )}
 
-      <section aria-label="Servings and units" className="flex flex-col gap-4">
-        <SectionHeader
-          title="Servings"
-          description={`Amounts are scaled from ${formatServings(recipe.servings)}.`}
-        />
-        <div className="flex flex-wrap items-end gap-2">
-          <IconButton
-            label="Decrease servings"
-            icon={Minus}
-            onClick={() => {
-              changeServings(-1);
-            }}
-          />
-          <div className="min-w-40 flex-1">
-            <Input
-              id="recipe-servings"
-              label="Servings"
-              value={servingsText}
-              error={servingsError}
-              onChange={(value) => {
-                applyServings(value);
-              }}
-            />
-          </div>
-          <IconButton
-            label="Increase servings"
-            icon={Plus}
-            onClick={() => {
-              changeServings(1);
-            }}
-          />
-        </div>
-        <p role="status">
-          Showing amounts for {formatServings(scaled.toServings)}.
-        </p>
+      <section aria-label="Units" className="flex flex-col gap-4">
         <Select
           id="recipe-unit-system"
           label="Unit system"
@@ -926,18 +898,114 @@ function RecipePhoto({ recipe }: { recipe: RecipeResponse }): ReactElement {
   );
 }
 
-function TimeItem({
-  label,
-  minutes,
+function RecipeTimeline({
+  lastCookedAt,
+  timeEntries,
+  servingsText,
+  servingsError,
+  scaledServings,
+  storedServings,
+  onServingsChange,
+  onServingsStep,
 }: {
+  lastCookedAt: string | null;
+  timeEntries: readonly { key: string; label: string; minutes: number }[];
+  servingsText: string;
+  servingsError: string | undefined;
+  scaledServings: string;
+  storedServings: string;
+  onServingsChange: (value: string) => void;
+  onServingsStep: (delta: 1 | -1) => void;
+}): ReactElement {
+  const connected = timeEntries.length > 0;
+  return (
+    <div className="flex flex-col gap-4">
+      <LastCooked lastCookedAt={lastCookedAt} />
+      <ol aria-label="Times and servings" className="flex flex-col">
+        {timeEntries.map((entry) => (
+          <TimelineItem
+            key={entry.key}
+            icon={Hourglass}
+            label={entry.label}
+            connected={connected}
+          >
+            <p className="text-lg font-medium">
+              {formatDuration(entry.minutes)}
+            </p>
+          </TimelineItem>
+        ))}
+        <TimelineItem icon={Utensils} label="Servings" last>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-end gap-2">
+              <IconButton
+                label="Decrease servings"
+                icon={Minus}
+                onClick={() => {
+                  onServingsStep(-1);
+                }}
+              />
+              <div className="min-w-0 flex-1 [&_label]:sr-only">
+                <Input
+                  id="recipe-servings"
+                  label="Servings"
+                  value={servingsText}
+                  error={servingsError}
+                  onChange={onServingsChange}
+                />
+              </div>
+              <IconButton
+                label="Increase servings"
+                icon={Plus}
+                onClick={() => {
+                  onServingsStep(1);
+                }}
+              />
+            </div>
+            <p role="status">
+              Showing amounts for {formatServings(scaledServings)}.
+            </p>
+            <p className="text-sm text-muted">
+              Amounts are scaled from {formatServings(storedServings)}.
+            </p>
+          </div>
+        </TimelineItem>
+      </ol>
+    </div>
+  );
+}
+
+function TimelineItem({
+  icon,
+  label,
+  connected = false,
+  last = false,
+  children,
+}: {
+  icon: LucideIcon;
   label: string;
-  minutes: number | null;
+  connected?: boolean;
+  last?: boolean;
+  children: ReactNode;
 }): ReactElement {
   return (
-    <div className="rounded-lg border border-line bg-surface p-3">
-      <dt className="text-sm text-muted">{label}</dt>
-      <dd className="text-lg font-medium">{formatDuration(minutes)}</dd>
-    </div>
+    <li className="flex gap-3">
+      <div className="flex w-10 shrink-0 flex-col items-center">
+        <span className="flex size-10 items-center justify-center rounded-full bg-foreground text-background">
+          <Icon icon={icon} size={20} />
+        </span>
+        {connected && !last ? (
+          <span
+            aria-hidden="true"
+            data-timeline-connector=""
+            className="w-px flex-1 bg-line"
+          />
+        ) : null}
+      </div>
+      <div className={`min-w-0 flex-1 ${last ? 'pt-1' : 'pb-4 pt-1'}`}>
+        <p className="text-sm text-muted">{label}</p>
+        {children}
+      </div>
+    </li>
   );
 }
 
@@ -950,13 +1018,19 @@ function LastCooked({
     return null;
   }
   return (
-    <p className="flex items-center gap-2 text-muted">
-      <Icon icon={Calendar} size={20} />
-      <span>
-        Last cooked{' '}
-        <time dateTime={lastCookedAt}>{formatLastCooked(lastCookedAt)}</time>
-      </span>
-    </p>
+    <div className="flex gap-3">
+      <div className="flex w-10 shrink-0 flex-col items-center">
+        <span className="flex size-10 items-center justify-center rounded-full bg-foreground text-background">
+          <Icon icon={Calendar} size={20} />
+        </span>
+      </div>
+      <div className="min-w-0 flex-1 pt-1">
+        <p className="text-sm text-muted">Last cooked</p>
+        <p className="text-lg font-medium">
+          <time dateTime={lastCookedAt}>{formatLastCooked(lastCookedAt)}</time>
+        </p>
+      </div>
+    </div>
   );
 }
 

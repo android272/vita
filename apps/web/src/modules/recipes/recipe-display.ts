@@ -97,6 +97,43 @@ export function totalMinutes(
   );
 }
 
+export interface RecipeTimeEntry {
+  key: string;
+  label: string;
+  minutes: number;
+}
+
+/**
+ * Time rows for the recipe view timeline.
+ * Missing prep or cook is omitted. Extra times keep their stored order.
+ * Total is included when any time is present.
+ */
+export function recipeTimeEntries(
+  prepMinutes: number | null,
+  cookMinutes: number | null,
+  extraTimes: readonly { id: string; name: string; minutes: number }[] = [],
+): RecipeTimeEntry[] {
+  const entries: RecipeTimeEntry[] = [];
+  if (prepMinutes !== null) {
+    entries.push({ key: 'prep', label: 'Prep', minutes: prepMinutes });
+  }
+  if (cookMinutes !== null) {
+    entries.push({ key: 'cook', label: 'Cook', minutes: cookMinutes });
+  }
+  for (const extraTime of extraTimes) {
+    entries.push({
+      key: extraTime.id,
+      label: extraTime.name,
+      minutes: extraTime.minutes,
+    });
+  }
+  const total = totalMinutes(prepMinutes, cookMinutes, extraTimes);
+  if (total !== null) {
+    entries.push({ key: 'total', label: 'Total', minutes: total });
+  }
+  return entries;
+}
+
 export function isSubRecipeDisplayUnit(unit: string): boolean {
   const key = unit.trim().toLowerCase();
   return (
