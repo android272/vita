@@ -411,6 +411,7 @@ function RecipeEditor({
       title={
         recipeId === null && savedId === null ? 'New recipe' : 'Edit recipe'
       }
+      recipeId={savedId}
       values={values}
       errors={errors}
       pending={pending}

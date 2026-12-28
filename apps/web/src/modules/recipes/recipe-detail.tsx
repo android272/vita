@@ -4,8 +4,10 @@ import {
   isAbortError,
   type ModuleSummary,
   type ModuleUnitSystemDetail,
+  type RecipeIngredientResponse,
   type RecipeNutritionResponse,
   type RecipeResponse,
+  type RecipeSubRecipeResponse,
 } from '@vita/core';
 import {
   ErrorState,
@@ -36,6 +38,7 @@ import {
   scaleIngredientQuantities,
   shownNutrients,
   stepServings,
+  subRecipeTimeParts,
   totalMinutes,
   type UnitDisplayChoice,
 } from './recipe-display';
@@ -294,13 +297,20 @@ function RecipeBody({
     heading: section.heading,
     items: section.items.flatMap((ingredient) => {
       const presented = presentedById.get(ingredient.id);
-      return presented === undefined ? [] : [presented];
+      return presented === undefined
+        ? []
+        : [viewIngredient(ingredient, presented)];
     }),
   }));
   const groupedSteps = groupRecipeSections(recipe.steps, recipe.stepHeadings);
   const steps = [...recipe.steps].sort(
     (left, right) => left.position - right.position,
   );
+  const subRecipeUses = collectSubRecipeUses(recipe.ingredients);
+  const servingsScale = {
+    fromServings: recipe.servings,
+    toServings: acceptedServings,
+  };
   const source = recipe.sourceUrl === null ? null : httpUrl(recipe.sourceUrl);
   const minutes = totalMinutes(recipe.prepMinutes, recipe.cookMinutes);
   const nutrients =
@@ -459,7 +469,13 @@ function RecipeBody({
           </p>
         ) : groupedIngredients.length === 1 &&
           groupedIngredients[0]?.heading === null ? (
-          <IngredientList items={groupedIngredients[0].items} />
+          <IngredientList
+            items={groupedIngredients[0].items}
+            unitChoice={unitChoice}
+            recipeSystem={recipe.unitSystem}
+            settings={settings}
+            servingsScale={servingsScale}
+          />
         ) : (
           <div className="flex flex-col gap-5">
             {groupedIngredients.map((section, index) => (
@@ -472,7 +488,13 @@ function RecipeBody({
                     {section.heading}
                   </h3>
                 )}
-                <IngredientList items={section.items} />
+                <IngredientList
+                  items={section.items}
+                  unitChoice={unitChoice}
+                  recipeSystem={recipe.unitSystem}
+                  settings={settings}
+                  servingsScale={servingsScale}
+                />
               </div>
             ))}
           </div>
@@ -481,11 +503,12 @@ function RecipeBody({
 
       <section aria-label="Preparation" className="flex flex-col gap-3">
         <SectionHeader title="Preparation" />
-        {steps.length === 0 ? (
+        {steps.length === 0 && subRecipeUses.length === 0 ? (
           <p role="status" className="text-muted">
             This recipe has no steps yet.
           </p>
-        ) : groupedSteps.length === 1 && groupedSteps[0]?.heading === null ? (
+        ) : steps.length === 0 ? null : groupedSteps.length === 1 &&
+          groupedSteps[0]?.heading === null ? (
           <StepList items={groupedSteps[0].items} start={1} />
         ) : (
           <div className="flex flex-col gap-5">
@@ -510,6 +533,9 @@ function RecipeBody({
             })}
           </div>
         )}
+        {subRecipeUses.map((use) => (
+          <SubRecipeSteps key={use.id} ingredient={use} />
+        ))}
       </section>
 
       <section aria-label="Nutrition" className="flex flex-col gap-3">
@@ -540,34 +566,281 @@ function RecipeBody({
   );
 }
 
-function IngredientList({
-  items,
-}: {
-  items: readonly {
-    id: string;
+interface ViewIngredient {
+  id: string;
+  name: string;
+  note: string | null;
+  quantityText: string;
+  keptAsEntered: boolean;
+  subRecipeId: string | null;
+  subRecipe: RecipeSubRecipeResponse | null;
+}
+
+interface ServingsScale {
+  fromServings: string;
+  toServings: string;
+}
+
+function viewIngredient(
+  ingredient: RecipeIngredientResponse,
+  presented: {
     name: string;
     note: string | null;
     quantityText: string;
     keptAsEntered: boolean;
-  }[];
+  },
+): ViewIngredient {
+  return {
+    id: ingredient.id,
+    name: presented.name,
+    note: presented.note,
+    quantityText: presented.quantityText,
+    keptAsEntered: presented.keptAsEntered,
+    subRecipeId: ingredient.subRecipeId ?? null,
+    subRecipe: ingredient.subRecipe ?? null,
+  };
+}
+
+function collectSubRecipeUses(
+  ingredients: readonly RecipeIngredientResponse[],
+): RecipeIngredientResponse[] {
+  const found: RecipeIngredientResponse[] = [];
+  for (const ingredient of [...ingredients].sort(
+    (left, right) => left.position - right.position,
+  )) {
+    if ((ingredient.subRecipeId ?? null) === null) {
+      continue;
+    }
+    found.push(ingredient);
+    if (ingredient.subRecipe !== undefined && ingredient.subRecipe !== null) {
+      found.push(...collectSubRecipeUses(ingredient.subRecipe.ingredients));
+    }
+  }
+  return found;
+}
+
+function IngredientList({
+  items,
+  unitChoice,
+  recipeSystem,
+  settings,
+  servingsScale,
+}: {
+  items: readonly ViewIngredient[];
+  unitChoice: UnitDisplayChoice;
+  recipeSystem: RecipeResponse['unitSystem'];
+  settings: ModuleUnitSystemDetail | null;
+  servingsScale: ServingsScale;
 }): ReactElement {
   return (
     <ul className="flex flex-col gap-3">
       {items.map((ingredient) => (
-        <li key={ingredient.id} className="flex flex-col gap-1">
-          <p>
-            <span className="font-medium">{ingredient.quantityText}</span>{' '}
-            {ingredient.name}
-          </p>
-          {ingredient.note === null ? null : (
-            <p className="text-sm text-muted">{ingredient.note}</p>
+        <li key={ingredient.id} className="flex flex-col gap-2">
+          <IngredientLine ingredient={ingredient} />
+          {ingredient.subRecipeId === null ? null : (
+            <SubRecipeIngredients
+              ingredient={ingredient}
+              unitChoice={unitChoice}
+              recipeSystem={recipeSystem}
+              settings={settings}
+              servingsScale={servingsScale}
+            />
           )}
-          {ingredient.keptAsEntered ? (
-            <p className="text-sm text-muted">Shown as entered.</p>
-          ) : null}
         </li>
       ))}
     </ul>
+  );
+}
+
+function IngredientLine({
+  ingredient,
+}: {
+  ingredient: ViewIngredient;
+}): ReactElement {
+  const linked =
+    ingredient.subRecipeId !== null && ingredient.subRecipe !== null;
+  return (
+    <div className="flex flex-col gap-1">
+      <p>
+        <span className="font-medium">{ingredient.quantityText}</span>{' '}
+        {linked && ingredient.subRecipe !== null ? (
+          <Link
+            href={`/recipes/${ingredient.subRecipe.id}`}
+            className="underline"
+          >
+            {ingredient.subRecipe.title}
+          </Link>
+        ) : (
+          ingredient.name
+        )}
+      </p>
+      {ingredient.note === null ? null : (
+        <p className="text-sm text-muted">{ingredient.note}</p>
+      )}
+      {ingredient.keptAsEntered ? (
+        <p className="text-sm text-muted">Shown as entered.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function SubRecipeIngredients({
+  ingredient,
+  unitChoice,
+  recipeSystem,
+  settings,
+  servingsScale,
+}: {
+  ingredient: ViewIngredient;
+  unitChoice: UnitDisplayChoice;
+  recipeSystem: RecipeResponse['unitSystem'];
+  settings: ModuleUnitSystemDetail | null;
+  servingsScale: ServingsScale;
+}): ReactElement {
+  if (ingredient.subRecipe === null) {
+    return (
+      <p role="status" className="text-sm text-muted">
+        This sub-recipe is unavailable.
+      </p>
+    );
+  }
+  const subRecipe = ingredient.subRecipe;
+  const scaled = scaleIngredientQuantities(
+    {
+      servings: servingsScale.fromServings,
+      ingredients: subRecipe.ingredients,
+    },
+    servingsScale.toServings,
+  );
+  const presented = presentIngredients(
+    subRecipe.ingredients,
+    scaled.quantities,
+    unitChoice,
+    recipeSystem,
+    settings,
+    servingsScale,
+  );
+  const presentedById = new Map(presented.map((item) => [item.id, item]));
+  const grouped = groupRecipeSections(
+    [...subRecipe.ingredients].sort(
+      (left, right) => left.position - right.position,
+    ),
+    subRecipe.ingredientHeadings,
+  ).map((section) => ({
+    heading: section.heading,
+    items: section.items.flatMap((line) => {
+      const view = presentedById.get(line.id);
+      return view === undefined ? [] : [viewIngredient(line, view)];
+    }),
+  }));
+  return (
+    <div className="flex flex-col gap-3 border-l border-line pl-4">
+      <h3 className="border-b border-line pb-1 text-lg font-medium">
+        <Link href={`/recipes/${subRecipe.id}`} className="underline">
+          {subRecipe.title}
+        </Link>
+      </h3>
+      {grouped.length === 1 && grouped[0]?.heading === null ? (
+        <IngredientList
+          items={grouped[0].items}
+          unitChoice={unitChoice}
+          recipeSystem={recipeSystem}
+          settings={settings}
+          servingsScale={servingsScale}
+        />
+      ) : (
+        <div className="flex flex-col gap-4">
+          {grouped.map((section, index) => (
+            <div
+              key={`${section.heading ?? 'ungrouped'}-${index}`}
+              className="flex flex-col gap-3"
+            >
+              {section.heading === null ? null : (
+                <h4 className="text-base font-medium">{section.heading}</h4>
+              )}
+              <IngredientList
+                items={section.items}
+                unitChoice={unitChoice}
+                recipeSystem={recipeSystem}
+                settings={settings}
+                servingsScale={servingsScale}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SubRecipeSteps({
+  ingredient,
+}: {
+  ingredient: RecipeIngredientResponse;
+}): ReactElement {
+  if (ingredient.subRecipe === undefined || ingredient.subRecipe === null) {
+    return (
+      <div className="flex flex-col gap-2">
+        <h3 className="border-b border-line pb-1 text-lg font-medium">
+          {ingredient.name}
+        </h3>
+        <p role="status" className="text-sm text-muted">
+          This sub-recipe is unavailable.
+        </p>
+      </div>
+    );
+  }
+  const subRecipe = ingredient.subRecipe;
+  const times = subRecipeTimeParts(
+    subRecipe.prepMinutes,
+    subRecipe.cookMinutes,
+  );
+  const grouped = groupRecipeSections(subRecipe.steps, subRecipe.stepHeadings);
+  const steps = [...subRecipe.steps].sort(
+    (left, right) => left.position - right.position,
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="border-b border-line pb-1 text-lg font-medium">
+        <Link href={`/recipes/${subRecipe.id}`} className="underline">
+          {subRecipe.title}
+        </Link>
+      </h3>
+      {times.length === 0 ? null : (
+        <p className="flex flex-wrap gap-x-3 text-sm text-muted">
+          {times.map((part) => (
+            <span key={part}>{part}</span>
+          ))}
+        </p>
+      )}
+      {steps.length === 0 ? (
+        <p role="status" className="text-sm text-muted">
+          This sub-recipe has no steps yet.
+        </p>
+      ) : grouped.length === 1 && grouped[0]?.heading === null ? (
+        <StepList items={grouped[0].items} start={1} />
+      ) : (
+        <div className="flex flex-col gap-4">
+          {grouped.map((section, index) => {
+            const start =
+              grouped
+                .slice(0, index)
+                .reduce((count, item) => count + item.items.length, 0) + 1;
+            return (
+              <div
+                key={`${section.heading ?? 'ungrouped'}-${index}`}
+                className="flex flex-col gap-3"
+              >
+                {section.heading === null ? null : (
+                  <h4 className="text-base font-medium">{section.heading}</h4>
+                )}
+                <StepList items={section.items} start={start} />
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 

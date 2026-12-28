@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import {
+  ApiClientError,
   scaleServings,
   type ApiClient,
   type ModuleSummary,
@@ -44,6 +45,7 @@ vi.mock('next/link', () => ({
 
 const RECIPE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const OTHER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const CRUST_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
 const recipesModule: ModuleSummary = {
   id: 'recipes',
@@ -555,6 +557,191 @@ describe('recipe detail', () => {
 
     expect(await screen.findByText('Recipes is turned off')).toBeTruthy();
     expect(getRecipe).not.toHaveBeenCalled();
+  });
+
+  it('shows scaled sub-recipe ingredients and steps under a heading', async () => {
+    const user = userEvent.setup();
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () =>
+          recipe({
+            title: 'Pot pie',
+            servings: '4',
+            unitSystem: 'IMPERIAL',
+            prepMinutes: 15,
+            cookMinutes: 40,
+            ingredients: [
+              {
+                id: 'crust-line',
+                position: 0,
+                quantity: '0.5',
+                quantityDisplay: '1/2',
+                quantityFormat: 'fraction',
+                quantityNumerator: '1',
+                quantityDenominator: '2',
+                unit: 'batch',
+                foodId: null,
+                subRecipeId: CRUST_ID,
+                subRecipe: {
+                  id: CRUST_ID,
+                  title: 'Pie crust',
+                  servings: '2',
+                  prepMinutes: 20,
+                  cookMinutes: 25,
+                  scale: '0.5',
+                  ingredients: [
+                    {
+                      id: 'butter',
+                      position: 0,
+                      quantity: '0.25',
+                      quantityDisplay: '1/4',
+                      quantityFormat: 'fraction',
+                      quantityNumerator: '1',
+                      quantityDenominator: '4',
+                      unit: 'cup',
+                      foodId: null,
+                      name: 'butter',
+                      note: null,
+                    },
+                  ],
+                  steps: [
+                    {
+                      id: 'crust-step',
+                      position: 0,
+                      text: 'Cut in the butter.',
+                    },
+                  ],
+                  ingredientHeadings: [
+                    {
+                      id: 'dough',
+                      position: 0,
+                      beforeIndex: 0,
+                      name: 'Dough',
+                    },
+                  ],
+                  stepHeadings: [],
+                },
+                name: 'Pie crust',
+                note: null,
+              },
+            ],
+            steps: [{ id: 'step-1', position: 0, text: 'Fill and bake.' }],
+          }),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Pot pie' }),
+    ).toBeTruthy();
+    expect(screen.getByText('½ batch')).toBeTruthy();
+    const headings = screen.getAllByRole('heading', { name: 'Pie crust' });
+    expect(headings).toHaveLength(2);
+    expect(headings[0]?.querySelector('a')?.getAttribute('href')).toBe(
+      `/recipes/${CRUST_ID}`,
+    );
+    expect(screen.getByRole('heading', { name: 'Dough' })).toBeTruthy();
+    expect(screen.getByText('¼ cup')).toBeTruthy();
+    expect(screen.getByText('Cut in the butter.')).toBeTruthy();
+    expect(screen.getByText('Fill and bake.')).toBeTruthy();
+    const times = screen.getByText('Prep 20 min').parentElement;
+    expect(times?.className).toContain('flex');
+    expect(times?.textContent).toContain('Cook 25 min');
+    expect(times?.textContent).toContain('Total 45 min');
+    const ingredientSection = screen.getByRole('region', {
+      name: 'Ingredients',
+    });
+    expect(ingredientSection.textContent).not.toContain('Prep 20 min');
+    expect(screen.getByText('15 min')).toBeTruthy();
+    expect(screen.getByText('40 min')).toBeTruthy();
+    expect(screen.getByText('55 min')).toBeTruthy();
+    expect(screen.queryByText('1 hr 20 min')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    expect(await screen.findByText('1 batch')).toBeTruthy();
+    expect(screen.getByText('½ cup')).toBeTruthy();
+  });
+
+  it('shows an unavailable sub-recipe without breaking the page', async () => {
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () =>
+          recipe({
+            ingredients: [
+              {
+                id: 'secret-line',
+                position: 0,
+                quantity: '1',
+                quantityDisplay: '1',
+                quantityFormat: 'decimal',
+                quantityNumerator: '1',
+                quantityDenominator: '1',
+                unit: 'batch',
+                foodId: null,
+                subRecipeId: CRUST_ID,
+                subRecipe: null,
+                name: 'Secret sauce',
+                note: null,
+              },
+            ],
+          }),
+        getRecipeNutrition: async () =>
+          nutrition({
+            status: 'partial',
+          }),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Weeknight chili' }),
+    ).toBeTruthy();
+    expect(screen.getByText('1 batch')).toBeTruthy();
+    expect(screen.getAllByText('Secret sauce').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('This sub-recipe is unavailable.').length).toBe(
+      2,
+    );
+    expect(screen.queryByRole('link', { name: 'Secret sauce' })).toBeNull();
+    expect(
+      screen.getByRole('region', { name: 'Nutrition Facts' }),
+    ).toBeTruthy();
+  });
+
+  it('shows the API error when a recipe used as a sub-recipe cannot be deleted', async () => {
+    const user = userEvent.setup();
+    const deleteRecipe = vi.fn(async () => {
+      throw new ApiClientError(
+        'DELETE /recipes/:id failed (400): This recipe is used as a sub-recipe and cannot be deleted until those links are removed.',
+        { status: 400, url: `http://127.0.0.1:3001/recipes/${RECIPE_ID}` },
+      );
+    });
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe(),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+        deleteRecipe,
+      }),
+    );
+
+    await screen.findByRole('heading', { name: 'Weeknight chili' });
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete recipe' }),
+    );
+    expect(
+      await screen.findByText(
+        'This recipe is used as a sub-recipe and cannot be deleted until those links are removed.',
+      ),
+    ).toBeTruthy();
+    expect(navigation.push).not.toHaveBeenCalledWith('/recipes');
   });
 
   it('asks before deleting a recipe', async () => {

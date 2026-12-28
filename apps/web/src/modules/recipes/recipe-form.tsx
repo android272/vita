@@ -12,6 +12,7 @@ import {
   Textarea,
 } from '@vita/ui';
 import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   useEffect,
@@ -24,6 +25,7 @@ import { useUnsavedWork } from '../../components/unsaved-work';
 import { RecipeFoodField } from './recipe-food-field';
 import { expandUnicodeFractions } from './recipe-amount';
 import {
+  applyIngredientChoice,
   blankHeading,
   headingFieldId,
   headingOrdinal,
@@ -51,6 +53,7 @@ const secondaryLinkClass =
 
 export function RecipeForm({
   title,
+  recipeId = null,
   values,
   errors,
   pending,
@@ -69,6 +72,7 @@ export function RecipeForm({
   onKeepPhoto,
 }: {
   title: string;
+  recipeId?: string | null;
   values: RecipeFormValues;
   errors: RecipeFormErrorMap;
   pending: boolean;
@@ -301,7 +305,7 @@ export function RecipeForm({
         <section aria-label="Ingredients" className="flex flex-col gap-4">
           <SectionHeader
             title="Ingredients"
-            description="Search the food catalog, or type a name to save free text."
+            description="Search the food catalog or saved recipes, or type a name to save free text. Sub-recipe amounts use batches or servings."
             error={errors.ingredientsSection}
           />
           <ul className="flex flex-col gap-4">
@@ -440,7 +444,15 @@ export function RecipeForm({
                       disabled={pending}
                       error={fieldErrors?.unit}
                       placeholder="Choose a unit"
-                      options={unitOptionsFor(row.unit)}
+                      options={unitOptionsFor(
+                        row.unit,
+                        row.subRecipeId !== null,
+                      )}
+                      description={
+                        row.subRecipeId === null
+                          ? undefined
+                          : 'Use batches or servings of the linked recipe.'
+                      }
                       onChange={(unit) => {
                         change({
                           ...values,
@@ -458,6 +470,8 @@ export function RecipeForm({
                     label={`Ingredient ${position}`}
                     name={row.name}
                     foodId={row.foodId}
+                    subRecipeId={row.subRecipeId}
+                    excludeRecipeId={recipeId}
                     error={fieldErrors?.name}
                     required={!trailingBlank}
                     onChange={(next) => {
@@ -465,12 +479,13 @@ export function RecipeForm({
                         ...values,
                         ingredients: values.ingredients.map((item) =>
                           item.key === row.key && !isHeadingRow(item)
-                            ? { ...item, ...next }
+                            ? applyIngredientChoice(item, next)
                             : item,
                         ),
                       });
                     }}
                   />
+                  <SubRecipeLink row={row} />
                   <Input
                     id={ingredientFieldId(row.key, 'note')}
                     label={`Note for ingredient ${position}`}
@@ -662,6 +677,39 @@ export function RecipeForm({
         </div>
       </form>
     </FormMarkerProvider>
+  );
+}
+
+function SubRecipeLink({
+  row,
+}: {
+  row: {
+    subRecipeId: string | null;
+    subRecipeAvailable: boolean | null;
+    name: string;
+  };
+}): ReactElement | null {
+  if (row.subRecipeId === null) {
+    return null;
+  }
+  if (row.subRecipeAvailable === false) {
+    return (
+      <p role="status" className="text-sm text-muted">
+        This sub-recipe is unavailable.
+      </p>
+    );
+  }
+  const label =
+    row.name.trim() === '' ? 'View linked recipe' : `View ${row.name.trim()}`;
+  return (
+    <p>
+      <Link
+        href={`/recipes/${row.subRecipeId}`}
+        className="inline-flex min-h-[44px] items-center underline"
+      >
+        {label}
+      </Link>
+    </p>
   );
 }
 
