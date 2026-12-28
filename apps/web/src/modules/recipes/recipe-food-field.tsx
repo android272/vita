@@ -1,7 +1,7 @@
 'use client';
 
 import { isAbortError, type FoodRecord, type RecipeResponse } from '@vita/core';
-import { Field, FieldError } from '@vita/ui';
+import { Field, FieldError, inputClassName } from '@vita/ui';
 import {
   useEffect,
   useId,
@@ -12,9 +12,6 @@ import {
 } from 'react';
 import { useModules } from '../../components/modules-context';
 import { apiErrorMessage } from '../../lib/api-error-message';
-
-const inputClassName =
-  'mt-1 min-h-[44px] w-full rounded-lg border border-line bg-surface px-3 text-base text-foreground';
 
 type IngredientHit =
   | { kind: 'food'; id: string; label: string; food: FoodRecord }
@@ -217,13 +214,20 @@ export function RecipeFoodField({
 
   return (
     <div ref={rootRef} className="relative">
-      <Field id={id} label={label} error={error} required={required}>
+      <Field
+        id={id}
+        label={label}
+        error={error}
+        required={required}
+        filled={name !== ''}
+      >
         {(field) => (
           <input
             {...field}
             role="combobox"
             type="text"
             value={name}
+            data-vita-control=""
             autoComplete="off"
             aria-autocomplete="list"
             aria-expanded={shownOpen}

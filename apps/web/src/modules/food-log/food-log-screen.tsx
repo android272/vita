@@ -22,6 +22,7 @@ import {
   PageHeader,
   RestrictedState,
   Select,
+  inputClassName,
 } from '@vita/ui';
 import { ChevronLeft, ChevronRight, Plus, Utensils } from 'lucide-react';
 import { useEffect, useState, type ReactElement } from 'react';
@@ -60,9 +61,6 @@ type EntryPanel =
   | { kind: 'closed' }
   | { kind: 'create' }
   | { kind: 'edit'; entry: FoodLogEntryResponse };
-
-const fieldClassName =
-  'mt-1 min-h-[44px] w-full rounded-lg border border-line bg-surface px-3 text-base text-foreground';
 
 export function FoodLogScreen({
   module,
@@ -379,13 +377,14 @@ export function FoodLogScreen({
           <p className="font-medium">{formatDayLabel(view.date)}</p>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field id="food-log-date" label="Day">
+          <Field id="food-log-date" label="Day" alwaysRaised>
             {(field) => (
               <input
                 {...field}
                 type="date"
                 value={view.date}
-                className={fieldClassName}
+                data-vita-control=""
+                className={inputClassName}
                 onChange={(event) => {
                   const nextDate = event.target.value;
                   if (nextDate === '' || view.userId === null) {

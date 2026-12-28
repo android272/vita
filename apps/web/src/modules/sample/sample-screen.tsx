@@ -3,6 +3,7 @@
 import type { ModuleSummary } from '@vita/core';
 import {
   clearSessionDraft,
+  Input,
   LoadingState,
   readSessionDraft,
   writeSessionDraft,
@@ -141,34 +142,21 @@ export function SampleScreen({
           void save();
         }}
       >
-        <label className="text-sm font-medium" htmlFor="sample-title">
-          Note title
-        </label>
-        <input
+        <Input
           id="sample-title"
+          label="Note title"
           value={title}
-          onChange={(event) => {
-            const next = event.target.value;
+          onChange={(next) => {
             setTitle(next);
             writeSessionDraft(module.id, DRAFT_ID, next);
           }}
-          className="min-h-12 rounded-lg border border-line bg-surface px-3"
         />
-        <label className="text-sm font-medium" htmlFor="sample-private">
-          Private reminder
-        </label>
-        <p id="sample-private-hint" className="text-sm text-muted">
-          This stays in memory until you leave the page. It is not saved with
-          the note and is not stored in the browser.
-        </p>
-        <input
+        <Input
           id="sample-private"
-          aria-describedby="sample-private-hint"
+          label="Private reminder"
+          description="This stays in memory until you leave the page. It is not saved with the note and is not stored in the browser."
           value={privateReminder}
-          onChange={(event) => {
-            setPrivateReminder(event.target.value);
-          }}
-          className="min-h-12 rounded-lg border border-line bg-surface px-3"
+          onChange={setPrivateReminder}
         />
         <button
           type="submit"

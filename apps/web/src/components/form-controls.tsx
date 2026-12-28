@@ -1,10 +1,9 @@
 'use client';
 
-import { useFormMarkerMode } from '@vita/ui';
+import { Field, Input, inputClassName as uiInputClassName } from '@vita/ui';
 import type { ReactElement, ReactNode } from 'react';
 
-export const inputClassName =
-  'mt-1 min-h-12 w-full rounded-lg border border-line bg-surface px-3 text-base text-foreground';
+export const inputClassName = uiInputClassName;
 
 export const primaryButtonClassName =
   'inline-flex min-h-12 items-center justify-center rounded-lg bg-foreground px-4 font-medium text-background disabled:opacity-60';
@@ -26,6 +25,8 @@ export interface FormFieldProps {
   hint?: string;
   error?: string;
   required?: boolean;
+  filled?: boolean;
+  alwaysRaised?: boolean;
   children: (field: FormFieldBindings) => ReactElement;
 }
 
@@ -35,45 +36,22 @@ export function FormField({
   hint,
   error,
   required = false,
+  filled,
+  alwaysRaised,
   children,
 }: FormFieldProps): ReactElement {
-  const markerMode = useFormMarkerMode();
-  const hintId = hint === undefined ? undefined : `${id}-hint`;
-  const errorId = error === undefined ? undefined : `${id}-error`;
-  const describedBy = [hintId, errorId].filter(isId).join(' ');
-
   return (
-    <div>
-      <label htmlFor={id} className="text-sm font-medium text-foreground">
-        {label}
-        {markerMode === 'required' && required ? (
-          <span aria-hidden="true" className="text-muted">
-            {' '}
-            *
-          </span>
-        ) : null}
-        {markerMode === 'optional' && !required ? (
-          <span className="text-muted"> (optional)</span>
-        ) : null}
-      </label>
-      {hintId === undefined ? null : (
-        <p id={hintId} className="mt-1 text-sm leading-5 text-muted">
-          {hint}
-        </p>
-      )}
-      {children({
-        id,
-        required,
-        'aria-invalid': error === undefined ? undefined : true,
-        'aria-describedby': describedBy === '' ? undefined : describedBy,
-        'aria-required': required ? true : undefined,
-      })}
-      {errorId === undefined ? null : (
-        <p id={errorId} role="alert" className="mt-1 text-sm font-medium">
-          {error}
-        </p>
-      )}
-    </div>
+    <Field
+      id={id}
+      label={label}
+      description={hint}
+      error={error}
+      required={required}
+      filled={filled}
+      alwaysRaised={alwaysRaised}
+    >
+      {children}
+    </Field>
   );
 }
 
@@ -148,32 +126,19 @@ export function TextField({
   spellCheck,
 }: TextFieldProps): ReactElement {
   return (
-    <FormField
+    <Input
       id={id}
       label={label}
-      hint={hint}
+      name={name}
+      value={value}
+      description={hint}
       error={error}
       required={required}
-    >
-      {(field) => (
-        <input
-          {...field}
-          name={name}
-          type={type}
-          value={value}
-          autoComplete={autoComplete}
-          maxLength={maxLength}
-          spellCheck={spellCheck}
-          className={inputClassName}
-          onChange={(event) => {
-            onChange(event.target.value);
-          }}
-        />
-      )}
-    </FormField>
+      type={type}
+      autoComplete={autoComplete}
+      maxLength={maxLength}
+      spellCheck={spellCheck}
+      onChange={onChange}
+    />
   );
-}
-
-function isId(value: string | undefined): value is string {
-  return value !== undefined;
 }

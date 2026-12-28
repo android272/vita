@@ -7,7 +7,13 @@ import {
   type UserAccount,
   type UserRole,
 } from '@vita/core';
-import { ErrorState, Form, LoadingState } from '@vita/ui';
+import {
+  ErrorState,
+  Field,
+  Form,
+  LoadingState,
+  inputClassName,
+} from '@vita/ui';
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import {
   DISPLAY_NAME_MAX_LENGTH,
@@ -746,40 +752,32 @@ function RoleField({
   onChange: (role: UserRole) => void;
 }): ReactElement {
   return (
-    <div>
-      <label htmlFor={id} className="text-sm font-medium">
-        Instance role
-      </label>
-      <p id={`${id}-hint`} className="mt-1 text-sm leading-5 text-muted">
-        Admins manage people and modules for this server. Members use the
-        kitchen.
-      </p>
-      <select
-        id={id}
-        name="role"
-        value={value}
-        aria-invalid={error === undefined ? undefined : true}
-        aria-describedby={
-          error === undefined ? `${id}-hint` : `${id}-hint ${id}-error`
-        }
-        required
-        aria-required="true"
-        className="mt-1 min-h-12 w-full rounded-lg border border-line bg-surface px-3 text-base"
-        onChange={(event) => {
-          const next = event.target.value;
-          if (next === 'ADMIN' || next === 'MEMBER') {
-            onChange(next);
-          }
-        }}
-      >
-        <option value="MEMBER">Member</option>
-        <option value="ADMIN">Admin</option>
-      </select>
-      {error === undefined ? null : (
-        <p id={`${id}-error`} role="alert" className="mt-1 text-sm font-medium">
-          {error}
-        </p>
+    <Field
+      id={id}
+      label="Instance role"
+      description="Admins manage people and modules for this server. Members use the kitchen."
+      error={error}
+      required
+      alwaysRaised
+    >
+      {(field) => (
+        <select
+          {...field}
+          name="role"
+          value={value}
+          data-vita-control=""
+          className={inputClassName}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next === 'ADMIN' || next === 'MEMBER') {
+              onChange(next);
+            }
+          }}
+        >
+          <option value="MEMBER">Member</option>
+          <option value="ADMIN">Admin</option>
+        </select>
       )}
-    </div>
+    </Field>
   );
 }
