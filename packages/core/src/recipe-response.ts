@@ -15,6 +15,7 @@ import {
   type RecipePhoto,
   type RecipeResponse,
   type RecipeStepResponse,
+  type RecipeSubRecipeResponse,
 } from '@vita/types';
 import { ApiClientError } from './api-error.js';
 
@@ -403,10 +404,77 @@ function readIngredients(
       ),
       unit: readString(entry.unit, 'unit', label, url, status),
       foodId: readNullableString(entry.foodId, 'foodId', label, url, status),
+      subRecipeId: readOptionalNullableString(
+        entry.subRecipeId,
+        'subRecipeId',
+        label,
+        url,
+        status,
+      ),
+      subRecipe: readSubRecipe(entry.subRecipe, label, url, status),
       name: readString(entry.name, 'ingredient name', label, url, status),
       note: readNullableString(entry.note, 'note', label, url, status),
     };
   });
+}
+
+function readSubRecipe(
+  value: unknown,
+  label: string,
+  url: string,
+  status: number,
+): RecipeSubRecipeResponse | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (!isRecord(value)) {
+    throw new ApiClientError(
+      `${label} returned a sub-recipe that is not an object.`,
+      { status, url },
+    );
+  }
+  return {
+    id: readString(value.id, 'sub-recipe id', label, url, status),
+    title: readString(value.title, 'sub-recipe title', label, url, status),
+    servings: readString(
+      value.servings,
+      'sub-recipe servings',
+      label,
+      url,
+      status,
+    ),
+    prepMinutes: readMinutes(
+      value.prepMinutes,
+      'sub-recipe prepMinutes',
+      label,
+      url,
+      status,
+    ),
+    cookMinutes: readMinutes(
+      value.cookMinutes,
+      'sub-recipe cookMinutes',
+      label,
+      url,
+      status,
+    ),
+    scale: readString(value.scale, 'sub-recipe scale', label, url, status),
+    ingredients: readIngredients(value.ingredients, label, url, status),
+    steps: readSteps(value.steps, label, url, status),
+    ingredientHeadings: readHeadings(
+      value.ingredientHeadings,
+      'sub-recipe ingredient headings',
+      label,
+      url,
+      status,
+    ),
+    stepHeadings: readHeadings(
+      value.stepHeadings,
+      'sub-recipe step headings',
+      label,
+      url,
+      status,
+    ),
+  };
 }
 
 function readHeadings(
@@ -793,6 +861,19 @@ function readNullableString(
     });
   }
   return value;
+}
+
+function readOptionalNullableString(
+  value: unknown,
+  field: string,
+  label: string,
+  url: string,
+  status: number,
+): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  return readNullableString(value, field, label, url, status);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

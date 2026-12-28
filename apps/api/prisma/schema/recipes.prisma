@@ -51,6 +51,8 @@ model Recipe {
   steps        RecipeStep[]
   ingredientHeadings RecipeIngredientHeading[]
   stepHeadings RecipeStepHeading[]
+  /// Parent ingredient lines that use this recipe as a sub-recipe.
+  usedAsSubRecipe RecipeIngredient[] @relation("RecipeSubRecipe")
 
   @@index([householdId, moduleId])
   @@index([updatedById])
@@ -73,17 +75,26 @@ model RecipeIngredient {
   quantityDenominator BigInt @default(1)
   /// Canonical unit id from @vita/units.
   unit      String
-  /// Public id of a Core Food the household can read. Null for free text.
+  /// Public id of a Core Food the household can read. Null for free text
+  /// and for a sub-recipe line.
   foodId    String?   @db.Uuid
+  /// Public id of another recipe in this module. Null for a food or free-text
+  /// line. The parent stores only this link, the amount, and the unit.
+  /// Ingredients and steps of the sub-recipe are not copied.
+  subRecipeId String? @db.Uuid
   name      String
   note      String?
   createdAt DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt DateTime  @updatedAt @db.Timestamptz(6)
   deletedAt DateTime? @db.Timestamptz(6)
   recipe    Recipe    @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  /// Restrict hard deletes. Soft delete of a referenced recipe is blocked
+  /// in the recipe service while an active parent line still points here.
+  subRecipe Recipe?   @relation("RecipeSubRecipe", fields: [subRecipeId], references: [id], onDelete: Restrict)
 
   @@index([recipeId])
   @@index([foodId])
+  @@index([subRecipeId])
 }
 
 /// One instruction. Position is the order within the recipe.

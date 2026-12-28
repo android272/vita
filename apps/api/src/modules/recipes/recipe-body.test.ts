@@ -53,6 +53,7 @@ describe('recipe request validation', () => {
           quantityDenominator: '1',
           unit: 'tbsp',
           foodId: null,
+          subRecipeId: null,
           name: 'oil',
           note: null,
         },
@@ -161,6 +162,7 @@ describe('recipe request validation', () => {
           quantityDenominator: '1',
           unit: 'clove',
           foodId: null,
+          subRecipeId: null,
           name: 'garlic',
           note: null,
         },
@@ -282,6 +284,7 @@ describe('recipe request validation', () => {
         quantityDenominator: '3',
         unit: 'cup',
         foodId: null,
+        subRecipeId: null,
         name: 'wine',
         note: null,
       },
@@ -293,6 +296,7 @@ describe('recipe request validation', () => {
         quantityDenominator: '2',
         unit: 'tsp',
         foodId: null,
+        subRecipeId: null,
         name: 'salt',
         note: null,
       },
@@ -304,6 +308,7 @@ describe('recipe request validation', () => {
         quantityDenominator: '2',
         unit: 'cup',
         foodId: null,
+        subRecipeId: null,
         name: 'stock',
         note: null,
       },
@@ -378,5 +383,57 @@ describe('recipe request validation', () => {
         ingredientHeadings: [{ name: 'Glaze', beforeIndex: 2 }],
       }),
     ).toThrow(/between 0 and 1/);
+  });
+
+  it('accepts a sub-recipe line in batches or servings and rejects measured units', () => {
+    const parsed = parseCreateRecipe({
+      title: 'Pot pie',
+      servings: 4,
+      ingredients: [
+        {
+          quantity: '1/2',
+          unit: 'batches',
+          subRecipeId: 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE',
+          name: 'Pie crust',
+        },
+      ],
+    });
+    expect(parsed.draft.ingredients[0]).toMatchObject({
+      quantityDisplay: '1/2',
+      quantityFormat: 'fraction',
+      unit: 'batch',
+      foodId: null,
+      subRecipeId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      name: 'Pie crust',
+    });
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Pot pie',
+        servings: 4,
+        ingredients: [
+          {
+            quantity: '1',
+            unit: 'cup',
+            subRecipeId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+            name: 'Pie crust',
+          },
+        ],
+      }),
+    ).toThrow(/batch or serving/);
+    expect(() =>
+      parseCreateRecipe({
+        title: 'Pot pie',
+        servings: 4,
+        ingredients: [
+          {
+            quantity: '1',
+            unit: 'batch',
+            foodId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+            subRecipeId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+            name: 'Pie crust',
+          },
+        ],
+      }),
+    ).toThrow(/cannot link both/);
   });
 });

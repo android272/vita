@@ -2,8 +2,11 @@ import {
   calculateRecipeNutrition,
   type NutritionCalculationResult,
   type NutritionFoodInput,
-  type NutritionIngredientInput,
 } from '@vita/core';
+import {
+  buildRecipeNutrition,
+  type NestedRecipeLookup,
+} from '../recipes/recipe-nutrition.js';
 import type {
   FoodLogNutritionIssue,
   FoodLogNutritionSnapshot,
@@ -34,18 +37,115 @@ const FREE_TEXT_ISSUE: FoodLogNutritionIssue = {
  * Food logs treat the catalog item as one ingredient.
  * Free-text logs have no catalog link, so nutrition is missing.
  */
+export function snapshotRecipeNutritionFromTotals(
+  nutrition: {
+    storedServings: string;
+    status: 'complete' | 'partial';
+    perRecipe: readonly {
+      code: string;
+      name: string;
+      unit: string;
+      amount: number;
+      status: 'complete' | 'partial';
+      displayTier: FoodLogNutrientTotal['displayTier'];
+      parentCode: string | null;
+      displayOrder: number;
+    }[];
+    issues: readonly FoodLogNutritionIssue[];
+  },
+  loggedServings: string,
+): FoodLogNutritionSnapshot {
+  const scale = servingScale(loggedServings, nutrition.storedServings);
+  const nutrients = nutrition.perRecipe.map((total) => ({
+    code: total.code,
+    name: total.name,
+    unit: total.unit,
+    amount: total.amount * scale,
+    status: total.status,
+    displayTier: total.displayTier,
+    parentCode: total.parentCode,
+    displayOrder: total.displayOrder,
+  }));
+  const issues = nutrition.issues.map((issue) => ({
+    code: issue.code,
+    message: issue.message,
+    ingredientId: issue.ingredientId,
+    foodId: issue.foodId,
+    nutrientCode: issue.nutrientCode,
+  }));
+  if (nutrition.status === 'complete' && nutrients.length > 0) {
+    return { status: 'complete', source: 'recipe', nutrients, issues };
+  }
+  if (nutrients.length === 0) {
+    return {
+      status: 'missing',
+      source: 'recipe',
+      nutrients,
+      issues:
+        issues.length > 0
+          ? issues
+          : [
+              {
+                code: 'MISSING_NUTRITION',
+                message: 'Nutrition could not be calculated for this entry.',
+                ingredientId: null,
+                foodId: null,
+                nutrientCode: null,
+              },
+            ],
+    };
+  }
+  return { status: 'partial', source: 'recipe', nutrients, issues };
+}
+
 export function snapshotRecipeNutrition(
   recipe: RecipeRecord,
   foods: readonly FoodRecord[],
   loggedServings: string,
+  nested: NestedRecipeLookup = new Map(),
 ): FoodLogNutritionSnapshot {
-  const result = calculateRecipeNutrition({
-    foods: foods.map(toNutritionFood),
-    ingredients: recipe.ingredients.map(toNutritionIngredient),
-    servings: recipe.servings,
-  });
+  const nutrition = buildRecipeNutrition(recipe, foods, undefined, nested);
   const scale = servingScale(loggedServings, recipe.servings);
-  return fromCalculation('recipe', result, scale, foods, recipe);
+  const nutrients = nutrition.perRecipe.map((total) => ({
+    code: total.code,
+    name: total.name,
+    unit: total.unit,
+    amount: total.amount * scale,
+    status: total.status,
+    displayTier: total.displayTier,
+    parentCode: total.parentCode,
+    displayOrder: total.displayOrder,
+  }));
+  const issues = nutrition.issues.map((issue) => ({
+    code: issue.code,
+    message: issue.message,
+    ingredientId: issue.ingredientId,
+    foodId: issue.foodId,
+    nutrientCode: issue.nutrientCode,
+  }));
+  if (nutrition.status === 'complete' && nutrients.length > 0) {
+    return { status: 'complete', source: 'recipe', nutrients, issues };
+  }
+  if (nutrients.length === 0) {
+    return {
+      status: 'missing',
+      source: 'recipe',
+      nutrients,
+      issues:
+        issues.length > 0
+          ? issues
+          : [
+              {
+                code: 'MISSING_NUTRITION',
+                message: 'Nutrition could not be calculated for this entry.',
+                ingredientId: null,
+                foodId: null,
+                nutrientCode: null,
+              },
+            ],
+    };
+  }
+  return { status: 'partial', source: 'recipe', nutrients, issues };
 }
 
 export function snapshotFoodNutrition(
@@ -164,18 +264,6 @@ function toNutritionFood(food: FoodRecord): NutritionFoodInput {
       volumeAmount: portion.volumeAmount,
       volumeUnit: portion.volumeUnit,
     })),
-  };
-}
-
-function toNutritionIngredient(
-  ingredient: RecipeRecord['ingredients'][number],
-): NutritionIngredientInput {
-  return {
-    id: ingredient.id,
-    foodId: ingredient.foodId ?? '',
-    quantity: ingredient.quantity,
-    unit: ingredient.unit,
-    name: ingredient.name,
   };
 }
 

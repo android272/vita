@@ -65,6 +65,37 @@ export class RecipeRepository {
     return this.loadInOrder(rows.map((row) => readId(row.id)));
   }
 
+  async findActiveSubRecipeParents(
+    scope: RecipeScope,
+    subRecipeId: string,
+  ): Promise<string[]> {
+    const rows = await this.prisma.recipeIngredient.findMany({
+      where: {
+        subRecipeId,
+        deletedAt: null,
+        recipe: whereNotDeleted({
+          householdId: scope.householdId,
+          moduleId: scope.moduleId,
+        }),
+      },
+      select: { recipeId: true },
+    });
+    return [...new Set(rows.map((row) => row.recipeId))];
+  }
+
+  async listSubRecipeIds(
+    scope: RecipeScope,
+    recipeId: string,
+  ): Promise<string[]> {
+    const recipe = await this.find(scope, recipeId);
+    if (recipe === null) {
+      return [];
+    }
+    return recipe.ingredients
+      .map((ingredient) => ingredient.subRecipeId)
+      .filter((id): id is string => id !== null);
+  }
+
   async find(scope: RecipeScope, id: string): Promise<RecipeRecord | null> {
     const row = await this.prisma.recipe.findFirst({
       where: whereNotDeleted({
@@ -350,7 +381,7 @@ async function replaceSteps(
 function ingredientData(
   ingredient: RecipeIngredientDraft,
   position: number,
-): Prisma.RecipeIngredientCreateWithoutRecipeInput {
+): Prisma.RecipeIngredientUncheckedCreateWithoutRecipeInput {
   return {
     position,
     quantity: ingredient.quantity,
@@ -361,6 +392,7 @@ function ingredientData(
     quantityDenominator: BigInt(ingredient.quantityDenominator ?? '1'),
     unit: ingredient.unit,
     foodId: ingredient.foodId,
+    subRecipeId: ingredient.subRecipeId ?? null,
     name: ingredient.name,
     note: ingredient.note,
   };
@@ -478,6 +510,8 @@ function toRecord(row: RecipeRow): RecipeRecord {
       ...ingredientAmountRecord(ingredient),
       unit: ingredient.unit,
       foodId: ingredient.foodId,
+      subRecipeId: ingredient.subRecipeId,
+      subRecipe: null,
       name: ingredient.name,
       note: ingredient.note,
     })),

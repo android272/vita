@@ -16,6 +16,8 @@ export interface RecipeScope {
 
 export type RecipeQuantityFormat = 'fraction' | 'decimal';
 
+export type RecipeSubRecipeUnit = 'batch' | 'serving';
+
 export interface RecipeIngredientDraft {
   quantity: string;
   quantityDisplay?: string;
@@ -24,6 +26,7 @@ export interface RecipeIngredientDraft {
   quantityDenominator?: string;
   unit: string;
   foodId: string | null;
+  subRecipeId?: string | null;
   name: string;
   note: string | null;
 }
@@ -85,8 +88,31 @@ export interface RecipeIngredientRecord {
   quantityDenominator: string;
   unit: string;
   foodId: string | null;
+  subRecipeId: string | null;
+  /**
+   * Present after a single-recipe read. Null when the line is not a
+   * sub-recipe or the viewer cannot read the linked recipe.
+   */
+  subRecipe?: RecipeSubRecipeView | null;
   name: string;
   note: string | null;
+}
+
+/**
+ * Fetched sub-recipe for display. Ingredient amounts are scaled to the
+ * parent use. Times are the sub-recipe's stored values and are not scaled.
+ */
+export interface RecipeSubRecipeView {
+  id: string;
+  title: string;
+  servings: string;
+  prepMinutes: number | null;
+  cookMinutes: number | null;
+  scale: string;
+  ingredients: readonly RecipeIngredientRecord[];
+  steps: readonly RecipeStepRecord[];
+  ingredientHeadings: readonly RecipeHeadingRecord[];
+  stepHeadings: readonly RecipeHeadingRecord[];
 }
 
 export interface RecipeStepRecord {

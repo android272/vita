@@ -408,6 +408,8 @@ export {
   type RecipeHeadingResponse,
   type RecipeIngredientResponse,
   type RecipeListResponse,
+  type RecipeSubRecipeResponse,
+  type RecipeSubRecipeUnit,
   type RecipeNutritionIngredient,
   type RecipeNutritionIngredientStatus,
   type RecipeNutritionIssue,
@@ -423,7 +425,7 @@ export {
   type RecipeStepResponse,
   type RecipeWriteInput,
 } from './recipe.js';
-export { RECIPE_QUANTITY_FORMATS } from './recipe.js';
+export { RECIPE_QUANTITY_FORMATS, RECIPE_SUB_RECIPE_UNITS } from './recipe.js';
 export {
   type CopyMealPlanWeekRequest,
   type CopyMealPlanWeekResponse,

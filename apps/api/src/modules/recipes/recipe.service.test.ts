@@ -287,6 +287,12 @@ function memoryStore(): {
       scopes.push(scope);
       return Promise.resolve(false);
     },
+    findActiveSubRecipeParents() {
+      return Promise.resolve([]);
+    },
+    listSubRecipeIds() {
+      return Promise.resolve([]);
+    },
   } as unknown as RecipeRepository;
   return { repo, scopes, created, actors, updates };
 }

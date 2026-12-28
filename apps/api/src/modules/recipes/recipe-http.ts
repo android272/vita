@@ -26,6 +26,7 @@ import {
   PantryUnitError,
 } from '../pantry/pantry.error.js';
 import {
+  RecipeInUseError,
   RecipeInputError,
   RecipeNotFoundError,
   RecipePhotoCleanupError,
@@ -39,6 +40,7 @@ export function rethrowRecipe(error: unknown): never {
   }
   if (
     error instanceof RecipeInputError ||
+    error instanceof RecipeInUseError ||
     error instanceof SensitivityChangeError ||
     error instanceof PantryInputError ||
     error instanceof PantryQuantityError ||

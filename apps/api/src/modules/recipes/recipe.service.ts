@@ -27,18 +27,32 @@ import {
   FileAssetService,
   type FileActor,
 } from '../../files/file-asset.service.js';
-import { buildRecipeNutrition } from './recipe-nutrition.js';
 import {
+  buildRecipeNutrition,
+  collectRecipeFoodIds,
+} from './recipe-nutrition.js';
+import {
+  RecipeInUseError,
   RecipeNotFoundError,
   RecipePhotoCleanupError,
   RecipePhotoMissingError,
   RecipePhotoNotFoundError,
   RecipeInputError,
 } from './recipe.error.js';
+import {
+  assertNoSubRecipeCycle,
+  assertSubRecipeDepth,
+  collectSubRecipeIds,
+  scaleIngredientRecord,
+  subRecipeScale,
+  toSubRecipeView,
+} from './recipe-sub-recipe.js';
 import type {
   RecipeDraft,
   RecipeIngredientDraft,
+  RecipeIngredientRecord,
   RecipeRecord,
+  RecipeScope,
   RecipeScopeInput,
   RecipeSearch,
   RecipeUpdate,
@@ -94,7 +108,7 @@ export class RecipeService {
     if (actorUserId !== undefined) {
       await this.recordSensitiveRead(resolved.householdId, actorUserId, recipe);
     }
-    return recipe;
+    return this.hydrateSubRecipes(resolved, recipe, actorUserId);
   }
 
   async create(
@@ -109,6 +123,12 @@ export class RecipeService {
       resolved.householdId,
       normalized.ingredients,
     );
+    await this.requireReadableSubRecipes(
+      resolved,
+      normalized.ingredients,
+      actorId,
+    );
+    await this.assertIngredientCycles(resolved, null, normalized.ingredients);
     const created = await this.recipes.create(resolved, normalized, actorId);
     await this.privacy?.ensureController({
       householdId: resolved.householdId,
@@ -125,7 +145,7 @@ export class RecipeService {
       moduleId: resolved.moduleId,
       householdId: resolved.householdId,
     });
-    return created;
+    return this.hydrateSubRecipes(resolved, created, actorId);
   }
 
   async update(
@@ -142,6 +162,12 @@ export class RecipeService {
         resolved.householdId,
         normalized.ingredients,
       );
+      await this.requireReadableSubRecipes(
+        resolved,
+        normalized.ingredients,
+        actorId,
+      );
+      await this.assertIngredientCycles(resolved, id, normalized.ingredients);
     }
     const existing = await this.recipes.find(resolved, id);
     if (existing === null) {
@@ -180,7 +206,7 @@ export class RecipeService {
       moduleId: resolved.moduleId,
       householdId: resolved.householdId,
     });
-    return recipe;
+    return this.hydrateSubRecipes(resolved, recipe, actorId);
   }
 
   async remove(
@@ -191,6 +217,13 @@ export class RecipeService {
     const resolved = resolveRecipeScope(scope);
     const actor = fileActor(resolved.householdId, actorUserId);
     const existing = await this.get(scope, id, actorUserId);
+    const parents = await this.recipes.findActiveSubRecipeParents(
+      resolved,
+      existing.id,
+    );
+    if (parents.length > 0) {
+      throw new RecipeInUseError();
+    }
     if (existing.photoFileAssetId !== null) {
       await this.deletePhotoAsset(
         actor,
@@ -250,7 +283,7 @@ export class RecipeService {
         'The recipe photo was replaced, but the previous photo could not be removed',
       );
     }
-    return updated;
+    return this.hydrateSubRecipes(resolved, updated, actor.userId);
   }
 
   /** Clear the recipe photo and delete its FileAsset. */
@@ -280,7 +313,7 @@ export class RecipeService {
     if (updated === null) {
       throw new RecipeNotFoundError();
     }
-    return updated;
+    return this.hydrateSubRecipes(resolved, updated, actor.userId);
   }
 
   async readPhoto(
@@ -365,7 +398,7 @@ export class RecipeService {
     if (saved === null) {
       throw new RecipeNotFoundError();
     }
-    return saved;
+    return this.hydrateSubRecipes(resolved, saved, actorId);
   }
 
   async changeSensitivity(
@@ -416,7 +449,7 @@ export class RecipeService {
       householdId: resolved.householdId,
       sensitivity: saved.sensitivity,
     });
-    return saved;
+    return this.hydrateSubRecipes(resolved, saved, actorId);
   }
 
   async nutrition(
@@ -425,9 +458,21 @@ export class RecipeService {
     servingsOverride?: string,
     actorUserId?: string,
   ): Promise<RecipeNutritionResponse> {
-    const recipe = await this.get(scope, id, actorUserId);
-    const foods = await this.readLinkedFoods(recipe);
-    return buildRecipeNutrition(recipe, foods, servingsOverride);
+    const visible = await this.get(scope, id, actorUserId);
+    const stored = await this.recipes.find(
+      resolveRecipeScope(scope),
+      visible.id,
+    );
+    if (stored === null) {
+      throw new RecipeNotFoundError();
+    }
+    const nested = await this.loadNutritionTree(
+      resolveRecipeScope(scope),
+      stored,
+      actorUserId,
+    );
+    const foods = await this.readLinkedFoods(stored, nested);
+    return buildRecipeNutrition(stored, foods, servingsOverride, nested);
   }
 
   private async visibleRecipes(
@@ -495,12 +540,14 @@ export class RecipeService {
     });
   }
 
-  private async readLinkedFoods(recipe: RecipeRecord): Promise<FoodRecord[]> {
+  private async readLinkedFoods(
+    recipe: RecipeRecord,
+    nested: ReadonlyMap<string, RecipeRecord> = new Map(),
+  ): Promise<FoodRecord[]> {
     const foods: FoodRecord[] = [];
     const seen = new Set<string>();
-    for (const ingredient of recipe.ingredients) {
-      const foodId = ingredient.foodId;
-      if (foodId === null || seen.has(foodId)) {
+    for (const foodId of collectRecipeFoodIds(recipe, nested)) {
+      if (seen.has(foodId)) {
         continue;
       }
       seen.add(foodId);
@@ -514,6 +561,191 @@ export class RecipeService {
       }
     }
     return foods;
+  }
+
+  private async requireReadableSubRecipes(
+    scope: RecipeScope,
+    ingredients: readonly RecipeIngredientDraft[],
+    actorUserId: string,
+  ): Promise<void> {
+    const seen = new Set<string>();
+    for (const ingredient of ingredients) {
+      const subRecipeId = ingredient.subRecipeId ?? null;
+      if (subRecipeId === null || seen.has(subRecipeId)) {
+        continue;
+      }
+      seen.add(subRecipeId);
+      const linked = await this.recipes.find(scope, subRecipeId);
+      if (linked === null) {
+        throw new RecipeInputError('Sub-recipe was not found.');
+      }
+      try {
+        await this.assertVisible(scope, linked, actorUserId, 'recipes:read');
+      } catch (error: unknown) {
+        if (error instanceof RecipeNotFoundError) {
+          throw new RecipeInputError('Sub-recipe was not found.');
+        }
+        throw error;
+      }
+    }
+  }
+
+  private async assertIngredientCycles(
+    scope: RecipeScope,
+    parentId: string | null,
+    ingredients: readonly RecipeIngredientDraft[],
+  ): Promise<void> {
+    const subRecipeIds = ingredients
+      .map((ingredient) => ingredient.subRecipeId ?? null)
+      .filter((id): id is string => id !== null);
+    await assertNoSubRecipeCycle(parentId, subRecipeIds, (recipeId) =>
+      this.recipes.listSubRecipeIds(scope, recipeId),
+    );
+  }
+
+  private async hydrateSubRecipes(
+    scope: RecipeScope,
+    recipe: RecipeRecord,
+    actorUserId: string | undefined,
+  ): Promise<RecipeRecord> {
+    return {
+      ...recipe,
+      ingredients: await this.hydrateIngredients(
+        scope,
+        recipe.ingredients,
+        actorUserId,
+        '1',
+        0,
+        new Set([recipe.id]),
+      ),
+    };
+  }
+
+  private async hydrateIngredients(
+    scope: RecipeScope,
+    ingredients: readonly RecipeIngredientRecord[],
+    actorUserId: string | undefined,
+    parentScale: string,
+    depth: number,
+    visiting: Set<string>,
+  ): Promise<RecipeIngredientRecord[]> {
+    const hydrated: RecipeIngredientRecord[] = [];
+    for (const ingredient of ingredients) {
+      if (ingredient.subRecipeId === null) {
+        hydrated.push({ ...ingredient, subRecipe: null });
+        continue;
+      }
+      const linked = await this.readAccessibleSubRecipe(
+        scope,
+        ingredient.subRecipeId,
+        actorUserId,
+      );
+      if (linked === null || visiting.has(linked.id)) {
+        hydrated.push({ ...ingredient, subRecipe: null });
+        continue;
+      }
+      assertSubRecipeDepth(depth + 1);
+      const scale = multiplyScaleSafe(
+        parentScale,
+        subRecipeScale(ingredient.quantity, ingredient.unit, linked.servings),
+      );
+      const nextVisiting = new Set(visiting);
+      nextVisiting.add(linked.id);
+      if (actorUserId !== undefined) {
+        await this.recordSensitiveRead(scope.householdId, actorUserId, linked);
+      }
+      const scaled = linked.ingredients.map((line) =>
+        scaleIngredientRecord(line, scale),
+      );
+      hydrated.push({
+        ...ingredient,
+        subRecipe: toSubRecipeView(
+          linked,
+          scale,
+          await this.hydrateIngredients(
+            scope,
+            scaled,
+            actorUserId,
+            scale,
+            depth + 1,
+            nextVisiting,
+          ),
+        ),
+      });
+    }
+    return hydrated;
+  }
+
+  private async readAccessibleSubRecipe(
+    scope: RecipeScope,
+    id: string,
+    actorUserId: string | undefined,
+  ): Promise<RecipeRecord | null> {
+    const recipe = await this.recipes.find(scope, id);
+    if (recipe === null) {
+      return null;
+    }
+    try {
+      await this.assertVisible(scope, recipe, actorUserId, 'recipes:read');
+      return recipe;
+    } catch (error: unknown) {
+      if (error instanceof RecipeNotFoundError) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  private async loadNutritionTree(
+    scope: RecipeScope,
+    recipe: RecipeRecord,
+    actorUserId: string | undefined,
+  ): Promise<Map<string, RecipeRecord>> {
+    const nested = new Map<string, RecipeRecord>();
+    await this.collectNutritionRecipes(
+      scope,
+      recipe,
+      actorUserId,
+      nested,
+      new Set([recipe.id]),
+      0,
+    );
+    return nested;
+  }
+
+  private async collectNutritionRecipes(
+    scope: RecipeScope,
+    recipe: RecipeRecord,
+    actorUserId: string | undefined,
+    nested: Map<string, RecipeRecord>,
+    visiting: Set<string>,
+    depth: number,
+  ): Promise<void> {
+    for (const subRecipeId of collectSubRecipeIds(recipe)) {
+      if (visiting.has(subRecipeId) || nested.has(subRecipeId)) {
+        continue;
+      }
+      const linked = await this.readAccessibleSubRecipe(
+        scope,
+        subRecipeId,
+        actorUserId,
+      );
+      if (linked === null) {
+        continue;
+      }
+      assertSubRecipeDepth(depth + 1);
+      nested.set(linked.id, linked);
+      const nextVisiting = new Set(visiting);
+      nextVisiting.add(linked.id);
+      await this.collectNutritionRecipes(
+        scope,
+        linked,
+        actorUserId,
+        nested,
+        nextVisiting,
+        depth + 1,
+      );
+    }
   }
 
   private async loadPhoto(
@@ -613,6 +845,15 @@ export class RecipeService {
       }
     }
   }
+}
+
+function multiplyScaleSafe(left: string, right: string): string {
+  const value = Number(left) * Number(right);
+  if (!Number.isFinite(value) || value <= 0) {
+    return right;
+  }
+  const text = value.toFixed(6).replace(/\.?0+$/, '');
+  return text === '' ? right : text;
 }
 
 function requireActor(createdById: string): string {

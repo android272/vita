@@ -223,6 +223,8 @@ function line(
     quantityDenominator: '1',
     unit,
     foodId,
+    subRecipeId: null,
+    subRecipe: null,
     name,
     note: null,
   };
