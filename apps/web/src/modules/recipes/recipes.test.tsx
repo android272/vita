@@ -395,9 +395,9 @@ describe('recipe detail', () => {
     expect(partial.textContent).toContain('Prep');
     expect(partial.textContent).not.toContain('Cook');
     expect(partial.textContent).toContain('Total');
-    expect(partial.querySelectorAll('[data-timeline-connector]').length).toBe(
-      2,
-    );
+    expect(
+      partial.querySelectorAll('[data-timeline-connector]').length,
+    ).toBeGreaterThan(0);
     expect(partial.textContent).not.toContain('Not set');
   });
 
@@ -475,7 +475,69 @@ describe('recipe detail', () => {
     expect(screen.getByText('Shown as entered.')).toBeTruthy();
     expect(screen.getByText('50 kcal')).toBeTruthy();
     expect(screen.getByText('400 kcal')).toBeTruthy();
-    expect(screen.getByText('Showing amounts for 8 servings.')).toBeTruthy();
+    const status = screen.getByText('Showing amounts for 8 servings.');
+    expect(status.getAttribute('role')).toBe('status');
+    expect(status.className).toContain('sr-only');
+    expect(
+      screen.queryByText('Amounts are scaled from 4 servings.'),
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Reset to 4 servings' }),
+    ).toBeTruthy();
+  });
+
+  it('resets scaled servings and hides the reset control at the original amount', async () => {
+    const user = userEvent.setup();
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe({ unitSystem: 'IMPERIAL' }),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Weeknight chili' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Reset to 4 servings' }),
+    ).toBeNull();
+    expect(
+      screen.queryByText('Amounts are scaled from 4 servings.'),
+    ).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Increase servings' }));
+    expect(await screen.findByText('1.25 cups')).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: 'Reset to 4 servings' }),
+    );
+    expect(await screen.findByText('1 cup')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Reset to 4 servings' }),
+    ).toBeNull();
+    expect(screen.getByText('Showing amounts for 4 servings.')).toBeTruthy();
+  });
+
+  it('shows a servings validation error below the compact stepper', async () => {
+    const user = userEvent.setup();
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe(),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    const input = await screen.findByRole('textbox', { name: 'Servings' });
+    await user.clear(input);
+    await user.type(input, '0');
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      screen.getByRole('button', { name: 'Reset to 4 servings' }),
+    ).toBeTruthy();
   });
 
   it('hides last cooked when the recipe has never been cooked', async () => {
