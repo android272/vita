@@ -1,6 +1,6 @@
 'use client';
 
-import { isAbortError, type FoodRecord } from '@vita/core';
+import { isAbortError, type FoodRecord, type RecipeResponse } from '@vita/core';
 import { Field, FieldError } from '@vita/ui';
 import {
   useEffect,
@@ -16,11 +16,17 @@ import { apiErrorMessage } from '../../lib/api-error-message';
 const inputClassName =
   'mt-1 min-h-[44px] w-full rounded-lg border border-line bg-surface px-3 text-base text-foreground';
 
+type IngredientHit =
+  | { kind: 'food'; id: string; label: string; food: FoodRecord }
+  | { kind: 'recipe'; id: string; label: string; recipe: RecipeResponse };
+
 export function RecipeFoodField({
   id,
   label,
   name,
   foodId,
+  subRecipeId,
+  excludeRecipeId = null,
   error,
   required = true,
   onChange,
@@ -29,15 +35,21 @@ export function RecipeFoodField({
   label: string;
   name: string;
   foodId: string | null;
+  subRecipeId: string | null;
+  excludeRecipeId?: string | null;
   error?: string;
   required?: boolean;
-  onChange: (next: { name: string; foodId: string | null }) => void;
+  onChange: (next: {
+    name: string;
+    foodId: string | null;
+    subRecipeId: string | null;
+  }) => void;
 }): ReactElement {
   const { client } = useModules();
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState<string | null>(null);
-  const [results, setResults] = useState<FoodRecord[]>([]);
+  const [results, setResults] = useState<IngredientHit[]>([]);
   const [resultQuery, setResultQuery] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -56,33 +68,76 @@ export function RecipeFoodField({
     const controller = new AbortController();
     const text = searchText;
     const timer = setTimeout(() => {
-      void client.searchFoods({ q: text, limit: 8 }, controller.signal).then(
-        (page) => {
-          if (controller.signal.aborted) {
-            return;
+      void Promise.allSettled([
+        client.searchFoods({ q: text, limit: 8 }, controller.signal),
+        client.searchRecipes({ q: text }, controller.signal),
+      ]).then(([foodsResult, recipesResult]) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        const hits: IngredientHit[] = [];
+        const errors: string[] = [];
+        if (recipesResult.status === 'fulfilled') {
+          for (const recipe of recipesResult.value.recipes) {
+            if (
+              excludeRecipeId !== null &&
+              recipe.id.toLowerCase() === excludeRecipeId.toLowerCase()
+            ) {
+              continue;
+            }
+            hits.push({
+              kind: 'recipe',
+              id: `recipe-${recipe.id}`,
+              label: `Recipe: ${recipe.title}`,
+              recipe,
+            });
+            if (hits.filter((hit) => hit.kind === 'recipe').length >= 8) {
+              break;
+            }
           }
-          setResults(page.foods);
-          setResultQuery(text);
-          setActive(0);
-          setOpen(true);
-          setSearchError(null);
-        },
-        (caught: unknown) => {
-          if (controller.signal.aborted || isAbortError(caught)) {
-            return;
+        } else if (!isAbortError(recipesResult.reason)) {
+          errors.push(
+            apiErrorMessage(recipesResult.reason, 'Could not search recipes.'),
+          );
+        }
+        if (foodsResult.status === 'fulfilled') {
+          for (const food of foodsResult.value.foods) {
+            hits.push({
+              kind: 'food',
+              id: `food-${food.id}`,
+              label: foodLabel(food),
+              food,
+            });
           }
-          setResults([]);
-          setResultQuery(text);
-          setOpen(true);
-          setSearchError(apiErrorMessage(caught, 'Could not search foods.'));
-        },
-      );
+        } else if (!isAbortError(foodsResult.reason)) {
+          errors.push(
+            apiErrorMessage(foodsResult.reason, 'Could not search foods.'),
+          );
+        }
+        if (
+          foodsResult.status === 'rejected' &&
+          isAbortError(foodsResult.reason)
+        ) {
+          return;
+        }
+        if (
+          recipesResult.status === 'rejected' &&
+          isAbortError(recipesResult.reason)
+        ) {
+          return;
+        }
+        setResults(hits);
+        setResultQuery(text);
+        setActive(0);
+        setOpen(true);
+        setSearchError(errors.length === 0 ? null : errors.join(' '));
+      });
     }, 200);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [client, searchText]);
+  }, [client, excludeRecipeId, searchText]);
 
   useEffect(() => {
     if (!open) {
@@ -103,13 +158,21 @@ export function RecipeFoodField({
     };
   }, [open]);
 
-  function choose(food: FoodRecord): void {
+  function choose(hit: IngredientHit): void {
     setQuery(null);
     setOpen(false);
     setResults([]);
     setResultQuery(null);
     setSearchError(null);
-    onChange({ name: food.name, foodId: food.id });
+    if (hit.kind === 'recipe') {
+      onChange({
+        name: hit.recipe.title,
+        foodId: null,
+        subRecipeId: hit.recipe.id,
+      });
+      return;
+    }
+    onChange({ name: hit.food.name, foodId: hit.food.id, subRecipeId: null });
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
@@ -132,9 +195,9 @@ export function RecipeFoodField({
       setOpen(true);
     } else if (event.key === 'Enter' && shownOpen) {
       event.preventDefault();
-      const food = shownResults[active];
-      if (food !== undefined) {
-        choose(food);
+      const hit = shownResults[active];
+      if (hit !== undefined) {
+        choose(hit);
       }
     }
   }
@@ -142,6 +205,7 @@ export function RecipeFoodField({
   const status = fieldStatus({
     name,
     foodId,
+    subRecipeId,
     searching: searchText !== null && !resultsMatch,
     searchError,
     open: shownOpen,
@@ -177,7 +241,7 @@ export function RecipeFoodField({
               const next = event.target.value;
               setQuery(next);
               setSearchError(null);
-              onChange({ name: next, foodId: null });
+              onChange({ name: next, foodId: null, subRecipeId: null });
             }}
             onKeyDown={onKeyDown}
           />
@@ -193,11 +257,11 @@ export function RecipeFoodField({
         <ul
           id={listId}
           role="listbox"
-          aria-label="Matching foods"
+          aria-label="Matching foods and recipes"
           className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-line bg-surface p-1"
         >
-          {shownResults.map((food, index) => (
-            <li key={food.id} role="presentation">
+          {shownResults.map((hit, index) => (
+            <li key={hit.id} role="presentation">
               <button
                 type="button"
                 role="option"
@@ -206,10 +270,10 @@ export function RecipeFoodField({
                 className="flex min-h-[44px] w-full items-center rounded-lg px-3 text-left text-foreground"
                 onMouseDown={(event) => {
                   event.preventDefault();
-                  choose(food);
+                  choose(hit);
                 }}
               >
-                {foodLabel(food)}
+                {hit.label}
               </button>
             </li>
           ))}
@@ -222,20 +286,24 @@ export function RecipeFoodField({
 function fieldStatus(input: {
   name: string;
   foodId: string | null;
+  subRecipeId: string | null;
   searching: boolean;
   searchError: string | null;
   open: boolean;
   resultCount: number;
   typed: boolean;
 }): string {
+  if (input.subRecipeId !== null) {
+    return 'Linked to a saved recipe.';
+  }
   if (input.foodId !== null) {
     return 'Linked to the food catalog.';
   }
   if (input.searching) {
-    return 'Searching foods.';
+    return 'Searching foods and recipes.';
   }
   if (input.open && input.resultCount > 0) {
-    return `${input.resultCount} matching foods. Choose one, or leave this as free text.`;
+    return `${input.resultCount} matching foods and recipes. Choose one, or leave this as free text.`;
   }
   if (
     input.typed &&
@@ -243,12 +311,12 @@ function fieldStatus(input: {
     input.resultCount === 0 &&
     input.searchError === null
   ) {
-    return 'No matching foods. This line will be saved as free text.';
+    return 'No matching foods or recipes. This line will be saved as free text.';
   }
   if (input.name.trim() !== '') {
     return 'Free-text ingredient.';
   }
-  return 'Type a food name to search, or enter free text.';
+  return 'Type a food or recipe name to search, or enter free text.';
 }
 
 function foodLabel(food: FoodRecord): string {

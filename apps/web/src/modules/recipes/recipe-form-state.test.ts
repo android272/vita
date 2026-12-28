@@ -195,6 +195,7 @@ describe('recipe form state', () => {
       unit: 'tsp',
       foodId: null,
       subRecipeId: null,
+      subRecipeAvailable: null,
       name: 'salt',
       note: '',
     };
@@ -294,6 +295,7 @@ describe('recipe form state', () => {
       unit: 'tsp',
       foodId: null,
       subRecipeId: null,
+      subRecipeAvailable: null,
       name: 'salt',
       note: '',
     };

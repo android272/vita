@@ -135,6 +135,7 @@ export type {
   RecipePhoto,
   RecipeResponse,
   RecipeStepInput,
+  RecipeSubRecipeResponse,
   RecipeWriteInput,
   ResolvedSetting,
   SearchResponse,

@@ -36,6 +36,11 @@ export interface IngredientFormRow {
   unit: string;
   foodId: string | null;
   subRecipeId: string | null;
+  /**
+   * Display-only. `false` when the saved link could not be read.
+   * Null when the line is not a sub-recipe.
+   */
+  subRecipeAvailable: boolean | null;
   name: string;
   note: string;
 }
@@ -155,6 +160,10 @@ export function recipeFormFromResponse(
           unit: ingredient.unit,
           foodId: ingredient.foodId,
           subRecipeId: ingredient.subRecipeId ?? null,
+          subRecipeAvailable:
+            (ingredient.subRecipeId ?? null) === null
+              ? null
+              : ingredient.subRecipe != null,
           name: ingredient.name,
           note: ingredient.note ?? '',
         })),
@@ -184,6 +193,7 @@ export function blankIngredient(): IngredientFormRow {
     unit: DEFAULT_INGREDIENT_UNIT,
     foodId: null,
     subRecipeId: null,
+    subRecipeAvailable: null,
     name: '',
     note: '',
   };
@@ -348,21 +358,63 @@ export function isSubRecipeUnit(unit: string): boolean {
   );
 }
 
+export function canonicalSubRecipeUnit(
+  unit: string,
+): 'batch' | 'serving' | null {
+  const key = unit.trim().toLowerCase();
+  if (key === 'batch' || key === 'batches') {
+    return 'batch';
+  }
+  if (key === 'serving' || key === 'servings') {
+    return 'serving';
+  }
+  return null;
+}
+
 export function unitOptionsFor(
   unit: string,
+  subRecipe = false,
 ): { value: string; label: string }[] {
-  const options = recipeUnitOptions();
-  if (isSubRecipeUnit(unit)) {
-    for (const option of SUB_RECIPE_UNITS) {
-      if (!options.some((entry) => entry.value === option.value)) {
-        options.push(option);
-      }
+  if (subRecipe) {
+    const options: { value: string; label: string }[] = [...SUB_RECIPE_UNITS];
+    if (
+      unit !== '' &&
+      canonicalSubRecipeUnit(unit) === null &&
+      !options.some((option) => option.value === unit)
+    ) {
+      options.push({ value: unit, label: `${unit} (not a supported unit)` });
     }
+    return options;
   }
+  const options = recipeUnitOptions();
   if (unit !== '' && !options.some((option) => option.value === unit)) {
     options.push({ value: unit, label: `${unit} (not a supported unit)` });
   }
   return options;
+}
+
+export function applyIngredientChoice(
+  row: IngredientFormRow,
+  next: {
+    name: string;
+    foodId: string | null;
+    subRecipeId: string | null;
+  },
+): IngredientFormRow {
+  let unit = row.unit;
+  if (next.subRecipeId !== null) {
+    unit = canonicalSubRecipeUnit(row.unit) ?? 'batch';
+  } else if (isSubRecipeUnit(row.unit)) {
+    unit = DEFAULT_INGREDIENT_UNIT;
+  }
+  return {
+    ...row,
+    name: next.name,
+    foodId: next.foodId,
+    subRecipeId: next.subRecipeId,
+    subRecipeAvailable: next.subRecipeId === null ? null : true,
+    unit,
+  };
 }
 
 export function recipeFormsEqual(
@@ -508,9 +560,15 @@ export function validateRecipeForm(
       unit = row.unit;
     }
     const name = flattenText(row.name);
-    if (row.foodId !== null && !FOOD_ID.test(row.foodId)) {
+    if (row.foodId !== null && row.subRecipeId !== null) {
+      fieldErrors.name =
+        'An ingredient cannot link both a food and a sub-recipe.';
+    } else if (row.foodId !== null && !FOOD_ID.test(row.foodId)) {
       fieldErrors.name =
         'Choose a food from the search results, or clear the catalog link.';
+    } else if (row.subRecipeId !== null && !FOOD_ID.test(row.subRecipeId)) {
+      fieldErrors.name =
+        'Choose a recipe from the search results, or clear the recipe link.';
     } else if (name === '') {
       fieldErrors.name = 'Name is required.';
     } else if (name.length > NAME_MAX) {
@@ -770,7 +828,14 @@ function normalizeDraftIngredients(values: RecipeFormValues): RecipeFormValues {
     ingredients: values.ingredients.map((row) =>
       isHeadingRow(row)
         ? row
-        : { ...row, subRecipeId: row.subRecipeId ?? null },
+        : {
+            ...row,
+            subRecipeId: row.subRecipeId ?? null,
+            subRecipeAvailable:
+              row.subRecipeAvailable === undefined
+                ? null
+                : row.subRecipeAvailable,
+          },
     ),
   };
 }
@@ -934,6 +999,9 @@ function isIngredientRow(value: unknown): value is IngredientFormRow {
     (value.subRecipeId === undefined ||
       value.subRecipeId === null ||
       typeof value.subRecipeId === 'string') &&
+    (value.subRecipeAvailable === undefined ||
+      value.subRecipeAvailable === null ||
+      typeof value.subRecipeAvailable === 'boolean') &&
     typeof value.name === 'string' &&
     typeof value.note === 'string'
   );

@@ -92,6 +92,50 @@ export function totalMinutes(
   return (prepMinutes ?? 0) + (cookMinutes ?? 0);
 }
 
+export function isSubRecipeDisplayUnit(unit: string): boolean {
+  const key = unit.trim().toLowerCase();
+  return (
+    key === 'batch' ||
+    key === 'batches' ||
+    key === 'serving' ||
+    key === 'servings'
+  );
+}
+
+export function subRecipeUnitLabel(unit: string, amountText: string): string {
+  const key = unit.trim().toLowerCase();
+  const batch = key === 'batch' || key === 'batches';
+  const amount = Number(amountText);
+  const singular =
+    amountText === '1' ||
+    (Number.isFinite(amount) && amount <= 1) ||
+    /^[½⅓⅔¼¾⅛⅜⅝⅞]$/u.test(amountText) ||
+    /^1\/\d+$/.test(amountText);
+  if (batch) {
+    return singular ? 'batch' : 'batches';
+  }
+  return singular ? 'serving' : 'servings';
+}
+
+/** Times shown under a sub-recipe heading. Missing values are omitted. */
+export function subRecipeTimeParts(
+  prepMinutes: number | null,
+  cookMinutes: number | null,
+): string[] {
+  const parts: string[] = [];
+  if (prepMinutes !== null) {
+    parts.push(`Prep ${formatDuration(prepMinutes)}`);
+  }
+  if (cookMinutes !== null) {
+    parts.push(`Cook ${formatDuration(cookMinutes)}`);
+  }
+  const total = totalMinutes(prepMinutes, cookMinutes);
+  if (total !== null) {
+    parts.push(`Total ${formatDuration(total)}`);
+  }
+  return parts;
+}
+
 export function formatDuration(minutes: number | null): string {
   if (minutes === null || !Number.isInteger(minutes) || minutes < 0) {
     return 'Not set';
@@ -246,6 +290,12 @@ export function presentQuantity(
       keptAsEntered: true,
     };
   }
+  if (isSubRecipeDisplayUnit(unit)) {
+    return {
+      quantityText: joinQuantity(quantity, subRecipeUnitLabel(unit, quantity)),
+      keptAsEntered: false,
+    };
+  }
   if (!isUnitId(unit)) {
     return {
       quantityText: joinQuantity(quantity, unit),
@@ -378,6 +428,32 @@ function presentScaledIngredient(
   system: UnitSystem | null,
 ): { quantityText: string; keptAsEntered: boolean } {
   const converted = presentQuantity(scaledDecimal, ingredient.unit, system);
+  if (isSubRecipeDisplayUnit(ingredient.unit)) {
+    const scaled =
+      servings === undefined
+        ? {
+            view: formatIngredientAmountView(
+              ingredient.quantityDisplay || ingredient.quantity,
+              ingredient.quantityFormat ?? 'decimal',
+            ),
+          }
+        : scaleIngredientAmount({
+            display: ingredient.quantityDisplay || ingredient.quantity,
+            format: ingredient.quantityFormat ?? 'decimal',
+            numerator: ingredient.quantityNumerator || '1',
+            denominator: ingredient.quantityDenominator || '1',
+            quantity: ingredient.quantity,
+            fromServings: servings.fromServings,
+            toServings: servings.toServings,
+          });
+    return {
+      quantityText: joinQuantity(
+        scaled.view,
+        subRecipeUnitLabel(ingredient.unit, scaled.view),
+      ),
+      keptAsEntered: false,
+    };
+  }
   if (!isUnitId(ingredient.unit)) {
     return converted;
   }

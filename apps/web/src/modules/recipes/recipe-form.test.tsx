@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { ApiClientError } from '@vita/core';
 import type {
   ApiClient,
   FoodRecord,
@@ -41,6 +42,7 @@ vi.mock('next/link', () => ({
 
 const RECIPE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const FOOD_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const CRUST_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
 const recipesModule: ModuleSummary = {
   id: 'recipes',
@@ -214,7 +216,7 @@ describe('recipe form', () => {
     );
     expect(
       await screen.findByText(
-        'No matching foods. This line will be saved as free text.',
+        'No matching foods or recipes. This line will be saved as free text.',
       ),
     ).toBeTruthy();
     await user.type(screen.getByRole('textbox', { name: /Step 1/ }), 'Simmer.');
@@ -736,6 +738,290 @@ describe('recipe form', () => {
       steps: [{ text: 'Bake the loaf.' }],
       stepHeadings: [{ name: 'Finish', beforeIndex: 0 }],
     });
+  });
+
+  it('picks a saved recipe, saves the amount, and keeps a trailing blank row', async () => {
+    const user = userEvent.setup();
+    const createRecipe = vi.fn(async (input: RecipeWriteInput) =>
+      recipe({ title: input.title, photo: null }),
+    );
+    const searchFoods = vi.fn(
+      async (input: Parameters<ApiClient['searchFoods']>[0]) => ({
+        query: input.q,
+        source: null,
+        limit: input.limit ?? 8,
+        offset: 0,
+        total: 0,
+        foods: [],
+      }),
+    );
+    const searchRecipes = vi.fn(async (input: { q?: string } = {}) => ({
+      recipes:
+        input.q !== undefined && input.q.toLowerCase().includes('crust')
+          ? [
+              recipe({
+                id: CRUST_ID,
+                title: 'Pie crust',
+                servings: '2',
+                photo: null,
+                ingredients: [],
+                steps: [],
+              }),
+            ]
+          : [],
+    }));
+    renderEditor(
+      <RecipeCreateScreen />,
+      stubApiClient({ createRecipe, searchFoods, searchRecipes }),
+    );
+
+    await user.type(
+      await screen.findByRole('textbox', { name: /Title/ }),
+      'Pot pie',
+    );
+    await user.type(screen.getByRole('textbox', { name: /Servings/ }), '4');
+    await user.type(
+      screen.getByRole('combobox', { name: /Ingredient 1/ }),
+      'crust',
+    );
+    await user.click(
+      await screen.findByRole('option', { name: 'Recipe: Pie crust' }),
+    );
+    expect(screen.getByText('Linked to a saved recipe.')).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'View Pie crust' }).getAttribute('href'),
+    ).toBe(`/recipes/${CRUST_ID}`);
+    expect(
+      screen.queryByRole('textbox', { name: /Quantity for ingredient 2/ }),
+    ).toBeTruthy();
+    await user.type(
+      screen.getByRole('textbox', { name: /Quantity for ingredient 1/ }),
+      '1/2',
+    );
+    expect(
+      screen.getByRole('button', { name: /Unit for ingredient 1/ }).textContent,
+    ).toContain('batch');
+    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => {
+      expect(createRecipe).toHaveBeenCalledTimes(1);
+    });
+    expect(createRecipe.mock.calls[0]?.[0]).toMatchObject({
+      title: 'Pot pie',
+      ingredients: [
+        {
+          quantity: '1/2',
+          unit: 'batch',
+          foodId: null,
+          subRecipeId: CRUST_ID,
+          name: 'Pie crust',
+        },
+      ],
+    });
+    expect(createRecipe.mock.calls[0]?.[0]?.ingredientHeadings ?? []).toEqual(
+      [],
+    );
+  });
+
+  it('edits a sub-recipe amount without copying nested rows into the parent', async () => {
+    const user = userEvent.setup();
+    const updateRecipe = vi.fn(async () => recipe({ title: 'Pot pie' }));
+    renderEditor(
+      <RecipeEditScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () =>
+          recipe({
+            title: 'Pot pie',
+            ingredients: [
+              {
+                id: 'crust-line',
+                position: 0,
+                quantity: '0.5',
+                quantityDisplay: '1/2',
+                quantityFormat: 'fraction',
+                quantityNumerator: '1',
+                quantityDenominator: '2',
+                unit: 'batch',
+                foodId: null,
+                subRecipeId: CRUST_ID,
+                subRecipe: {
+                  id: CRUST_ID,
+                  title: 'Pie crust',
+                  servings: '2',
+                  prepMinutes: 20,
+                  cookMinutes: 25,
+                  scale: '0.5',
+                  ingredients: [
+                    {
+                      id: 'butter',
+                      position: 0,
+                      quantity: '0.25',
+                      quantityDisplay: '1/4',
+                      quantityFormat: 'fraction',
+                      quantityNumerator: '1',
+                      quantityDenominator: '4',
+                      unit: 'cup',
+                      foodId: null,
+                      name: 'butter',
+                      note: null,
+                    },
+                  ],
+                  steps: [{ id: 'crust-step', position: 0, text: 'Chill.' }],
+                  ingredientHeadings: [],
+                  stepHeadings: [],
+                },
+                name: 'Pie crust',
+                note: null,
+              },
+            ],
+            steps: [{ id: 'step-1', position: 0, text: 'Bake.' }],
+          }),
+        updateRecipe,
+      }),
+    );
+
+    expect(
+      (
+        (await screen.findByRole('combobox', {
+          name: /Ingredient 1/,
+        })) as HTMLInputElement
+      ).value,
+    ).toBe('Pie crust');
+    expect(screen.queryByDisplayValue('butter')).toBeNull();
+    expect(screen.queryByDisplayValue('Chill.')).toBeNull();
+    const quantity = screen.getByRole('textbox', {
+      name: /Quantity for ingredient 1/,
+    });
+    expect((quantity as HTMLInputElement).value).toBe('1/2');
+    await user.clear(quantity);
+    await user.type(quantity, '1');
+    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => {
+      expect(updateRecipe).toHaveBeenCalledTimes(1);
+    });
+    expect(updateRecipe).toHaveBeenCalledWith(
+      RECIPE_ID,
+      expect.objectContaining({
+        ingredients: [
+          expect.objectContaining({
+            quantity: '1',
+            unit: 'batch',
+            subRecipeId: CRUST_ID,
+            name: 'Pie crust',
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('removes a sub-recipe ingredient from the editor', async () => {
+    const user = userEvent.setup();
+    const updateRecipe = vi.fn(async () => recipe({ title: 'Pot pie' }));
+    renderEditor(
+      <RecipeEditScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () =>
+          recipe({
+            title: 'Pot pie',
+            ingredients: [
+              {
+                id: 'crust-line',
+                position: 0,
+                quantity: '1',
+                quantityDisplay: '1',
+                quantityFormat: 'decimal',
+                quantityNumerator: '1',
+                quantityDenominator: '1',
+                unit: 'batch',
+                foodId: null,
+                subRecipeId: CRUST_ID,
+                name: 'Pie crust',
+                note: null,
+              },
+            ],
+          }),
+        updateRecipe,
+      }),
+    );
+
+    await screen.findByRole('combobox', { name: /Ingredient 1/ });
+    await user.click(
+      screen.getByRole('button', { name: 'Remove ingredient 1' }),
+    );
+    expect(
+      (
+        screen.getByRole('combobox', {
+          name: /Ingredient 1/,
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => {
+      expect(updateRecipe).toHaveBeenCalledTimes(1);
+    });
+    expect(updateRecipe).toHaveBeenCalledWith(
+      RECIPE_ID,
+      expect.objectContaining({
+        ingredients: [],
+      }),
+    );
+  });
+
+  it('shows a cycle error from the API', async () => {
+    const user = userEvent.setup();
+    const createRecipe = vi.fn(async () => {
+      throw new ApiClientError(
+        'POST /recipes failed (400): A sub-recipe link cannot include this recipe, directly or through other sub-recipes.',
+        { status: 400, url: 'http://127.0.0.1:3001/recipes' },
+      );
+    });
+    renderEditor(
+      <RecipeCreateScreen />,
+      stubApiClient({
+        createRecipe,
+        searchFoods: async (input) => ({
+          query: input.q,
+          source: null,
+          limit: 8,
+          offset: 0,
+          total: 0,
+          foods: [],
+        }),
+        searchRecipes: async () => ({
+          recipes: [
+            recipe({
+              id: CRUST_ID,
+              title: 'Pie crust',
+              photo: null,
+              ingredients: [],
+              steps: [],
+            }),
+          ],
+        }),
+      }),
+    );
+
+    await user.type(
+      await screen.findByRole('textbox', { name: /Title/ }),
+      'Pot pie',
+    );
+    await user.type(screen.getByRole('textbox', { name: /Servings/ }), '4');
+    await user.type(
+      screen.getByRole('textbox', { name: /Quantity for ingredient 1/ }),
+      '1',
+    );
+    await user.type(
+      screen.getByRole('combobox', { name: /Ingredient 1/ }),
+      'crust',
+    );
+    await user.click(
+      await screen.findByRole('option', { name: 'Recipe: Pie crust' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    expect(
+      await screen.findByText(
+        'A sub-recipe link cannot include this recipe, directly or through other sub-recipes.',
+      ),
+    ).toBeTruthy();
   });
 
   it('does not load a recipe when the module is turned off', async () => {
