@@ -39,6 +39,7 @@ const recipe: RecipeRecord = {
   steps: [],
   ingredientHeadings: [],
   stepHeadings: [],
+  extraTimes: [],
   createdById: 'cook',
   ownershipScope: 'HOUSEHOLD',
   visibility: 'HOUSEHOLD',
@@ -244,6 +245,7 @@ function pieWithSubRecipes(): RecipeRecord {
           steps: [],
           ingredientHeadings: [],
           stepHeadings: [],
+          extraTimes: [],
         },
       },
       {

@@ -269,6 +269,7 @@ function memoryStore(): {
     steps: [],
     ingredientHeadings: [],
     stepHeadings: [],
+    extraTimes: [],
     createdById: 'user',
     ownershipScope: 'HOUSEHOLD',
     visibility: 'HOUSEHOLD',

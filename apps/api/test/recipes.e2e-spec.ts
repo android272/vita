@@ -53,6 +53,11 @@ interface RecipeBody {
     beforeIndex: number;
     name: string;
   }>;
+  extraTimes: Array<{
+    position: number;
+    name: string;
+    minutes: number;
+  }>;
 }
 
 describe('recipes', () => {
@@ -294,6 +299,7 @@ describe('recipes', () => {
     expect(created.steps.map((step) => step.text)).toEqual(['Mix.', 'Bake.']);
     expect(created.ingredientHeadings).toEqual([]);
     expect(created.stepHeadings).toEqual([]);
+    expect(created.extraTimes).toEqual([]);
 
     const edited = await request(server)
       .patch(`/recipes/${created.id}`)
@@ -540,6 +546,69 @@ describe('recipes', () => {
       .query({ q: 'tomato', tag: 'Weeknight', maxTotalMinutes: 20 })
       .set('Cookie', memberCookie);
     expect(ids(combined.body)).toEqual([quick.id]);
+  });
+
+  it('stores named extra times in order and includes them in total time', async () => {
+    const server = app.getHttpServer();
+    const created = await createRecipe(server, memberCookie, {
+      title: `${run} marinated tofu`,
+      servings: 2,
+      prepMinutes: 10,
+      cookMinutes: 15,
+      extraTimes: [
+        { name: 'Marinate', minutes: 30 },
+        { name: 'Rest', minutes: 5 },
+      ],
+    });
+    expect(created.extraTimes).toEqual([
+      expect.objectContaining({ position: 0, name: 'Marinate', minutes: 30 }),
+      expect.objectContaining({ position: 1, name: 'Rest', minutes: 5 }),
+    ]);
+
+    const stored = await prisma.recipeExtraTime.findMany({
+      where: { recipeId: created.id, deletedAt: null },
+      orderBy: { position: 'asc' },
+    });
+    expect(stored.map((row) => row.name)).toEqual(['Marinate', 'Rest']);
+
+    const read = await request(server)
+      .get(`/recipes/${created.id}`)
+      .set('Cookie', memberCookie);
+    expect(read.status).toBe(200);
+    expect(read.body.extraTimes).toEqual([
+      expect.objectContaining({ name: 'Marinate', minutes: 30 }),
+      expect.objectContaining({ name: 'Rest', minutes: 5 }),
+    ]);
+
+    const timed = await request(server)
+      .get('/recipes')
+      .query({ q: `${run} marinated`, maxTotalMinutes: 50 })
+      .set('Cookie', memberCookie);
+    expect(ids(timed.body)).not.toContain(created.id);
+    const wide = await request(server)
+      .get('/recipes')
+      .query({ q: `${run} marinated`, maxTotalMinutes: 60 })
+      .set('Cookie', memberCookie);
+    expect(ids(wide.body)).toContain(created.id);
+
+    const partial = await request(server)
+      .post('/recipes')
+      .set('Cookie', memberCookie)
+      .send({
+        title: `${run} partial time`,
+        servings: 1,
+        extraTimes: [{ name: 'Chill' }],
+      });
+    expect(partial.status).toBe(400);
+
+    const updated = await request(server)
+      .patch(`/recipes/${created.id}`)
+      .set('Cookie', memberCookie)
+      .send({ extraTimes: [{ name: 'Soak', minutes: 12 }] });
+    expect(updated.status).toBe(200);
+    expect(updated.body.extraTimes).toEqual([
+      expect.objectContaining({ position: 0, name: 'Soak', minutes: 12 }),
+    ]);
   });
 
   it('hides another household and another moduleId', async () => {

@@ -198,5 +198,6 @@ function view(
     steps: [],
     ingredientHeadings: [],
     stepHeadings: [],
+    extraTimes: [],
   };
 }

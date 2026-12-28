@@ -5,6 +5,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { whereNotDeleted } from '../../repository/where-active.js';
 import type {
   RecipeDraft,
+  RecipeExtraTimeDraft,
   RecipeHeadingDraft,
   RecipeIngredientDraft,
   RecipeRecord,
@@ -40,6 +41,10 @@ const recipeInclude = {
       { position: 'asc' as const },
       { id: 'asc' as const },
     ],
+  },
+  extraTimes: {
+    where: { deletedAt: null },
+    orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
   },
 } satisfies Prisma.RecipeInclude;
 
@@ -148,6 +153,11 @@ export class RecipeRepository {
             headingData(heading, position),
           ),
         },
+        extraTimes: {
+          create: (draft.extraTimes ?? []).map((extraTime, position) =>
+            extraTimeData(extraTime, position),
+          ),
+        },
       },
       include: recipeInclude,
     });
@@ -188,6 +198,9 @@ export class RecipeRepository {
       }
       if (update.stepHeadings !== undefined) {
         await replaceStepHeadings(tx, existing.id, update.stepHeadings, now);
+      }
+      if (update.extraTimes !== undefined) {
+        await replaceExtraTimes(tx, existing.id, update.extraTimes, now);
       }
       await tx.recipe.update({
         where: { id: existing.id },
@@ -340,6 +353,10 @@ export class RecipeRepository {
         where: { recipeId: existing.id, deletedAt: null },
         data: { deletedAt: now },
       });
+      await tx.recipeExtraTime.updateMany({
+        where: { recipeId: existing.id, deletedAt: null },
+        data: { deletedAt: now },
+      });
       return true;
     });
   }
@@ -447,6 +464,21 @@ function headingData(
   };
 }
 
+function extraTimeData(
+  extraTime: RecipeExtraTimeDraft,
+  position: number,
+): {
+  position: number;
+  name: string;
+  minutes: number;
+} {
+  return {
+    position,
+    name: extraTime.name,
+    minutes: extraTime.minutes,
+  };
+}
+
 async function replaceIngredientHeadings(
   tx: Prisma.TransactionClient,
   recipeId: string,
@@ -489,6 +521,27 @@ async function replaceStepHeadings(
   });
 }
 
+async function replaceExtraTimes(
+  tx: Prisma.TransactionClient,
+  recipeId: string,
+  extraTimes: readonly RecipeExtraTimeDraft[],
+  deletedAt: Date,
+): Promise<void> {
+  await tx.recipeExtraTime.updateMany({
+    where: { recipeId, deletedAt: null },
+    data: { deletedAt },
+  });
+  if (extraTimes.length === 0) {
+    return;
+  }
+  await tx.recipeExtraTime.createMany({
+    data: extraTimes.map((extraTime, position) => ({
+      recipeId,
+      ...extraTimeData(extraTime, position),
+    })),
+  });
+}
+
 function scalarUpdate(update: RecipeUpdate): Prisma.RecipeUpdateInput {
   const data: Prisma.RecipeUpdateInput = {};
   if (update.title !== undefined) {
@@ -527,6 +580,12 @@ function toRecord(row: RecipeRow): RecipeRecord {
     description: row.description,
     prepMinutes: row.prepMinutes,
     cookMinutes: row.cookMinutes,
+    extraTimes: row.extraTimes.map((extraTime) => ({
+      id: extraTime.id,
+      position: extraTime.position,
+      name: extraTime.name,
+      minutes: extraTime.minutes,
+    })),
     servings: row.servings.toString(),
     sourceUrl: row.sourceUrl,
     unitSystem: unitSystemOf(row.unitSystem),

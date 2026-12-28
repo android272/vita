@@ -40,6 +40,7 @@ import {
   shownNutrients,
   stepServings,
   subRecipeTimeParts,
+  subRecipeTotalPart,
   totalMinutes,
   type UnitDisplayChoice,
 } from './recipe-display';
@@ -313,7 +314,11 @@ function RecipeBody({
     toServings: acceptedServings,
   };
   const source = recipe.sourceUrl === null ? null : httpUrl(recipe.sourceUrl);
-  const minutes = totalMinutes(recipe.prepMinutes, recipe.cookMinutes);
+  const minutes = totalMinutes(
+    recipe.prepMinutes,
+    recipe.cookMinutes,
+    recipe.extraTimes,
+  );
   const nutrients =
     nutrition === null ? [] : shownNutrients(nutrition, scaled.factor);
   const partialNote =
@@ -372,6 +377,13 @@ function RecipeBody({
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <TimeItem label="Prep" minutes={recipe.prepMinutes} />
         <TimeItem label="Cook" minutes={recipe.cookMinutes} />
+        {(recipe.extraTimes ?? []).map((extraTime) => (
+          <TimeItem
+            key={extraTime.id}
+            label={extraTime.name}
+            minutes={extraTime.minutes}
+          />
+        ))}
         <TimeItem label="Total" minutes={minutes} />
       </dl>
       <LastCooked lastCookedAt={recipe.lastCookedAt} />
@@ -806,9 +818,16 @@ function SubRecipeSteps({
     );
   }
   const subRecipe = ingredient.subRecipe;
+  const extraTimes = subRecipe.extraTimes ?? [];
   const times = subRecipeTimeParts(
     subRecipe.prepMinutes,
     subRecipe.cookMinutes,
+    extraTimes,
+  );
+  const totalOnly = subRecipeTotalPart(
+    subRecipe.prepMinutes,
+    subRecipe.cookMinutes,
+    extraTimes,
   );
   const grouped = groupRecipeSections(subRecipe.steps, subRecipe.stepHeadings);
   const steps = [...subRecipe.steps].sort(
@@ -822,11 +841,16 @@ function SubRecipeSteps({
         </Link>
       </h3>
       {times.length === 0 ? null : (
-        <p className="flex flex-wrap gap-x-3 text-sm text-muted">
-          {times.map((part) => (
-            <span key={part}>{part}</span>
-          ))}
-        </p>
+        <>
+          <p className="hidden flex-wrap gap-x-3 text-sm text-muted sm:flex">
+            {times.map((part) => (
+              <span key={part}>{part}</span>
+            ))}
+          </p>
+          {totalOnly === null ? null : (
+            <p className="text-sm text-muted sm:hidden">{totalOnly}</p>
+          )}
+        </>
       )}
       {steps.length === 0 ? (
         <p role="status" className="text-sm text-muted">

@@ -116,6 +116,8 @@ export interface InputProps {
   spellCheck?: boolean;
   inputMode?:
     'text' | 'decimal' | 'numeric' | 'tel' | 'email' | 'url' | 'search';
+  /** Native datalist id. Suggestions stay optional; any typed value is kept. */
+  list?: string;
 }
 
 /**
@@ -140,6 +142,7 @@ export function Input({
   maxLength,
   spellCheck,
   inputMode,
+  list,
 }: InputProps): ReactElement {
   return (
     <Field
@@ -161,6 +164,7 @@ export function Input({
           maxLength={maxLength}
           spellCheck={spellCheck}
           inputMode={inputMode}
+          list={list}
           className={inputClassName}
           onChange={(event) => {
             onChange(event.target.value);

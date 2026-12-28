@@ -23,5 +23,6 @@ describe('recipe search SQL', () => {
     expect(sql.values).toContain('%100\\%%');
     expect(sql.values).toContain('Soup');
     expect(sql.values).toContain(30);
+    expect(sql.strings.join(' ')).toContain('RecipeExtraTime');
   });
 });

@@ -171,6 +171,7 @@ describe('recipe form state', () => {
       steps: [],
       ingredientHeadings: [],
       stepHeadings: [],
+      extraTimes: [],
       createdById: null,
       lastCookedAt: null,
       createdAt: '2026-12-21T00:00:00.000Z',
@@ -451,6 +452,7 @@ describe('recipe form state', () => {
           name: 'Meatloaf',
         },
       ],
+      extraTimes: [],
       createdById: null,
       lastCookedAt: null,
       createdAt: '2026-12-21T00:00:00.000Z',
@@ -466,5 +468,71 @@ describe('recipe form state', () => {
     expect(
       values.steps.map((row) => ('kind' in row ? row.name : row.text)),
     ).toEqual(['Meatloaf', 'Mix the beef.', 'Brush with glaze.', '']);
+  });
+
+  it('keeps one trailing blank extra time and ignores it on save', () => {
+    const blank = emptyRecipeForm();
+    expect(blank.extraTimes).toHaveLength(1);
+    const filled = withTrailingBlankRows({
+      ...blank,
+      title: 'Chili',
+      servings: '4',
+      extraTimes: [{ key: 'time-1', name: 'Marinate', minutes: '30' }],
+    });
+    expect(filled.extraTimes).toHaveLength(2);
+    expect(filled.extraTimes[1]?.name).toBe('');
+    expect(filled.extraTimes[1]?.minutes).toBe('');
+
+    const saved = validateRecipeForm(filled);
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) {
+      return;
+    }
+    expect(saved.input.extraTimes).toEqual([{ name: 'Marinate', minutes: 30 }]);
+
+    const partial = validateRecipeForm({
+      ...filled,
+      extraTimes: [
+        filled.extraTimes[0]!,
+        { key: 'time-2', name: 'Chill', minutes: '' },
+      ],
+    });
+    expect(partial.ok).toBe(false);
+    if (partial.ok) {
+      return;
+    }
+    expect(partial.errors.extraTimes['time-2']?.minutes).toBe(
+      'Duration is required.',
+    );
+
+    const unnamed = validateRecipeForm({
+      ...filled,
+      extraTimes: [
+        filled.extraTimes[0]!,
+        { key: 'time-3', name: '', minutes: '15' },
+      ],
+    });
+    expect(unnamed.ok).toBe(false);
+    if (unnamed.ok) {
+      return;
+    }
+    expect(unnamed.errors.extraTimes['time-3']?.name).toBe('Name is required.');
+  });
+
+  it('restores a draft without extra times by adding a trailing blank row', () => {
+    const form = emptyRecipeForm();
+    const restored = readRecipeDraft(
+      serializeRecipeDraft({
+        ...form,
+        title: 'Soup',
+        extraTimes: undefined as unknown as typeof form.extraTimes,
+      }),
+    );
+    expect(restored.status).toBe('restored');
+    if (restored.status !== 'restored') {
+      return;
+    }
+    expect(restored.values.extraTimes).toHaveLength(1);
+    expect(restored.values.extraTimes[0]?.name).toBe('');
   });
 });

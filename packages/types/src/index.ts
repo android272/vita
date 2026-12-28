@@ -404,6 +404,8 @@ export {
   type RecipeCookMode,
   type RecipeCookRequest,
   type RecipeCookResponse,
+  type RecipeExtraTimeInput,
+  type RecipeExtraTimeResponse,
   type RecipeHeadingInput,
   type RecipeHeadingResponse,
   type RecipeIngredientResponse,

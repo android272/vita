@@ -131,6 +131,7 @@ describe('recipe sub-recipes', () => {
       servings: '2',
       prepMinutes: 20,
       cookMinutes: 25,
+      extraTimes: [{ name: 'Chill', minutes: 30 }],
       ingredients: [
         { quantity: '1/2', unit: 'cup', name: 'butter' },
         { quantity: '1', unit: 'cup', name: 'flour' },
@@ -183,6 +184,7 @@ describe('recipe sub-recipes', () => {
       servings: '2',
       prepMinutes: 20,
       cookMinutes: 25,
+      extraTimes: [expect.objectContaining({ name: 'Chill', minutes: 30 })],
       scale: '0.5',
     });
     expect(read.body.ingredients[0].subRecipe.ingredients[0]).toMatchObject({

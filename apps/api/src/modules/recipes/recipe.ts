@@ -40,6 +40,11 @@ export interface RecipeHeadingDraft {
   beforeIndex: number;
 }
 
+export interface RecipeExtraTimeDraft {
+  name: string;
+  minutes: number;
+}
+
 /** A recipe the service can store. Units are canonical ids from `@vita/units`. */
 export interface RecipeDraft {
   title: string;
@@ -54,6 +59,7 @@ export interface RecipeDraft {
   steps: readonly RecipeStepDraft[];
   ingredientHeadings?: readonly RecipeHeadingDraft[];
   stepHeadings?: readonly RecipeHeadingDraft[];
+  extraTimes?: readonly RecipeExtraTimeDraft[];
 }
 
 /** Present fields replace the stored value. Omitted fields stay as they are. */
@@ -70,6 +76,7 @@ export interface RecipeUpdate {
   steps?: readonly RecipeStepDraft[];
   ingredientHeadings?: readonly RecipeHeadingDraft[];
   stepHeadings?: readonly RecipeHeadingDraft[];
+  extraTimes?: readonly RecipeExtraTimeDraft[];
 }
 
 export interface RecipeSearch {
@@ -108,6 +115,7 @@ export interface RecipeSubRecipeView {
   servings: string;
   prepMinutes: number | null;
   cookMinutes: number | null;
+  extraTimes: readonly RecipeExtraTimeRecord[];
   scale: string;
   ingredients: readonly RecipeIngredientRecord[];
   steps: readonly RecipeStepRecord[];
@@ -128,6 +136,13 @@ export interface RecipeHeadingRecord {
   name: string;
 }
 
+export interface RecipeExtraTimeRecord {
+  id: string;
+  position: number;
+  name: string;
+  minutes: number;
+}
+
 export interface RecipeRecord {
   id: string;
   householdId: string;
@@ -136,6 +151,7 @@ export interface RecipeRecord {
   description: string | null;
   prepMinutes: number | null;
   cookMinutes: number | null;
+  extraTimes: readonly RecipeExtraTimeRecord[];
   servings: string;
   sourceUrl: string | null;
   unitSystem: RecipeUnitSystem | null;

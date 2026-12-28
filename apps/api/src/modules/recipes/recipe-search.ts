@@ -17,7 +17,7 @@ export function recipeLikePattern(query: string): string {
 
 /**
  * Ids of active recipes in one household and one recipe book.
- * Total time treats a missing prep or cook time as zero.
+ * Total time treats a missing prep or cook time as zero and adds extra times.
  */
 export function recipeSearchSql(input: RecipeSearchSqlInput): Prisma.Sql {
   return Prisma.sql`
@@ -85,6 +85,12 @@ function timeClause(maxTotalMinutes: number | null): Prisma.Sql {
   }
   return Prisma.sql`
     AND COALESCE(r."prepMinutes", 0) + COALESCE(r."cookMinutes", 0)
+      + COALESCE((
+        SELECT SUM(extra."minutes")
+        FROM "RecipeExtraTime" extra
+        WHERE extra."recipeId" = r."id"
+          AND extra."deletedAt" IS NULL
+      ), 0)
       <= ${maxTotalMinutes}
   `;
 }
