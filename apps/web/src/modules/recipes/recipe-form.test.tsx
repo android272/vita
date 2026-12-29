@@ -1234,6 +1234,9 @@ describe('recipe form', () => {
     expect(follows(back, heading)).toBe(true);
     expect(follows(heading, save)).toBe(true);
     expect(save.getAttribute('type')).toBe('submit');
+    expect(
+      document.querySelector('[data-pinned-page-bar]')?.className,
+    ).toContain('z-20');
     expect(screen.queryByRole('button', { name: 'Recipe actions' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Discard draft' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save recipe' })).toBeNull();

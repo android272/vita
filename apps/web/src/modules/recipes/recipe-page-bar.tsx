@@ -27,7 +27,7 @@ export function RecipePageBar({
   return (
     <div
       data-pinned-page-bar=""
-      className="sticky top-0 z-10 flex w-full flex-nowrap items-center gap-2 border-b border-line bg-background py-2"
+      className="sticky top-0 z-20 flex w-full flex-nowrap items-center gap-2 border-b border-line bg-background py-2"
     >
       <RecipeBackLink href={backHref} label={backLabel} />
       <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight text-foreground">
