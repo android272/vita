@@ -1,0 +1,516 @@
+import {
+  Prisma,
+  type Prisma as PrismaTypes,
+  type PrismaClient,
+} from '../generated/prisma/client.js';
+import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import type { UsdaStagingRows } from './usda-layout.js';
+import type {
+  PlannedFood,
+  PlannedNutrient,
+  UsdaTranslationPlan,
+} from './usda-plan.js';
+
+/**
+ * PostgreSQL allows 65535 bind parameters in one statement.
+ * Stay under that so a large USDA batch cannot fail the write.
+ */
+export const USDA_WRITE_PARAM_BUDGET = 60_000;
+
+/** Staging purge deletes this many rows per statement. */
+export const USDA_PURGE_BATCH = 5_000;
+
+/** `in` lists stay well below the PostgreSQL parameter limit. */
+const ID_CHUNK = 5_000;
+
+type SqlClient = PrismaClient | PrismaTypes.TransactionClient;
+
+export function usdaWriteChunkSize(columnCount: number): number {
+  if (!Number.isInteger(columnCount) || columnCount < 1) {
+    throw new NutritionIngestionError(
+      'USDA write chunk size needs a positive column count.',
+    );
+  }
+  return Math.max(1, Math.floor(USDA_WRITE_PARAM_BUDGET / columnCount));
+}
+
+export async function insertUsdaStaging(
+  db: SqlClient,
+  importId: string,
+  rows: UsdaStagingRows,
+): Promise<void> {
+  await writeChunks(rows.foods, 8, (data) =>
+    db.usdaFood.createMany({
+      data: data.map((row) => ({ ...row, importId })),
+    }),
+  );
+  await writeChunks(rows.nutrients, 6, (data) =>
+    db.usdaNutrient.createMany({
+      data: data.map((row) => ({ ...row, importId })),
+    }),
+  );
+  await writeChunks(rows.foodNutrients, 12, (data) =>
+    db.usdaFoodNutrient.createMany({
+      data: data.map((row) => ({ ...row, importId })),
+    }),
+  );
+  await writeChunks(rows.foodPortions, 13, (data) =>
+    db.usdaFoodPortion.createMany({
+      data: data.map((row) => ({ ...row, importId })),
+    }),
+  );
+  await writeChunks(rows.measureUnits, 3, (data) =>
+    db.usdaMeasureUnit.createMany({
+      data: data.map((row) => ({ ...row, importId })),
+    }),
+  );
+  await writeChunks(rows.foodCategories, 4, (data) =>
+    db.usdaFoodCategory.createMany({
+      data: data.map((row) => ({ ...row, importId })),
+    }),
+  );
+  await writeChunks(rows.brandedFoods, 21, (data) =>
+    db.usdaBrandedFood.createMany({
+      data: data.map((row) => ({ ...row, importId })),
+    }),
+  );
+}
+
+export async function deleteUsdaStagingRows(
+  db: SqlClient,
+  importId: string,
+): Promise<number> {
+  const tables = [
+    'UsdaFoodNutrient',
+    'UsdaFoodPortion',
+    'UsdaFood',
+    'UsdaNutrient',
+    'UsdaMeasureUnit',
+    'UsdaFoodCategory',
+    'UsdaBrandedFood',
+  ] as const;
+  let deleted = 0;
+  for (const table of tables) {
+    deleted += await deleteImportRows(db, table, importId);
+  }
+  return deleted;
+}
+
+export async function writeUsdaPlan(
+  tx: PrismaTypes.TransactionClient,
+  plan: UsdaTranslationPlan,
+): Promise<void> {
+  const nutrientIds = await upsertNutrients(tx, plan.nutrients);
+  const foodIds = await upsertFoods(tx, plan.foods);
+  const nutrientRows: PrismaTypes.FoodNutrientCreateManyInput[] = [];
+  const portionRows: PrismaTypes.FoodPortionCreateManyInput[] = [];
+  for (const food of plan.foods) {
+    const foodId = foodIds.get(food.sourceId);
+    if (foodId === undefined) {
+      throw new NutritionIngestionError(
+        `USDA food ${food.sourceId} was not saved.`,
+      );
+    }
+    for (const nutrient of food.nutrients) {
+      const nutrientId = nutrientIds.get(nutrient.code);
+      if (nutrientId === undefined) {
+        throw new NutritionIngestionError(
+          `Nutrient ${nutrient.code} was not saved.`,
+        );
+      }
+      nutrientRows.push({
+        foodId,
+        nutrientId,
+        amountPer100g: nutrient.amountPer100g,
+      });
+    }
+    for (const portion of food.portions) {
+      portionRows.push({
+        foodId,
+        position: portion.position,
+        description: portion.description,
+        gramWeight: portion.gramWeight,
+        volumeAmount: portion.volumeAmount,
+        volumeUnit: portion.volumeUnit,
+      });
+    }
+  }
+  await writeChunks(nutrientRows, 3, (data) =>
+    tx.foodNutrient.createMany({ data }),
+  );
+  await writeChunks(portionRows, 6, (data) =>
+    tx.foodPortion.createMany({ data }),
+  );
+}
+
+async function upsertNutrients(
+  tx: PrismaTypes.TransactionClient,
+  planned: readonly PlannedNutrient[],
+): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  if (planned.length === 0) {
+    return ids;
+  }
+  const lookupCodes = [
+    ...new Set(
+      planned.flatMap((nutrient) => [nutrient.code, ...nutrient.legacyCodes]),
+    ),
+  ];
+  const existing = await tx.nutrient.findMany({
+    where: { code: { in: lookupCodes } },
+  });
+  const byCode = new Map(
+    existing.map((nutrient) => [
+      nutrient.code,
+      { id: nutrient.id, code: nutrient.code },
+    ]),
+  );
+  const toCreate: PlannedNutrient[] = [];
+  for (const nutrient of planned) {
+    const survivor = await resolveNutrientRow(tx, nutrient, byCode);
+    if (survivor === undefined) {
+      toCreate.push(nutrient);
+      continue;
+    }
+    await tx.nutrient.update({
+      where: { id: survivor.id },
+      data: nutrientWrite(nutrient),
+    });
+    ids.set(nutrient.code, survivor.id);
+    byCode.delete(survivor.code);
+    byCode.set(nutrient.code, { ...survivor, code: nutrient.code });
+  }
+  await writeChunks(toCreate, 6, async (data) => {
+    const created = await tx.nutrient.createManyAndReturn({
+      data: data.map((nutrient) => nutrientWrite(nutrient)),
+      select: { id: true, code: true },
+    });
+    for (const nutrient of created) {
+      ids.set(nutrient.code, nutrient.id);
+    }
+  });
+  return ids;
+}
+
+function nutrientWrite(nutrient: PlannedNutrient): {
+  code: string;
+  name: string;
+  unit: string;
+  displayTier: PlannedNutrient['displayTier'];
+  parentCode: string | null;
+  displayOrder: number;
+} {
+  return {
+    code: nutrient.code,
+    name: nutrient.name,
+    unit: nutrient.unit,
+    displayTier: nutrient.displayTier,
+    parentCode: nutrient.parentCode,
+    displayOrder: nutrient.displayOrder,
+  };
+}
+
+async function resolveNutrientRow(
+  tx: PrismaTypes.TransactionClient,
+  nutrient: PlannedNutrient,
+  byCode: Map<
+    string,
+    {
+      id: string;
+      code: string;
+    }
+  >,
+): Promise<{ id: string; code: string } | undefined> {
+  const matches: { id: string; code: string }[] = [];
+  const canonical = byCode.get(nutrient.code);
+  if (canonical !== undefined) {
+    matches.push(canonical);
+  }
+  for (const legacy of nutrient.legacyCodes) {
+    if (legacy === nutrient.code) {
+      continue;
+    }
+    const found = byCode.get(legacy);
+    if (found !== undefined && !matches.some((row) => row.id === found.id)) {
+      matches.push(found);
+    }
+  }
+  if (matches.length === 0) {
+    return undefined;
+  }
+  const survivor = matches[0];
+  if (survivor === undefined) {
+    return undefined;
+  }
+  for (const extra of matches.slice(1)) {
+    await mergeNutrientRows(tx, survivor.id, extra.id);
+    byCode.delete(extra.code);
+  }
+  return survivor;
+}
+
+async function mergeNutrientRows(
+  tx: PrismaTypes.TransactionClient,
+  survivorId: string,
+  extraId: string,
+): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE "FoodNutrient" AS extra
+    SET "nutrientId" = ${survivorId}::uuid
+    WHERE extra."nutrientId" = ${extraId}::uuid
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "FoodNutrient" AS kept
+        WHERE kept."foodId" = extra."foodId"
+          AND kept."nutrientId" = ${survivorId}::uuid
+      )
+  `;
+  await tx.foodNutrient.deleteMany({ where: { nutrientId: extraId } });
+  await tx.nutrient.delete({ where: { id: extraId } });
+}
+
+async function upsertFoods(
+  tx: PrismaTypes.TransactionClient,
+  foods: readonly PlannedFood[],
+): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  if (foods.length === 0) {
+    return ids;
+  }
+  const existing = await findExistingFoods(tx, foods);
+  const existingIds = new Map(existing.map((food) => [food.sourceId, food.id]));
+  const updates: {
+    id: string;
+    name: string;
+    category: string | null;
+    brand: string | null;
+  }[] = [];
+  for (const food of foods) {
+    const id = existingIds.get(food.sourceId);
+    if (id === undefined) {
+      continue;
+    }
+    updates.push({
+      id,
+      name: food.name,
+      category: food.category,
+      brand: food.brand,
+    });
+    ids.set(food.sourceId, id);
+  }
+  await updateExistingFoods(tx, updates);
+  await deleteFoodNutrientsAndPortions(
+    tx,
+    updates.map((food) => food.id),
+  );
+  const createdFoods = foods.filter((food) => !ids.has(food.sourceId));
+  await writeChunks(createdFoods, 8, async (data) => {
+    const created = await tx.food.createManyAndReturn({
+      data: data.map((food) => ({
+        name: food.name,
+        description: null,
+        source: 'USDA_FDC' as const,
+        sourceId: food.sourceId,
+        category: food.category,
+        brand: food.brand,
+        householdId: null,
+        createdById: null,
+      })),
+      select: { id: true, sourceId: true },
+    });
+    for (const food of created) {
+      ids.set(food.sourceId, food.id);
+    }
+  });
+  return ids;
+}
+
+async function findExistingFoods(
+  tx: PrismaTypes.TransactionClient,
+  foods: readonly PlannedFood[],
+): Promise<{ id: string; sourceId: string }[]> {
+  const found: { id: string; sourceId: string }[] = [];
+  const sourceIds = foods.map((food) => food.sourceId);
+  for (let index = 0; index < sourceIds.length; index += ID_CHUNK) {
+    const chunk = sourceIds.slice(index, index + ID_CHUNK);
+    const rows = await tx.food.findMany({
+      where: {
+        source: 'USDA_FDC',
+        sourceId: { in: chunk },
+      },
+      select: { id: true, sourceId: true },
+    });
+    found.push(...rows);
+  }
+  return found;
+}
+
+async function updateExistingFoods(
+  tx: PrismaTypes.TransactionClient,
+  foods: readonly {
+    id: string;
+    name: string;
+    category: string | null;
+    brand: string | null;
+  }[],
+): Promise<void> {
+  await writeChunks(foods, 4, async (chunk) => {
+    const values = Prisma.join(
+      chunk.map(
+        (food) =>
+          Prisma.sql`(${food.id}::uuid, ${food.name}::text, ${food.category}::text, ${food.brand}::text)`,
+      ),
+    );
+    await tx.$executeRaw`
+      UPDATE "Food" AS food
+      SET
+        "name" = data.name,
+        "description" = NULL,
+        "category" = data.category,
+        "brand" = data.brand,
+        "householdId" = NULL,
+        "createdById" = NULL,
+        "deletedAt" = NULL,
+        "updatedAt" = NOW()
+      FROM (VALUES ${values}) AS data(id, name, category, brand)
+      WHERE food.id = data.id
+    `;
+  });
+}
+
+async function deleteFoodNutrientsAndPortions(
+  tx: PrismaTypes.TransactionClient,
+  foodIds: readonly string[],
+): Promise<void> {
+  for (let index = 0; index < foodIds.length; index += ID_CHUNK) {
+    const chunk = foodIds.slice(index, index + ID_CHUNK);
+    await tx.foodNutrient.deleteMany({ where: { foodId: { in: chunk } } });
+    await tx.foodPortion.deleteMany({ where: { foodId: { in: chunk } } });
+  }
+}
+
+async function deleteImportRows(
+  db: SqlClient,
+  table:
+    | 'UsdaFoodNutrient'
+    | 'UsdaFoodPortion'
+    | 'UsdaFood'
+    | 'UsdaNutrient'
+    | 'UsdaMeasureUnit'
+    | 'UsdaFoodCategory'
+    | 'UsdaBrandedFood',
+  importId: string,
+): Promise<number> {
+  let deleted = 0;
+  for (;;) {
+    const count = await deleteImportBatch(db, table, importId);
+    deleted += count;
+    if (count < USDA_PURGE_BATCH) {
+      return deleted;
+    }
+  }
+}
+
+async function deleteImportBatch(
+  db: SqlClient,
+  table:
+    | 'UsdaFoodNutrient'
+    | 'UsdaFoodPortion'
+    | 'UsdaFood'
+    | 'UsdaNutrient'
+    | 'UsdaMeasureUnit'
+    | 'UsdaFoodCategory'
+    | 'UsdaBrandedFood',
+  importId: string,
+): Promise<number> {
+  switch (table) {
+    case 'UsdaFoodNutrient':
+      return db.$executeRaw`
+        WITH doomed AS (
+          SELECT id FROM "UsdaFoodNutrient"
+          WHERE "importId" = ${importId}::uuid
+          LIMIT ${USDA_PURGE_BATCH}
+        )
+        DELETE FROM "UsdaFoodNutrient" AS staging
+        USING doomed
+        WHERE staging.id = doomed.id
+      `;
+    case 'UsdaFoodPortion':
+      return db.$executeRaw`
+        WITH doomed AS (
+          SELECT id FROM "UsdaFoodPortion"
+          WHERE "importId" = ${importId}::uuid
+          LIMIT ${USDA_PURGE_BATCH}
+        )
+        DELETE FROM "UsdaFoodPortion" AS staging
+        USING doomed
+        WHERE staging.id = doomed.id
+      `;
+    case 'UsdaFood':
+      return db.$executeRaw`
+        WITH doomed AS (
+          SELECT id FROM "UsdaFood"
+          WHERE "importId" = ${importId}::uuid
+          LIMIT ${USDA_PURGE_BATCH}
+        )
+        DELETE FROM "UsdaFood" AS staging
+        USING doomed
+        WHERE staging.id = doomed.id
+      `;
+    case 'UsdaNutrient':
+      return db.$executeRaw`
+        WITH doomed AS (
+          SELECT id FROM "UsdaNutrient"
+          WHERE "importId" = ${importId}::uuid
+          LIMIT ${USDA_PURGE_BATCH}
+        )
+        DELETE FROM "UsdaNutrient" AS staging
+        USING doomed
+        WHERE staging.id = doomed.id
+      `;
+    case 'UsdaMeasureUnit':
+      return db.$executeRaw`
+        WITH doomed AS (
+          SELECT id FROM "UsdaMeasureUnit"
+          WHERE "importId" = ${importId}::uuid
+          LIMIT ${USDA_PURGE_BATCH}
+        )
+        DELETE FROM "UsdaMeasureUnit" AS staging
+        USING doomed
+        WHERE staging.id = doomed.id
+      `;
+    case 'UsdaFoodCategory':
+      return db.$executeRaw`
+        WITH doomed AS (
+          SELECT id FROM "UsdaFoodCategory"
+          WHERE "importId" = ${importId}::uuid
+          LIMIT ${USDA_PURGE_BATCH}
+        )
+        DELETE FROM "UsdaFoodCategory" AS staging
+        USING doomed
+        WHERE staging.id = doomed.id
+      `;
+    case 'UsdaBrandedFood':
+      return db.$executeRaw`
+        WITH doomed AS (
+          SELECT id FROM "UsdaBrandedFood"
+          WHERE "importId" = ${importId}::uuid
+          LIMIT ${USDA_PURGE_BATCH}
+        )
+        DELETE FROM "UsdaBrandedFood" AS staging
+        USING doomed
+        WHERE staging.id = doomed.id
+      `;
+  }
+}
+
+async function writeChunks<T>(
+  rows: readonly T[],
+  columnCount: number,
+  write: (chunk: T[]) => Promise<unknown>,
+): Promise<void> {
+  const size = usdaWriteChunkSize(columnCount);
+  for (let index = 0; index < rows.length; index += size) {
+    await write(rows.slice(index, index + size));
+  }
+}

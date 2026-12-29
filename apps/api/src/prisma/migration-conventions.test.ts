@@ -259,6 +259,20 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('ON DELETE CASCADE');
   });
 
+  it('marks an unfinished USDA staging load as LOADING', () => {
+    const sql = readFileSync(
+      join(
+        migrationsDir,
+        '20261229140000_nutrition_import_loading',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain(
+      `ALTER TYPE "NutritionImportStatus" ADD VALUE 'LOADING'`,
+    );
+  });
+
   it('stores Disabled, Locked, and Hidden as different models', () => {
     const schemaDir = fileURLToPath(
       new URL('../../prisma/schema/', import.meta.url),

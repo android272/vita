@@ -146,6 +146,8 @@ export function buildUsdaTranslationPlan(
 
   const nutrientPlans = new Map<string, PlannedNutrient>();
   const foods: PlannedFood[] = [];
+  const nutrientsByFood = groupByFdcId(rows.foodNutrients);
+  const portionsByFood = groupByFdcId(rows.foodPortions);
 
   for (const food of rows.foods) {
     if (!published.has(food.fdcId)) {
@@ -155,11 +157,15 @@ export function buildUsdaTranslationPlan(
     const brand = brandFor(food, branded, options.includeBranded);
     const foodNutrients = nutrientsForFood(
       food.fdcId,
-      rows.foodNutrients,
+      nutrientsByFood.get(food.fdcId) ?? [],
       nutrients,
       nutrientPlans,
     );
-    const portions = portionsForFood(food.fdcId, rows.foodPortions, measures);
+    const portions = portionsForFood(
+      food.fdcId,
+      portionsByFood.get(food.fdcId) ?? [],
+      measures,
+    );
     foods.push({
       sourceId: food.fdcId,
       name: boundedText(
@@ -205,6 +211,21 @@ function publishes(dataType: string, includeBranded: boolean): boolean {
     return true;
   }
   return includeBranded && dataType === USDA_BRANDED_DATA_TYPE;
+}
+
+function groupByFdcId<T extends { fdcId: string }>(
+  rows: readonly T[],
+): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = grouped.get(row.fdcId);
+    if (list === undefined) {
+      grouped.set(row.fdcId, [row]);
+    } else {
+      list.push(row);
+    }
+  }
+  return grouped;
 }
 
 function indexBy<T>(
@@ -457,10 +478,7 @@ function portionsForFood(
   rows: readonly UsdaFoodPortionRow[],
   measures: ReadonlyMap<string, UsdaMeasureUnitRow>,
 ): PlannedPortion[] {
-  const mine = rows
-    .filter((row) => row.fdcId === fdcId)
-    .slice()
-    .sort(comparePortions);
+  const mine = rows.slice().sort(comparePortions);
   return mine.map((row, position) => {
     const unit =
       row.measureUnitId === null

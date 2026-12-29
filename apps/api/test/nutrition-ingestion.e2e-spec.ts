@@ -2,9 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { NutritionIngestionError } from '../src/nutrition/nutrition-ingestion.error.js';
 import { NutritionIngestionService } from '../src/nutrition/nutrition-ingestion.service.js';
+import { usdaWriteChunkSize } from '../src/nutrition/nutrition-write.js';
 import {
   usdaFixtureBadAmount,
   usdaFixtureFiles,
+  usdaFixtureManyFoods,
   usdaFixtureMissingDescription,
 } from '../src/nutrition/usda-fixture.js';
 
@@ -41,6 +43,10 @@ const NUTRIENT_CODES = [
 ] as const;
 
 const DATASET = 'FoodData Central fixture 2025-12';
+const BATCH_DATASET = 'FoodData Central fixture batched writes';
+const BATCH_FOOD_COUNT = usdaWriteChunkSize(12) + 1;
+const LOADING_DATASET = 'FoodData Central fixture loading';
+const FAILED_LOAD_DATASET = 'FoodData Central fixture failed staging batch';
 
 describe('nutrition staging and USDA translation', () => {
   let prisma: PrismaService;
@@ -414,11 +420,136 @@ describe('nutrition staging and USDA translation', () => {
       }),
     ).toBe(0);
   });
+
+  it('loads and translates more rows than one write batch, then re-imports without duplicating foods', async () => {
+    const files = usdaFixtureManyFoods(BATCH_FOOD_COUNT);
+    const imported = await ingestion.loadUsdaStaging({
+      datasetVersion: BATCH_DATASET,
+      files,
+    });
+    expect(imported.translationStatus).toBe('LOADED');
+    expect(
+      await prisma.usdaFoodNutrient.count({ where: { importId: imported.id } }),
+    ).toBe(BATCH_FOOD_COUNT);
+
+    const first = await ingestion.translateUsdaImport(imported.id);
+    expect(first.foodCount).toBe(BATCH_FOOD_COUNT);
+    const firstId = '9100001';
+    const lastId = String(9_100_001 + BATCH_FOOD_COUNT - 1);
+    const firstFood = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: firstId } },
+    });
+    const lastFood = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: lastId } },
+    });
+
+    await prisma.usdaFood.update({
+      where: { importId_fdcId: { importId: imported.id, fdcId: firstId } },
+      data: { description: 'Batch food revised' },
+    });
+    const second = await ingestion.translateUsdaImport(imported.id);
+    expect(second.foodCount).toBe(BATCH_FOOD_COUNT);
+    const revised = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: firstId } },
+      include: { nutrients: true, portions: true },
+    });
+    expect(revised.id).toBe(firstFood.id);
+    expect(revised.name).toBe('Batch food revised');
+    expect(revised.nutrients).toHaveLength(1);
+    expect(revised.portions).toHaveLength(1);
+    const againLast = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: lastId } },
+    });
+    expect(againLast.id).toBe(lastFood.id);
+    expect(
+      await prisma.food.count({
+        where: {
+          source: 'USDA_FDC',
+          sourceId: { gte: '9100001', lte: lastId },
+        },
+      }),
+    ).toBe(BATCH_FOOD_COUNT);
+  });
+
+  it('refuses to translate an import whose staging load has not finished', async () => {
+    const loading = await prisma.nutritionImport.create({
+      data: {
+        source: 'USDA_FDC',
+        datasetVersion: LOADING_DATASET,
+        loadedAt: new Date(),
+        translationStatus: 'LOADING',
+      },
+    });
+    await prisma.usdaFood.create({
+      data: {
+        importId: loading.id,
+        fdcId: '9200001',
+        dataType: 'foundation_food',
+        description: 'Partial staging food',
+        foodCategoryId: '16',
+        publicationDate: '2019-04-01',
+      },
+    });
+    await expect(ingestion.translateUsdaImport(loading.id)).rejects.toThrow(
+      /still loading staging and cannot be translated/,
+    );
+    const stored = await prisma.nutritionImport.findUniqueOrThrow({
+      where: { id: loading.id },
+    });
+    expect(stored.translationStatus).toBe('LOADING');
+    expect(
+      await prisma.food.findUnique({
+        where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9200001' } },
+      }),
+    ).toBeNull();
+  });
+
+  it('deletes a staging load that fails after the first batch', async () => {
+    const files = usdaFixtureManyFoods(BATCH_FOOD_COUNT);
+    const original = prisma.usdaFoodNutrient.createMany.bind(
+      prisma.usdaFoodNutrient,
+    );
+    let calls = 0;
+    prisma.usdaFoodNutrient.createMany = (async (args) => {
+      calls += 1;
+      if (calls > 1) {
+        throw new Error('simulated staging batch failure');
+      }
+      return original(args);
+    }) as typeof prisma.usdaFoodNutrient.createMany;
+    try {
+      await expect(
+        ingestion.loadUsdaStaging({
+          datasetVersion: FAILED_LOAD_DATASET,
+          files,
+        }),
+      ).rejects.toThrow(/simulated staging batch failure/);
+    } finally {
+      prisma.usdaFoodNutrient.createMany = original;
+    }
+    expect(calls).toBeGreaterThan(1);
+    expect(
+      await prisma.nutritionImport.count({
+        where: { datasetVersion: FAILED_LOAD_DATASET },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.usdaFood.count({
+        where: { import: { datasetVersion: FAILED_LOAD_DATASET } },
+      }),
+    ).toBe(0);
+  });
 });
 
 async function removeFixtureRows(prisma: PrismaService): Promise<void> {
   await prisma.food.deleteMany({
-    where: { source: 'USDA_FDC', sourceId: { in: [...SOURCE_IDS] } },
+    where: {
+      source: 'USDA_FDC',
+      OR: [
+        { sourceId: { in: [...SOURCE_IDS] } },
+        { sourceId: { gte: '9100001', lte: '9299999' } },
+      ],
+    },
   });
   await prisma.nutrient.deleteMany({
     where: { code: { in: [...NUTRIENT_CODES] } },

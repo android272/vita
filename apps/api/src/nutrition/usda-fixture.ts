@@ -86,6 +86,49 @@ export function usdaFixtureMissingDescription(): Record<string, string> {
 }
 
 /**
+ * Enough foundation foods that staging and catalog writes span more than
+ * one USDA batch. Each food has one calorie row.
+ */
+export function usdaFixtureManyFoods(
+  foodCount: number,
+): Record<string, string> {
+  if (!Number.isInteger(foodCount) || foodCount < 1) {
+    throw new Error('usdaFixtureManyFoods needs a positive food count.');
+  }
+  const foods = [
+    'fdc_id,data_type,description,food_category_id,publication_date',
+  ];
+  const foodNutrients = [
+    'id,fdc_id,nutrient_id,amount,data_points,derivation_id,min,max,median,footnote,min_year_acquired',
+  ];
+  const portions = [
+    'id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight,data_points,footnote,min_year_acquired',
+  ];
+  for (let index = 0; index < foodCount; index += 1) {
+    const fdcId = String(9_100_001 + index);
+    foods.push(`${fdcId},foundation_food,"Batch food ${fdcId}",16,2019-04-01`);
+    foodNutrients.push(
+      `${index + 1},${fdcId},1008,${100 + (index % 50)},1,1,,,,,`,
+    );
+    portions.push(`${index + 1},${fdcId},1,1,1000,,,100,1,,`);
+  }
+  return {
+    'food.csv': foods.join('\n'),
+    'nutrient.csv': [
+      'id,name,unit_name,nutrient_nbr,rank',
+      '1008,Energy,KCAL,208,300',
+    ].join('\n'),
+    'food_nutrient.csv': foodNutrients.join('\n'),
+    'food_portion.csv': portions.join('\n'),
+    'measure_unit.csv': ['id,name', '1000,cup'].join('\n'),
+    'food_category.csv': [
+      'id,code,description',
+      '16,1600,Legumes and Legume Products',
+    ].join('\n'),
+  };
+}
+
+/**
  * Two foundation foods. The second nutrient amount is not a number.
  * Translation must reject the whole import.
  */

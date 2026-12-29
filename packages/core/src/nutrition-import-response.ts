@@ -130,6 +130,7 @@ function parseImport(
   }
   const translationStatus = record.translationStatus;
   if (
+    translationStatus !== 'LOADING' &&
     translationStatus !== 'LOADED' &&
     translationStatus !== 'SUCCEEDED' &&
     translationStatus !== 'FAILED'
