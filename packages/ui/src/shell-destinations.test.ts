@@ -19,6 +19,12 @@ describe('globalDestinations', () => {
     ]);
     expect(member.map((item) => item.id)).not.toContain('settings');
     expect(admin.map((item) => item.label).join(' ')).not.toContain('Recipes');
+    expect(admin.find((item) => item.id === 'switcher')).toEqual({
+      id: 'switcher',
+      label: 'Switcher',
+      href: null,
+      icon: 'gallery-horizontal-end',
+    });
     expect(
       globalDestinations({
         showSettings: true,

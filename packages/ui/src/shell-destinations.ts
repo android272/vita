@@ -24,7 +24,12 @@ export function globalDestinations(options: {
   const destinations: ShellDestination[] = [
     { id: 'home', label: 'Home', href: '/', icon: 'home' },
     { id: 'apps', label: 'Apps', href: null, icon: 'layout-grid' },
-    { id: 'switcher', label: 'Switcher', href: null, icon: 'panels-top-left' },
+    {
+      id: 'switcher',
+      label: 'Switcher',
+      href: null,
+      icon: 'gallery-horizontal-end',
+    },
     { id: 'search', label: 'Search', href: null, icon: 'search' },
   ];
   if (options.showSettings) {
