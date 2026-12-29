@@ -14,6 +14,7 @@ import { displayQuantity, formatQuantity } from '@vita/units';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ModulesContext } from '../../components/modules-context';
+import { UnsavedWorkProvider } from '../../components/unsaved-work';
 import { stubApiClient } from '../../test/stub-api-client';
 import { RecipeDetailScreen } from './recipe-detail';
 import { formatLastCooked } from './recipe-display';
@@ -196,18 +197,20 @@ function renderWithModules(
   module: ModuleSummary = recipesModule,
 ): void {
   render(
-    <ModulesContext.Provider
-      value={{
-        modules: [module],
-        errorMessage: null,
-        loading: false,
-        reload: () => undefined,
-        applyModule: () => undefined,
-        client,
-      }}
-    >
-      {ui}
-    </ModulesContext.Provider>,
+    <UnsavedWorkProvider>
+      <ModulesContext.Provider
+        value={{
+          modules: [module],
+          errorMessage: null,
+          loading: false,
+          reload: () => undefined,
+          applyModule: () => undefined,
+          client,
+        }}
+      >
+        {ui}
+      </ModulesContext.Provider>
+    </UnsavedWorkProvider>,
   );
 }
 
@@ -243,6 +246,12 @@ function expectIngredientListsHaveBullets(): void {
       expectIngredientBullet(item);
     }
   }
+}
+
+function follows(first: Element, second: Element): boolean {
+  return Boolean(
+    first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
+  );
 }
 
 function kitchenQuantity(
@@ -1078,7 +1087,8 @@ describe('recipe detail', () => {
     );
 
     await screen.findByRole('heading', { name: 'Weeknight chili' });
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Recipe actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete recipe' }));
     await user.click(
       await screen.findByRole('button', { name: 'Delete recipe' }),
     );
@@ -1107,7 +1117,8 @@ describe('recipe detail', () => {
       'href',
       expect.stringContaining(`/recipes/${RECIPE_ID}/edit`),
     );
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Recipe actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete recipe' }));
     expect(deleteRecipe).not.toHaveBeenCalled();
     expect(
       await screen.findByRole('dialog', { name: 'Delete this recipe?' }),
@@ -1117,7 +1128,8 @@ describe('recipe detail', () => {
     expect(deleteRecipe).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Recipe actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete recipe' }));
     await user.click(
       await screen.findByRole('button', { name: 'Delete recipe' }),
     );
@@ -1125,5 +1137,46 @@ describe('recipe detail', () => {
       expect(deleteRecipe).toHaveBeenCalledWith(RECIPE_ID);
     });
     expect(navigation.push).toHaveBeenCalledWith('/recipes');
+  });
+
+  it('pins back, title, Edit, and the delete menu on the preview bar', async () => {
+    const user = userEvent.setup();
+    const longTitle =
+      'Slow-simmered weeknight chili with roasted peppers, black beans, and a very long household name';
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe({ title: longTitle }),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    const heading = await screen.findByRole('heading', { name: longTitle });
+    const back = screen.getByRole('link', { name: 'All recipes' });
+    const edit = screen.getByRole('link', { name: 'Edit' });
+    const menu = screen.getByRole('button', { name: 'Recipe actions' });
+    const bar = document.querySelector('[data-pinned-page-bar]');
+
+    expect(back.getAttribute('href')).toBe('/recipes');
+    expect(edit.getAttribute('href')).toContain(`/recipes/${RECIPE_ID}/edit`);
+    expect(edit.textContent).toContain('Edit');
+    expect(follows(back, heading)).toBe(true);
+    expect(follows(heading, edit)).toBe(true);
+    expect(follows(edit, menu)).toBe(true);
+    expect(heading.className).toContain('truncate');
+    expect(heading.className).toContain('text-lg');
+    expect(bar?.className).toContain('sticky');
+    expect(bar?.className).toContain('top-0');
+    expect(bar?.className).toContain('bg-background');
+    expect(bar?.className).toContain('border-b');
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'All recipes' })).toBe(back);
+
+    await user.click(menu);
+    expect(
+      screen.getByRole('menuitem', { name: 'Delete recipe' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
   });
 });
