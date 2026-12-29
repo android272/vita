@@ -273,6 +273,20 @@ describe('Prisma migrations', () => {
     );
   });
 
+  it('records whether a nutrition import asked to keep staging', () => {
+    const sql = readFileSync(
+      join(
+        migrationsDir,
+        '20261229150000_nutrition_import_keep_staging',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(sql).toContain(
+      'ADD COLUMN "keepStaging" BOOLEAN NOT NULL DEFAULT false',
+    );
+  });
+
   it('stores Disabled, Locked, and Hidden as different models', () => {
     const schemaDir = fileURLToPath(
       new URL('../../prisma/schema/', import.meta.url),
