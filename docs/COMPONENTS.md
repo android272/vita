@@ -14,7 +14,8 @@ Exported from `@vita/ui`:
 | `AppShellFrame`                                        | Global frame, collapsible sidebar, phone bar |
 | `AppDrawer`, `AppSwitcher`, `CommandPalette`           | Drawer, open workspaces, search              |
 | `Dashboard`, `WidgetFrame`                             | Home widgets and their states                |
-| `Overlay`, `UnsavedWorkDialog`                         | Modal sheet and unsaved-work prompt          |
+| `Overlay`                                              | Modal sheet                                  |
+| `UnsavedWorkDialog`                                    | Centered unsaved-work prompt                 |
 | `ModuleNav`, `shellNavLinks`, `linksForEnabledModules` | Older link helpers. Not the phone tab bar.   |
 | `EmptyState`                                           | First-use and no-results                     |
 | `ErrorState`                                           | Recoverable error                            |

@@ -23,7 +23,9 @@ export function useModal(
       throw new Error('A modal overlay opened without a panel element.');
     }
     const previouslyFocused = document.activeElement;
-    panel.focus();
+    const initial =
+      panel.querySelector<HTMLElement>('[data-autofocus]') ?? panel;
+    initial.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 

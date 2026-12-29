@@ -9,6 +9,7 @@ import {
   writeSessionDraft,
 } from '@vita/ui';
 import { useRouter } from 'next/navigation';
+import { flushSync } from 'react-dom';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { ModuleAvailability } from '../../components/module-screen';
 import { useModules } from '../../components/modules-context';
@@ -89,6 +90,11 @@ function RecipeEditor({
   const baselineRef = useRef(baseline);
   const savedIdRef = useRef(savedId);
   const previewRef = useRef<string | null>(null);
+  const valuesRef = useRef(values);
+  const photoErrorRef = useRef(photoError);
+  const pendingRef = useRef(pending);
+  const clientRef = useRef(client);
+  const saveFromLeaveRef = useRef<() => Promise<boolean>>(async () => false);
   const dirtySource = `recipes-form-${recipeId ?? 'new'}`;
   const pageTitle =
     values?.title.trim() || (recipeId === null ? 'New recipe' : 'Edit recipe');
@@ -115,6 +121,11 @@ function RecipeEditor({
   useEffect(() => {
     baselineRef.current = baseline;
     savedIdRef.current = savedId;
+    valuesRef.current = values;
+    photoErrorRef.current = photoError;
+    pendingRef.current = pending;
+    clientRef.current = client;
+    saveFromLeaveRef.current = saveFromLeave;
   });
 
   useEffect(() => {
@@ -218,6 +229,10 @@ function RecipeEditor({
     };
   }, [dirtySource, unsaved]);
 
+  useEffect(() => {
+    return unsaved.registerSave(dirtySource, () => saveFromLeaveRef.current());
+  }, [dirtySource, unsaved]);
+
   const { phase, state, save } = workspace;
   useEffect(() => {
     if (phase !== 'ready' && phase !== 'landing') {
@@ -253,13 +268,16 @@ function RecipeEditor({
     });
   }, [phase, save, savedId, state]);
 
-  async function saveRecipe(current: RecipeFormValues): Promise<void> {
-    if (client === null) {
+  async function persistRecipe(
+    current: RecipeFormValues,
+  ): Promise<string | null> {
+    const api = clientRef.current;
+    if (api === null) {
       setErrors({
         ...emptyRecipeErrors(),
         form: 'API base URL is not configured.',
       });
-      return;
+      return null;
     }
     const result = validateRecipeForm(current);
     if (!result.ok) {
@@ -270,37 +288,43 @@ function RecipeEditor({
           document.getElementById(fieldId)?.focus();
         });
       }
-      return;
+      return null;
     }
-    if (photoError !== undefined) {
+    const currentPhotoError = photoErrorRef.current;
+    if (currentPhotoError !== undefined) {
       setErrors({
         ...emptyRecipeErrors(),
-        form: photoError,
+        form: currentPhotoError,
       });
-      return;
+      return null;
     }
     setErrors(emptyRecipeErrors());
-    setValues(withTrailingBlankRows(result.values));
+    const nextValues = withTrailingBlankRows(result.values);
+    setValues(nextValues);
     setPending(true);
     let wroteRecipe = false;
-    let nextId = savedId;
+    let nextId = savedIdRef.current;
     try {
       const saved =
         nextId === null
-          ? await client.createRecipe(result.input)
-          : await client.updateRecipe(nextId, result.input);
+          ? await api.createRecipe(result.input)
+          : await api.updateRecipe(nextId, result.input);
       wroteRecipe = true;
       nextId = saved.id;
-      if (savedId === null) {
+      if (savedIdRef.current === null) {
         clearDraftId('new');
+        savedIdRef.current = saved.id;
         setSavedId(saved.id);
       }
       await syncPhoto(saved.id, result.values.removePhoto);
-      closing.current = true;
       clearDraftId('new');
       clearDraftId(saved.id);
+      const savedForm = copyForm(nextValues);
+      baselineRef.current = savedForm;
+      setBaseline(savedForm);
       unsaved.setDirty(dirtySource, false);
-      router.push(`/recipes/${saved.id}`);
+      closing.current = true;
+      return saved.id;
     } catch (caught: unknown) {
       const message = apiErrorMessage(caught, 'Could not save this recipe.');
       setErrors({
@@ -309,9 +333,36 @@ function RecipeEditor({
           ? `The recipe was saved, but the photo could not be updated. ${message}`
           : message,
       });
+      return null;
     } finally {
       setPending(false);
     }
+  }
+
+  async function saveRecipe(current: RecipeFormValues): Promise<void> {
+    const id = await persistRecipe(current);
+    if (id !== null) {
+      closing.current = true;
+      router.push(`/recipes/${id}`);
+    }
+  }
+
+  async function saveFromLeave(): Promise<boolean> {
+    const current = valuesRef.current;
+    if (current === null || pendingRef.current) {
+      return false;
+    }
+    const wasNew = savedIdRef.current === null;
+    const id = await persistRecipe(current);
+    if (id === null) {
+      return false;
+    }
+    if (wasNew) {
+      flushSync(() => {
+        setSavedId(id);
+      });
+    }
+    return true;
   }
 
   async function syncPhoto(id: string, removePhoto: boolean): Promise<void> {

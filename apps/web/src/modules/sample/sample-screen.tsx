@@ -8,7 +8,7 @@ import {
   readSessionDraft,
   writeSessionDraft,
 } from '@vita/ui';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { usePageTitle } from '../../lib/page-title';
 import { useModuleWorkspace } from '../../lib/use-module-workspace';
@@ -37,6 +37,7 @@ export function SampleScreen({
   const [selectedTitle, setSelectedTitle] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const saveRef = useRef<() => Promise<boolean>>(async () => false);
 
   useEffect(() => {
     if (workspace.phase !== 'ready' || client === null) {
@@ -77,15 +78,15 @@ export function SampleScreen({
     };
   }, [module.id, privateReminder, title, unsaved]);
 
-  async function save(): Promise<void> {
+  async function save(): Promise<boolean> {
     const trimmed = title.trim();
     if (trimmed === '') {
       setMessage('A title is required.');
-      return;
+      return false;
     }
     if (client === null) {
       setMessage('API base URL is not configured.');
-      return;
+      return false;
     }
     setSaving(true);
     setMessage(null);
@@ -106,12 +107,22 @@ export function SampleScreen({
       });
       setSelectedTitle(note.title);
       setMessage('Saved.');
+      return true;
     } catch (error: unknown) {
       setMessage(apiErrorMessage(error, 'Could not save the note.'));
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  useEffect(() => {
+    saveRef.current = save;
+  });
+
+  useEffect(() => {
+    return unsaved.registerSave(module.id, () => saveRef.current());
+  }, [module.id, unsaved]);
 
   if (workspace.phase === 'error') {
     return <p role="alert">{workspace.error ?? 'Could not restore Sample.'}</p>;
