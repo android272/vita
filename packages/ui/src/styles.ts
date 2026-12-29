@@ -54,10 +54,12 @@ export const optionClassName =
   'flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-base text-foreground disabled:opacity-60';
 
 export const dialogBackdropClassName =
-  'fixed inset-0 z-50 flex items-end justify-center bg-foreground/40 p-4 sm:items-center';
+  'fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4';
 
 export const dialogPanelClassName =
-  'max-h-full w-full max-w-lg overflow-y-auto rounded-lg border border-line bg-surface p-4 text-foreground';
+  'max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-lg border border-line bg-surface p-4 text-foreground';
+
+export const dialogActionsClassName = 'mt-4 flex flex-wrap justify-end gap-2';
 
 export const sheetBackdropClassName =
   'fixed inset-0 z-50 flex justify-end bg-foreground/40';

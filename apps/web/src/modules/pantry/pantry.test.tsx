@@ -666,6 +666,15 @@ describe('pantry screen', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Consume Milk in Fridge' }),
     );
+    const consumeDialog = await screen.findByRole('dialog', {
+      name: 'Consume Milk',
+    });
+    expect(
+      within(consumeDialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+        .slice(-2),
+    ).toEqual(['Cancel', 'Consume']);
     const consumeQuantity = screen.getByRole('textbox', {
       name: /Quantity to consume/,
     });
@@ -694,6 +703,14 @@ describe('pantry screen', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Remove Milk in Fridge' }),
     );
+    const removeDialog = await screen.findByRole('dialog', {
+      name: 'Remove Milk',
+    });
+    expect(
+      within(removeDialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Cancel', 'Remove Milk']);
     await user.click(screen.getByRole('button', { name: 'Remove Milk' }));
     expect(await screen.findByText('Removed Milk.')).toBeTruthy();
     expect(api.deletePantryItem).toHaveBeenCalledWith(MILK);

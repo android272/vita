@@ -27,7 +27,13 @@ import {
   Switch,
 } from '@vita/ui';
 import { Lock, Pencil, Plus, Users } from 'lucide-react';
-import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import {
+  useEffect,
+  useId,
+  useState,
+  type FormEvent,
+  type ReactElement,
+} from 'react';
 import { useModules } from '../../components/modules-context';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { usePageTitle } from '../../lib/page-title';
@@ -667,39 +673,40 @@ export function ShoppingScreen({
               setClearOpen(false);
             }
           }}
-        >
-          <Button
-            type="button"
-            variant="danger"
-            pending={clearPending}
-            onClick={() => {
-              if (selectedList === null) {
-                return;
-              }
-              setClearPending(true);
-              setClearError(undefined);
-              void api
-                .clearCheckedShoppingItems(selectedList.id)
-                .then((result) => {
-                  reload(
-                    result.clearedIds.length === 0
-                      ? 'No checked items to clear.'
-                      : `Cleared ${result.clearedIds.length} checked ${result.clearedIds.length === 1 ? 'item' : 'items'}.`,
-                  );
-                })
-                .catch((error: unknown) => {
-                  setClearError(
-                    apiErrorMessage(error, 'Could not clear checked items.'),
-                  );
-                })
-                .finally(() => {
-                  setClearPending(false);
-                });
-            }}
-          >
-            Clear checked items
-          </Button>
-        </Dialog>
+          actions={
+            <Button
+              type="button"
+              variant="danger"
+              pending={clearPending}
+              onClick={() => {
+                if (selectedList === null) {
+                  return;
+                }
+                setClearPending(true);
+                setClearError(undefined);
+                void api
+                  .clearCheckedShoppingItems(selectedList.id)
+                  .then((result) => {
+                    reload(
+                      result.clearedIds.length === 0
+                        ? 'No checked items to clear.'
+                        : `Cleared ${result.clearedIds.length} checked ${result.clearedIds.length === 1 ? 'item' : 'items'}.`,
+                    );
+                  })
+                  .catch((error: unknown) => {
+                    setClearError(
+                      apiErrorMessage(error, 'Could not clear checked items.'),
+                    );
+                  })
+                  .finally(() => {
+                    setClearPending(false);
+                  });
+              }}
+            >
+              Clear checked items
+            </Button>
+          }
+        />
       ) : null}
     </div>
   );
@@ -820,6 +827,7 @@ function ListNameDialog({
   onClose: () => void;
   onConfirm: () => void;
 }): ReactElement {
+  const formId = useId();
   if (kind === 'delete') {
     return (
       <Dialog
@@ -828,16 +836,17 @@ function ListNameDialog({
         description={`Delete ${listName}. Items you can see are removed. Hidden items stay.`}
         error={error}
         onClose={onClose}
-      >
-        <Button
-          type="button"
-          variant="danger"
-          pending={pending}
-          onClick={onConfirm}
-        >
-          Delete {listName}
-        </Button>
-      </Dialog>
+        actions={
+          <Button
+            type="button"
+            variant="danger"
+            pending={pending}
+            onClick={onConfirm}
+          >
+            Delete {listName}
+          </Button>
+        }
+      />
     );
   }
   return (
@@ -846,8 +855,14 @@ function ListNameDialog({
       title={kind === 'create' ? 'New shopping list' : `Rename ${listName}`}
       error={error}
       onClose={onClose}
+      actions={
+        <Button type="submit" form={formId} pending={pending}>
+          {kind === 'create' ? 'Create list' : 'Save name'}
+        </Button>
+      }
     >
       <Form
+        id={formId}
         markerMode="none"
         className="flex flex-col gap-4"
         onSubmit={(event) => {
@@ -862,9 +877,6 @@ function ListNameDialog({
           onChange={onName}
           required
         />
-        <Button type="submit" pending={pending} className="w-full">
-          {kind === 'create' ? 'Create list' : 'Save name'}
-        </Button>
       </Form>
     </Dialog>
   );

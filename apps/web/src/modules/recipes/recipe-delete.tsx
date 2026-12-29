@@ -101,18 +101,19 @@ function useRecipeDeleteDialog({
             setOpen(false);
           }
         }}
-      >
-        <Button
-          type="button"
-          variant="danger"
-          pending={pending}
-          onClick={() => {
-            void confirm();
-          }}
-        >
-          Delete recipe
-        </Button>
-      </Dialog>
+        actions={
+          <Button
+            type="button"
+            variant="danger"
+            pending={pending}
+            onClick={() => {
+              void confirm();
+            }}
+          >
+            Delete recipe
+          </Button>
+        }
+      />
     ),
   };
 }

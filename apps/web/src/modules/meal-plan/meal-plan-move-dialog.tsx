@@ -7,7 +7,7 @@ import type {
 } from '@vita/core';
 import { isAbortError } from '@vita/core';
 import { Button, Dialog, Form, Select } from '@vita/ui';
-import { useState, type FormEvent, type ReactElement } from 'react';
+import { useId, useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { entryLabel, formatDayLabel, weekDates } from './meal-plan-display';
 
@@ -30,6 +30,7 @@ export function MealPlanMoveDialog({
   const [slotId, setSlotId] = useState(entry?.slotId ?? slots[0]?.id ?? '');
   const [error, setError] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
+  const formId = useId();
 
   if (entry === null) {
     return null;
@@ -61,8 +62,14 @@ export function MealPlanMoveDialog({
       description={`Move ${entryLabel(entry)} to another day or slot.`}
       onClose={onClose}
       error={error}
+      actions={
+        <Button type="submit" form={formId} pending={pending}>
+          Move meal
+        </Button>
+      }
     >
       <Form
+        id={formId}
         markerMode="none"
         className="flex flex-col gap-4"
         onSubmit={(event) => void move(event)}
@@ -89,14 +96,6 @@ export function MealPlanMoveDialog({
           }))}
           onChange={setSlotId}
         />
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button type="submit" pending={pending}>
-            Move meal
-          </Button>
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-        </div>
       </Form>
     </Dialog>
   );

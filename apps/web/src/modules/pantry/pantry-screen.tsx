@@ -504,15 +504,16 @@ function DeleteDialog({
       description={`Remove ${item.name} from ${item.locationName}. This does not change stock in other locations.`}
       error={error}
       onClose={onClose}
-    >
-      <Button
-        type="button"
-        variant="danger"
-        pending={pending}
-        onClick={onConfirm}
-      >
-        Remove {item.name}
-      </Button>
-    </Dialog>
+      actions={
+        <Button
+          type="button"
+          variant="danger"
+          pending={pending}
+          onClick={onConfirm}
+        >
+          Remove {item.name}
+        </Button>
+      }
+    />
   );
 }

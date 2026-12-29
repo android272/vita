@@ -658,8 +658,7 @@ export function MealPlanScreen({
           setDeleteError(undefined);
         }}
         error={deleteError}
-      >
-        <div className="flex flex-col gap-2 sm:flex-row">
+        actions={
           <Button
             type="button"
             variant="danger"
@@ -687,17 +686,8 @@ export function MealPlanScreen({
           >
             Remove meal
           </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setDeleteEntry(null);
-            }}
-          >
-            Keep meal
-          </Button>
-        </div>
-      </Dialog>
+        }
+      />
     </div>
   );
 }

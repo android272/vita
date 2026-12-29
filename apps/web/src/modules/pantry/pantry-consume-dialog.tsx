@@ -4,7 +4,7 @@ import type {
   PantryRollupResponse,
 } from '@vita/core';
 import { Button, Dialog, Form, Input, Select } from '@vita/ui';
-import { useState, type FormEvent, type ReactElement } from 'react';
+import { useId, useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { formatStock, positiveQuantity, unitChoices } from './pantry-display';
 
@@ -30,6 +30,7 @@ export function PantryConsumeDialog({
   const [error, setError] = useState<string | undefined>(undefined);
   const [fieldError, setFieldError] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
+  const formId = useId();
 
   if (!open) {
     return null;
@@ -80,8 +81,14 @@ export function PantryConsumeDialog({
       }
       error={error}
       onClose={onClose}
+      actions={
+        <Button type="submit" form={formId} pending={pending}>
+          Consume
+        </Button>
+      }
     >
       <Form
+        id={formId}
         markerMode="none"
         className="flex flex-col gap-4"
         onSubmit={(event) => void consume(event)}
@@ -110,9 +117,6 @@ export function PantryConsumeDialog({
             setError(undefined);
           }}
         />
-        <Button type="submit" pending={pending}>
-          Consume
-        </Button>
       </Form>
     </Dialog>
   );

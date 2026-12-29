@@ -387,11 +387,19 @@ describe('shopping list screen', () => {
     expect(screen.queryByText('Milk')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'New list' }));
+    const createDialog = await screen.findByRole('dialog', {
+      name: 'New shopping list',
+    });
+    expect(
+      within(createDialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Cancel', 'Create list']);
     await user.type(
       screen.getByRole('textbox', { name: /List name/ }),
       'Pharmacy',
     );
-    await user.click(screen.getByRole('button', { name: 'Create list' }));
+    await user.keyboard('{Enter}');
     expect(await screen.findByText('Created Pharmacy.')).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Shopping list' }).textContent,
@@ -432,6 +440,14 @@ describe('shopping list screen', () => {
     expect(screen.getByText('Costco · dairy · Checked')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Clear checked' }));
+    const clearDialog = await screen.findByRole('dialog', {
+      name: 'Clear checked items',
+    });
+    expect(
+      within(clearDialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Cancel', 'Clear checked items']);
     await user.click(
       screen.getByRole('button', { name: 'Clear checked items' }),
     );
@@ -542,6 +558,12 @@ describe('shopping list screen', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Generate from meal plan',
     });
+    expect(
+      within(dialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+        .slice(-2),
+    ).toEqual(['Cancel', 'Generate list']);
     await user.click(
       within(dialog).getByRole('button', { name: 'Generate list' }),
     );
