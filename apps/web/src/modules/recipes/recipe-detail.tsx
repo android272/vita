@@ -15,7 +15,6 @@ import {
   Icon,
   IconButton,
   LoadingState,
-  PageHeader,
   SectionHeader,
   Select,
 } from '@vita/ui';
@@ -54,7 +53,8 @@ import {
   subRecipeTotalPart,
   type UnitDisplayChoice,
 } from './recipe-display';
-import { RecipeDeleteControl } from './recipe-delete';
+import { RecipeDeleteMenu } from './recipe-delete';
+import { RecipePageBar } from './recipe-page-bar';
 
 export function RecipeDetailScreen({
   recipeId,
@@ -356,8 +356,10 @@ function RecipeBody({
 
   return (
     <article className="mx-auto flex w-full max-w-3xl flex-col gap-6">
-      <PageHeader
+      <RecipePageBar
         title={recipe.title}
+        backHref="/recipes"
+        backLabel="All recipes"
         actions={
           <>
             <Link
@@ -367,16 +369,7 @@ function RecipeBody({
               <Icon icon={Pencil} size={20} />
               Edit
             </Link>
-            <RecipeDeleteControl
-              recipeId={recipe.id}
-              recipeTitle={recipe.title}
-            />
-            <Link
-              href="/recipes"
-              className="inline-flex min-h-[44px] items-center text-foreground underline"
-            >
-              All recipes
-            </Link>
+            <RecipeDeleteMenu recipeId={recipe.id} recipeTitle={recipe.title} />
           </>
         }
       />

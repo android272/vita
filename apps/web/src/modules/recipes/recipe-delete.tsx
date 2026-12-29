@@ -1,44 +1,16 @@
 'use client';
 
-import { clearSessionDraft, Button, Dialog, Icon, Menu } from '@vita/ui';
-import { EllipsisVertical, Trash2 } from 'lucide-react';
+import { clearSessionDraft, Button, Dialog, Menu } from '@vita/ui';
+import { EllipsisVertical } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactElement } from 'react';
 import { useModules } from '../../components/modules-context';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { isRecipeDraftId } from './recipe-form-state';
 
-export function RecipeDeleteControl({
-  recipeId,
-  recipeTitle,
-  onDeleted,
-}: {
-  recipeId: string;
-  recipeTitle: string;
-  onDeleted?: () => void;
-}): ReactElement {
-  const dialog = useRecipeDeleteDialog({ recipeId, recipeTitle, onDeleted });
-
-  return (
-    <>
-      <Button
-        type="button"
-        variant="danger"
-        onClick={() => {
-          dialog.openDialog();
-        }}
-      >
-        <Icon icon={Trash2} size={20} />
-        Delete
-      </Button>
-      {dialog.dialog}
-    </>
-  );
-}
-
 /**
  * Three-dot recipe actions. The only item is Delete recipe, which opens
- * the same confirmation dialog as `RecipeDeleteControl`.
+ * the existing delete confirmation dialog.
  */
 export function RecipeDeleteMenu({
   recipeId,
