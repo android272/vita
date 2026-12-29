@@ -2,27 +2,27 @@
 
 import {
   Button,
+  FieldError,
   FormMarkerProvider,
   FormRequiredLegend,
   IconButton,
   Input,
-  PageHeader,
   SectionHeader,
   Select,
   Textarea,
 } from '@vita/ui';
 import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   useEffect,
+  useId,
   useRef,
   type FormEvent,
   type ReactElement,
-  type ReactNode,
 } from 'react';
-import { useUnsavedWork } from '../../components/unsaved-work';
+import { RecipeDeleteMenu } from './recipe-delete';
 import { RecipeFoodField } from './recipe-food-field';
+import { RecipePageBar } from './recipe-page-bar';
 import { expandUnicodeFractions } from './recipe-amount';
 import {
   applyIngredientChoice,
@@ -51,25 +51,20 @@ import {
 const fieldClassName =
   'mt-1 min-h-[44px] w-full rounded-lg border border-line bg-surface px-3 text-base text-foreground';
 
-const secondaryLinkClass =
-  'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-line bg-surface px-4 text-base font-medium text-foreground no-underline';
-
 export function RecipeForm({
   title,
   recipeId = null,
   values,
   errors,
   pending,
-  dirty,
   note,
   previewUrl,
   photoName,
   photoError,
   existingPhotoUrl,
-  extraActions,
   onChange,
   onSubmit,
-  onDiscard,
+  onDeleted,
   onPhotoFile,
   onRemovePhoto,
   onKeepPhoto,
@@ -79,16 +74,14 @@ export function RecipeForm({
   values: RecipeFormValues;
   errors: RecipeFormErrorMap;
   pending: boolean;
-  dirty: boolean;
   note: string | null;
   previewUrl: string | null;
   photoName: string | null;
   photoError?: string;
   existingPhotoUrl: string | null;
-  extraActions?: ReactNode;
   onChange: (values: RecipeFormValues) => void;
   onSubmit: () => void;
-  onDiscard: () => void;
+  onDeleted?: () => void;
   onPhotoFile: (file: File | null) => void;
   onRemovePhoto: () => void;
   onKeepPhoto: () => void;
@@ -97,6 +90,9 @@ export function RecipeForm({
     previewUrl === null && existingPhotoUrl !== null && !values.removePhoto;
   const showPreview = previewUrl !== null;
   const pendingFocusKey = useRef<string | null>(null);
+  const formErrorId = useId();
+  const backHref = recipeId === null ? '/recipes' : `/recipes/${recipeId}`;
+  const backLabel = recipeId === null ? 'All recipes' : 'Back to recipe';
 
   useEffect(() => {
     const key = pendingFocusKey.current;
@@ -131,16 +127,36 @@ export function RecipeForm({
       <form
         aria-label="Recipe form"
         aria-busy={pending}
-        className="mx-auto flex w-full max-w-3xl flex-col gap-6"
+        className="mx-auto flex w-full max-w-3xl flex-col gap-6 [&_:focus]:scroll-mt-20"
         noValidate
         onSubmit={submit}
       >
-        <PageHeader
+        <RecipePageBar
           title={title}
-          description="Save a household recipe. Quantities accept fractions such as 1 1/2."
-          error={errors.form}
-          actions={<LeaveLink href="/recipes">All recipes</LeaveLink>}
+          backHref={backHref}
+          backLabel={backLabel}
+          actions={
+            <>
+              <Button type="submit" pending={pending}>
+                Save
+              </Button>
+              {recipeId === null ? null : (
+                <RecipeDeleteMenu
+                  recipeId={recipeId}
+                  recipeTitle={values.title}
+                  disabled={pending}
+                  onDeleted={onDeleted}
+                />
+              )}
+            </>
+          }
         />
+        <p className="max-w-2xl leading-7 text-muted">
+          Save a household recipe. Quantities accept fractions such as 1 1/2.
+        </p>
+        {errors.form === undefined ? null : (
+          <FieldError id={formErrorId}>{errors.form}</FieldError>
+        )}
         <FormRequiredLegend />
         {note === null ? null : (
           <p role="status" className="text-muted">
@@ -763,20 +779,6 @@ export function RecipeForm({
             Add group
           </Button>
         </section>
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" pending={pending}>
-            Save recipe
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={pending || !dirty}
-            onClick={onDiscard}
-          >
-            Discard draft
-          </Button>
-          {extraActions}
-        </div>
       </form>
     </FormMarkerProvider>
   );
@@ -812,42 +814,6 @@ function SubRecipeLink({
         {label}
       </Link>
     </p>
-  );
-}
-
-function LeaveLink({
-  href,
-  children,
-}: {
-  href: string;
-  children: string;
-}): ReactElement {
-  const router = useRouter();
-  const unsaved = useUnsavedWork();
-  return (
-    <a
-      href={href}
-      className={secondaryLinkClass}
-      onClick={(event) => {
-        if (
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey ||
-          event.button !== 0
-        ) {
-          return;
-        }
-        event.preventDefault();
-        void unsaved.confirmLeave('navigate').then((allowed) => {
-          if (allowed) {
-            router.push(href);
-          }
-        });
-      }}
-    >
-      {children}
-    </a>
   );
 }
 

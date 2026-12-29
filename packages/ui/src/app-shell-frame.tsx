@@ -87,7 +87,7 @@ export function AppShellFrame({
       : null;
 
   return (
-    <div className="flex min-h-dvh w-full min-w-0 max-w-full flex-col overflow-x-hidden bg-background text-foreground">
+    <div className="flex min-h-dvh w-full min-w-0 max-w-full flex-col overflow-x-clip bg-background text-foreground">
       <a className="skip-link" href="#main">
         Skip to content
       </a>
