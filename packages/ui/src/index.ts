@@ -50,7 +50,11 @@ export type {
   FormMarkerProviderProps,
   FormProps,
 } from './form.js';
-export { inputClassName, textareaClassName } from './styles.js';
+export {
+  growingTextareaClassName,
+  inputClassName,
+  textareaClassName,
+} from './styles.js';
 export { Icon, ICON_SIZES, ICON_STROKE_WIDTH } from './icon.js';
 export type { IconProps, IconSize } from './icon.js';
 export { IconButton } from './icon-button.js';

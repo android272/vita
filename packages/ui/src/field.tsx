@@ -14,7 +14,11 @@ import { CircleAlert } from 'lucide-react';
 import { classes } from './classes.js';
 import { useFormMarkerMode } from './form.js';
 import { Icon } from './icon.js';
-import { inputClassName, textareaClassName } from './styles.js';
+import {
+  growingTextareaClassName,
+  inputClassName,
+  textareaClassName,
+} from './styles.js';
 
 const ALWAYS_RAISED_INPUT_TYPES = new Set([
   'date',
@@ -37,6 +41,11 @@ export interface FieldBindings {
 export interface FieldProps {
   id: string;
   label: string;
+  /**
+   * Extra accessible name text that stays hidden visually, such as a row
+   * number. The floating label still shows `label` only.
+   */
+  labelContext?: string;
   description?: string;
   error?: string;
   required?: boolean;
@@ -58,7 +67,8 @@ export function useFieldLabelRaised(): boolean {
 
 /**
  * Label, description, and error for one control.
- * The accessible name is the label. Required controls set `aria-required`.
+ * The accessible name is the label, plus any visually hidden `labelContext`.
+ * Required controls set `aria-required`.
  * Visual markers follow the nearest form marker mode and never use danger
  * color. The description and error sit below the field and are tied to the
  * control with `aria-describedby`. The label floats: it rests inside an
@@ -69,6 +79,7 @@ export function useFieldLabelRaised(): boolean {
 export function Field({
   id,
   label,
+  labelContext,
   description,
   error,
   required = false,
@@ -159,6 +170,9 @@ export function Field({
               className={floatingLabelClassName(raised, kind)}
             >
               {label}
+              {labelContext === undefined || labelContext === '' ? null : (
+                <span className="sr-only"> {labelContext}</span>
+              )}
               <FieldMarker required={required} mode={markerMode} />
             </label>
           </div>
@@ -202,6 +216,7 @@ export function FieldError({ id, children }: FieldErrorProps): ReactElement {
 export interface InputProps {
   id: string;
   label: string;
+  labelContext?: string;
   value: string;
   onChange: (value: string) => void;
   description?: string;
@@ -224,12 +239,13 @@ export interface InputProps {
  * Single-line text field. The parent owns the value.
  * Keyboard: the native input. Tab focuses it. Typing changes the value.
  * Empty is an empty string. `error` renders `FieldError` and sets `aria-invalid`.
- * The accessible name is the label. An example placeholder appears only
- * after the floating label has moved up.
+ * The accessible name is the label, plus any visually hidden `labelContext`.
+ * An example placeholder appears only after the floating label has moved up.
  */
 export function Input({
   id,
   label,
+  labelContext,
   value,
   onChange,
   description,
@@ -249,6 +265,7 @@ export function Input({
     <Field
       id={id}
       label={label}
+      labelContext={labelContext}
       description={description}
       error={error}
       required={required}
@@ -277,6 +294,7 @@ export function Input({
 export interface TextareaProps {
   id: string;
   label: string;
+  labelContext?: string;
   value: string;
   onChange: (value: string) => void;
   description?: string;
@@ -287,17 +305,22 @@ export interface TextareaProps {
   rows?: number;
   maxLength?: number;
   placeholder?: string;
+  /** Grow with the typed text instead of staying at the initial row count. */
+  autoGrow?: boolean;
 }
 
 /**
  * Multiline text. The parent owns the value.
  * Keyboard: Tab focuses it. Typing changes the value. Enter inserts a line break.
  * `error` renders `FieldError` and sets `aria-invalid`.
- * The accessible name is the label. This component does not write `localStorage`.
+ * The accessible name is the label, plus any visually hidden `labelContext`.
+ * `autoGrow` starts at `rows` and expands as the value grows.
+ * This component does not write `localStorage`.
  */
 export function Textarea({
   id,
   label,
+  labelContext,
   value,
   onChange,
   description,
@@ -308,11 +331,13 @@ export function Textarea({
   rows = 4,
   maxLength,
   placeholder,
+  autoGrow = false,
 }: TextareaProps): ReactElement {
   return (
     <Field
       id={id}
       label={label}
+      labelContext={labelContext}
       description={description}
       error={error}
       required={required}
@@ -328,6 +353,7 @@ export function Textarea({
           disabled={disabled}
           placeholder={placeholder}
           maxLength={maxLength}
+          autoGrow={autoGrow}
           onChange={onChange}
         />
       )}
@@ -396,6 +422,7 @@ function FloatingTextarea({
   disabled,
   placeholder,
   maxLength,
+  autoGrow,
   onChange,
 }: {
   field: FieldBindings;
@@ -405,11 +432,27 @@ function FloatingTextarea({
   disabled: boolean;
   placeholder?: string;
   maxLength?: number;
+  autoGrow: boolean;
   onChange: (value: string) => void;
 }): ReactElement {
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    if (!autoGrow) {
+      return;
+    }
+    const element = ref.current;
+    if (element === null) {
+      return;
+    }
+    element.style.height = 'auto';
+    element.style.height = `${element.scrollHeight}px`;
+  }, [autoGrow, rows, value]);
+
   return (
     <textarea
       {...field}
+      ref={ref}
       name={name}
       rows={rows}
       value={value}
@@ -417,7 +460,7 @@ function FloatingTextarea({
       placeholder={placeholder}
       maxLength={maxLength}
       data-vita-control=""
-      className={textareaClassName}
+      className={autoGrow ? growingTextareaClassName : textareaClassName}
       onChange={(event) => {
         onChange(event.target.value);
       }}

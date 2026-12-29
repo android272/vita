@@ -446,150 +446,165 @@ export function RecipeForm({
                 values.ingredients,
                 index,
               );
+              const rowContext = `for ingredient ${position}`;
               return (
                 <li
                   key={row.key}
                   aria-label={`Ingredient ${position}`}
                   className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3"
                 >
-                  <div className="flex flex-wrap gap-2">
-                    <IconButton
-                      label={`Move ingredient ${position} up`}
-                      icon={ChevronUp}
-                      disabled={pending || trailingBlank || index === 0}
-                      onClick={() => {
-                        change({
-                          ...values,
-                          ingredients: moveRecipeRow(
-                            values.ingredients,
-                            index,
-                            -1,
-                          ),
-                        });
-                      }}
-                    />
-                    <IconButton
-                      label={`Move ingredient ${position} down`}
-                      icon={ChevronDown}
-                      disabled={
-                        pending ||
-                        trailingBlank ||
-                        index >= lastMovableIngredient
-                      }
-                      onClick={() => {
-                        change({
-                          ...values,
-                          ingredients: moveRecipeRow(
-                            values.ingredients,
-                            index,
-                            1,
-                          ),
-                        });
-                      }}
-                    />
-                    <IconButton
-                      label={`Remove ingredient ${position}`}
-                      icon={Trash2}
-                      variant="danger"
-                      disabled={pending || trailingBlank}
-                      onClick={() => {
-                        change({
-                          ...values,
-                          ingredients: values.ingredients.filter(
-                            (item) => item.key !== row.key,
-                          ),
-                        });
-                      }}
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Input
-                      id={ingredientFieldId(row.key, 'quantity')}
-                      label={`Quantity for ingredient ${position}`}
-                      value={row.quantity}
+                  <FormMarkerProvider
+                    mode={trailingBlank ? 'none' : 'optional'}
+                  >
+                    <div className="flex flex-wrap gap-2">
+                      <IconButton
+                        label={`Move ingredient ${position} up`}
+                        icon={ChevronUp}
+                        disabled={pending || trailingBlank || index === 0}
+                        onClick={() => {
+                          change({
+                            ...values,
+                            ingredients: moveRecipeRow(
+                              values.ingredients,
+                              index,
+                              -1,
+                            ),
+                          });
+                        }}
+                      />
+                      <IconButton
+                        label={`Move ingredient ${position} down`}
+                        icon={ChevronDown}
+                        disabled={
+                          pending ||
+                          trailingBlank ||
+                          index >= lastMovableIngredient
+                        }
+                        onClick={() => {
+                          change({
+                            ...values,
+                            ingredients: moveRecipeRow(
+                              values.ingredients,
+                              index,
+                              1,
+                            ),
+                          });
+                        }}
+                      />
+                      <IconButton
+                        label={`Remove ingredient ${position}`}
+                        icon={Trash2}
+                        variant="danger"
+                        disabled={pending || trailingBlank}
+                        onClick={() => {
+                          change({
+                            ...values,
+                            ingredients: values.ingredients.filter(
+                              (item) => item.key !== row.key,
+                            ),
+                          });
+                        }}
+                      />
+                    </div>
+                    <RecipeFoodField
+                      id={ingredientFieldId(row.key, 'name')}
+                      label="Ingredient"
+                      labelContext={`${position}`}
+                      name={row.name}
+                      foodId={row.foodId}
+                      subRecipeId={row.subRecipeId}
+                      excludeRecipeId={recipeId}
+                      error={fieldErrors?.name}
                       required={!trailingBlank}
-                      disabled={pending}
-                      error={fieldErrors?.quantity}
-                      description="1 1/2, 3/4, 0.5, or 2."
-                      onChange={(quantity) => {
-                        const ascii = expandUnicodeFractions(quantity);
+                      onChange={(next) => {
                         change({
                           ...values,
                           ingredients: values.ingredients.map((item) =>
                             item.key === row.key && !isHeadingRow(item)
-                              ? { ...item, quantity: ascii }
+                              ? applyIngredientChoice(item, next)
                               : item,
                           ),
                         });
                       }}
                     />
-                    <Select
-                      id={ingredientFieldId(row.key, 'unit')}
-                      label={`Unit for ingredient ${position}`}
-                      value={row.unit}
-                      required={!trailingBlank}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="min-w-0">
+                        <Input
+                          id={ingredientFieldId(row.key, 'quantity')}
+                          label="Quantity"
+                          labelContext={rowContext}
+                          value={row.quantity}
+                          required={!trailingBlank}
+                          disabled={pending}
+                          error={fieldErrors?.quantity}
+                          placeholder="1 1/2"
+                          onChange={(quantity) => {
+                            const ascii = expandUnicodeFractions(quantity);
+                            change({
+                              ...values,
+                              ingredients: values.ingredients.map((item) =>
+                                item.key === row.key && !isHeadingRow(item)
+                                  ? { ...item, quantity: ascii }
+                                  : item,
+                              ),
+                            });
+                          }}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <Select
+                          id={ingredientFieldId(row.key, 'unit')}
+                          label="Unit"
+                          labelContext={rowContext}
+                          value={row.unit}
+                          required={!trailingBlank}
+                          disabled={pending}
+                          error={fieldErrors?.unit}
+                          placeholder="Choose a unit"
+                          options={unitOptionsFor(
+                            row.unit,
+                            row.subRecipeId !== null,
+                          )}
+                          description={
+                            row.subRecipeId === null
+                              ? undefined
+                              : 'Use batches or servings of the linked recipe.'
+                          }
+                          onChange={(unit) => {
+                            change({
+                              ...values,
+                              ingredients: values.ingredients.map((item) =>
+                                item.key === row.key && !isHeadingRow(item)
+                                  ? { ...item, unit }
+                                  : item,
+                              ),
+                            });
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <SubRecipeLink row={row} />
+                    <Textarea
+                      id={ingredientFieldId(row.key, 'note')}
+                      label="Note"
+                      labelContext={rowContext}
+                      value={row.note}
                       disabled={pending}
-                      error={fieldErrors?.unit}
-                      placeholder="Choose a unit"
-                      options={unitOptionsFor(
-                        row.unit,
-                        row.subRecipeId !== null,
-                      )}
-                      description={
-                        row.subRecipeId === null
-                          ? undefined
-                          : 'Use batches or servings of the linked recipe.'
-                      }
-                      onChange={(unit) => {
+                      error={fieldErrors?.note}
+                      rows={2}
+                      autoGrow
+                      onChange={(noteText) => {
                         change({
                           ...values,
                           ingredients: values.ingredients.map((item) =>
                             item.key === row.key && !isHeadingRow(item)
-                              ? { ...item, unit }
+                              ? { ...item, note: noteText }
                               : item,
                           ),
                         });
                       }}
                     />
-                  </div>
-                  <RecipeFoodField
-                    id={ingredientFieldId(row.key, 'name')}
-                    label={`Ingredient ${position}`}
-                    name={row.name}
-                    foodId={row.foodId}
-                    subRecipeId={row.subRecipeId}
-                    excludeRecipeId={recipeId}
-                    error={fieldErrors?.name}
-                    required={!trailingBlank}
-                    onChange={(next) => {
-                      change({
-                        ...values,
-                        ingredients: values.ingredients.map((item) =>
-                          item.key === row.key && !isHeadingRow(item)
-                            ? applyIngredientChoice(item, next)
-                            : item,
-                        ),
-                      });
-                    }}
-                  />
-                  <SubRecipeLink row={row} />
-                  <Input
-                    id={ingredientFieldId(row.key, 'note')}
-                    label={`Note for ingredient ${position}`}
-                    value={row.note}
-                    disabled={pending}
-                    error={fieldErrors?.note}
-                    onChange={(noteText) => {
-                      change({
-                        ...values,
-                        ingredients: values.ingredients.map((item) =>
-                          item.key === row.key && !isHeadingRow(item)
-                            ? { ...item, note: noteText }
-                            : item,
-                        ),
-                      });
-                    }}
-                  />
+                  </FormMarkerProvider>
                 </li>
               );
             })}

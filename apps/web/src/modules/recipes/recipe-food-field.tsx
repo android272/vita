@@ -20,6 +20,7 @@ type IngredientHit =
 export function RecipeFoodField({
   id,
   label,
+  labelContext,
   name,
   foodId,
   subRecipeId,
@@ -30,6 +31,7 @@ export function RecipeFoodField({
 }: {
   id: string;
   label: string;
+  labelContext?: string;
   name: string;
   foodId: string | null;
   subRecipeId: string | null;
@@ -217,6 +219,7 @@ export function RecipeFoodField({
       <Field
         id={id}
         label={label}
+        labelContext={labelContext}
         error={error}
         required={required}
         filled={name !== ''}
