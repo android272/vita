@@ -4,7 +4,11 @@ import { useId, useRef, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './button.js';
 import { FieldError } from './field.js';
-import { dialogBackdropClassName, dialogPanelClassName } from './styles.js';
+import {
+  dialogActionsClassName,
+  dialogBackdropClassName,
+  dialogPanelClassName,
+} from './styles.js';
 import { useModal, useMounted } from './use-modal.js';
 
 export interface DialogProps {
@@ -15,13 +19,23 @@ export interface DialogProps {
   children?: ReactNode;
   /** Recoverable problem inside the dialog. Shown as an alert. */
   error?: string;
+  /**
+   * Buttons placed after Cancel in the action row. Use this for the primary
+   * or destructive action, including a submit button for a form in the dialog.
+   */
+  actions?: ReactNode;
+  /**
+   * Replaces the default Cancel-plus-actions row. Use when the dialog needs
+   * a different set of buttons.
+   */
+  actionRow?: ReactNode;
 }
 
 /**
  * Short decision in a modal. Do not put a long editor here; use a page.
  * Keyboard: focus moves into the dialog, Tab stays inside, and Escape calls
- * `onClose`. Focus returns to the control that opened it. The Close button
- * and the backdrop also call `onClose`.
+ * `onClose`. Focus returns to the control that opened it. Cancel and the
+ * backdrop also call `onClose`. Neither confirms the action.
  * The accessible name is the title. The overlay does not clear form state
  * and does not write `localStorage`.
  */
@@ -32,6 +46,8 @@ export function Dialog({
   onClose,
   children,
   error,
+  actions,
+  actionRow,
 }: DialogProps): ReactElement | null {
   const titleId = useId();
   const descriptionId = useId();
@@ -82,16 +98,25 @@ export function Dialog({
           <FieldError id={errorId}>{error}</FieldError>
         )}
         {children === undefined ? (
-          <p role="status" className="mt-4 text-muted">
-            Nothing to show.
-          </p>
+          description === undefined && error === undefined ? (
+            <p role="status" className="mt-4 text-muted">
+              Nothing to show.
+            </p>
+          ) : null
         ) : (
           <div className="mt-4">{children}</div>
         )}
-        <div className="mt-4 flex justify-end">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Close
-          </Button>
+        <div className={dialogActionsClassName}>
+          {actionRow === undefined ? (
+            <>
+              <Button type="button" variant="secondary" onClick={onClose}>
+                Cancel
+              </Button>
+              {actions}
+            </>
+          ) : (
+            actionRow
+          )}
         </div>
       </div>
     </div>,

@@ -573,8 +573,7 @@ export function FoodLogScreen({
           }
         }}
         error={deleteError}
-      >
-        <div className="flex flex-wrap gap-2">
+        actions={
           <Button
             type="button"
             variant="danger"
@@ -585,18 +584,8 @@ export function FoodLogScreen({
           >
             Delete entry
           </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={deletePending}
-            onClick={() => {
-              setDeleteEntry(null);
-            }}
-          >
-            Cancel
-          </Button>
-        </div>
-      </Dialog>
+        }
+      />
     </div>
   );
 }

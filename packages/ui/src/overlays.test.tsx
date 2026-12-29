@@ -1,9 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { useState, type ReactElement } from 'react';
+import { useState, type FormEvent, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Button } from './button.js';
 import { Dialog } from './dialog.js';
+import { Form } from './form.js';
+import { Input } from './field.js';
 import { Sheet } from './sheet.js';
 import { Toast, ToastRegion } from './toast.js';
 
@@ -20,15 +22,15 @@ describe('Dialog', () => {
 
     await user.tab();
     expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'Keep' }),
+      screen.getByRole('button', { name: 'Cancel' }),
     );
     await user.tab();
     expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'Close' }),
+      screen.getByRole('button', { name: 'Delete oats' }),
     );
     await user.tab();
     expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'Keep' }),
+      screen.getByRole('button', { name: 'Cancel' }),
     );
 
     await user.keyboard('{Escape}');
@@ -36,6 +38,88 @@ describe('Dialog', () => {
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'Open dialog' }),
     );
+  });
+
+  it('centers the panel and keeps Cancel before the main action', async () => {
+    render(<DialogHarness startOpen />);
+    const dialog = await screen.findByRole('dialog', { name: 'Delete oats' });
+    const backdrop = dialog.parentElement;
+    expect(backdrop?.className).toContain('items-center');
+    expect(backdrop?.className).toContain('justify-center');
+    expect(backdrop?.className).toContain('p-4');
+    expect(backdrop?.className).not.toContain('items-end');
+    expect(dialog.className).toContain('overflow-y-auto');
+    expect(dialog.className).toContain('max-h-[calc(100dvh-2rem)]');
+
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Open dialog',
+      'Cancel',
+      'Delete oats',
+    ]);
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    expect(screen.queryByText('Nothing to show.')).toBeNull();
+  });
+
+  it('dismisses from Cancel and the backdrop without confirming', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(<DialogHarness startOpen onConfirm={onConfirm} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Open dialog' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete oats' });
+    const backdrop = dialog.parentElement;
+    expect(backdrop).toBeTruthy();
+    fireEvent.mouseDown(backdrop as HTMLElement);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('lets a caller replace the action row', async () => {
+    const user = userEvent.setup();
+    const onStay = vi.fn();
+    render(
+      <Dialog
+        open
+        title="Save changes?"
+        onClose={onStay}
+        actionRow={
+          <>
+            <Button type="button" variant="secondary" onClick={onStay}>
+              Stay
+            </Button>
+            <Button type="button">Save</Button>
+          </>
+        }
+      >
+        <p>You have unsaved changes.</p>
+      </Dialog>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Stay' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    expect(onStay).toHaveBeenCalledOnce();
+  });
+
+  it('submits a form from the action button and from Enter', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<FormDialogHarness onSubmit={onSubmit} />);
+
+    const name = await screen.findByRole('textbox', { name: /List name/ });
+    await user.click(screen.getByRole('button', { name: 'Create list' }));
+    expect(onSubmit).toHaveBeenCalledOnce();
+
+    onSubmit.mockClear();
+    await user.click(name);
+    await user.keyboard('{Enter}');
+    expect(onSubmit).toHaveBeenCalledOnce();
   });
 
   it('shows an empty dialog', async () => {
@@ -49,6 +133,7 @@ describe('Dialog', () => {
     expect(screen.getByRole('status').textContent).toContain(
       'Nothing to show.',
     );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     await user.keyboard('{Escape}');
   });
 });
@@ -111,8 +196,14 @@ describe('Toast', () => {
   });
 });
 
-function DialogHarness(): ReactElement {
-  const [open, setOpen] = useState(false);
+function DialogHarness({
+  startOpen = false,
+  onConfirm,
+}: {
+  startOpen?: boolean;
+  onConfirm?: () => void;
+}): ReactElement {
+  const [open, setOpen] = useState(startOpen);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>
@@ -124,16 +215,56 @@ function DialogHarness(): ReactElement {
         description="This removes the recipe."
         error="The recipe is in a meal plan."
         onClose={() => setOpen(false)}
-      >
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => setOpen(false)}
-        >
-          Keep
-        </Button>
-      </Dialog>
+        actions={
+          <Button
+            type="button"
+            variant="danger"
+            onClick={() => {
+              onConfirm?.();
+              setOpen(false);
+            }}
+          >
+            Delete oats
+          </Button>
+        }
+      />
     </>
+  );
+}
+
+function FormDialogHarness({
+  onSubmit,
+}: {
+  onSubmit: () => void;
+}): ReactElement {
+  return (
+    <Dialog
+      open
+      title="New shopping list"
+      onClose={() => undefined}
+      actions={
+        <Button type="submit" form="dialog-form-test">
+          Create list
+        </Button>
+      }
+    >
+      <Form
+        id="dialog-form-test"
+        markerMode="none"
+        onSubmit={(event: FormEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <Input
+          id="dialog-form-name"
+          label="List name"
+          value="Pharmacy"
+          required
+          onChange={() => undefined}
+        />
+      </Form>
+    </Dialog>
   );
 }
 

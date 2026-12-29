@@ -145,6 +145,8 @@ Dirty forms participate in the unsaved-work prompt from [UX.md](UX.md). Draft pe
 
 Dialogs are for short decisions. Sheets are for secondary context. Full pages are for long editing.
 
+`Dialog` is centered on every screen size, with margin around the panel. The panel scrolls when its content is taller than the screen. Actions sit in one row at the bottom, aligned to the right: Cancel first, then the primary or destructive action. Callers pass those buttons as `actions`, including a submit button for a form in the dialog. `actionRow` replaces that row when the dialog needs different buttons. Escape, the backdrop, and Cancel call `onClose` and do not confirm.
+
 Overlays move focus in, restore it on close, close on Escape when that cannot discard work silently, and block the page behind them when they are modal. On a phone they fit the viewport. Destructive buttons say what will be deleted.
 
 ## 8. Widgets

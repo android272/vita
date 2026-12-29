@@ -376,6 +376,11 @@ describe('food log screen', () => {
     await user.click(screen.getByRole('button', { name: 'Actions for Toast' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete entry' });
+    expect(
+      within(dialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Cancel', 'Delete entry']);
     await user.click(
       within(dialog).getByRole('button', { name: 'Delete entry' }),
     );

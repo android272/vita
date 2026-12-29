@@ -2,7 +2,7 @@
 
 import type { ApiClient, ShoppingListResponse } from '@vita/core';
 import { Button, Dialog, Form, Input, Select, Switch } from '@vita/ui';
-import { useState, type FormEvent, type ReactElement } from 'react';
+import { useId, useState, type FormEvent, type ReactElement } from 'react';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { addUtcDays, utcToday } from './shopping-display';
 
@@ -30,6 +30,7 @@ export function ShoppingGenerateDialog({
   const [subtractPantry, setSubtractPantry] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
+  const formId = useId();
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -74,9 +75,17 @@ export function ShoppingGenerateDialog({
       description="Choose the dates, the list, and whether to subtract pantry stock."
       error={error}
       onClose={onClose}
+      actions={
+        mealPlanningEnabled ? (
+          <Button type="submit" form={formId} pending={pending}>
+            Generate list
+          </Button>
+        ) : undefined
+      }
     >
       {mealPlanningEnabled ? (
         <Form
+          id={formId}
           markerMode="optional"
           className="flex flex-col gap-4"
           onSubmit={(event) => void submit(event)}
@@ -120,9 +129,6 @@ export function ShoppingGenerateDialog({
             }
             onChange={setSubtractPantry}
           />
-          <Button type="submit" pending={pending} className="w-full">
-            Generate list
-          </Button>
         </Form>
       ) : (
         <p>

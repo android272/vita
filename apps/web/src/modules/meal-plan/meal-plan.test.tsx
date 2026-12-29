@@ -421,6 +421,12 @@ describe('meal plan calendar', () => {
     );
     await user.click(await screen.findByRole('menuitem', { name: 'Move' }));
     const moveDialog = await screen.findByRole('dialog', { name: 'Move meal' });
+    expect(
+      within(moveDialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+        .slice(-2),
+    ).toEqual(['Cancel', 'Move meal']);
     await user.click(within(moveDialog).getByRole('button', { name: 'Day' }));
     await user.click(
       await screen.findByRole('option', { name: formatDayLabel(WEDNESDAY) }),
@@ -439,6 +445,14 @@ describe('meal plan calendar', () => {
       screen.getByRole('button', { name: 'Actions for Weeknight chili' }),
     );
     await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+    const removeDialog = await screen.findByRole('dialog', {
+      name: 'Remove meal',
+    });
+    expect(
+      within(removeDialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Cancel', 'Remove meal']);
     await user.click(screen.getByRole('button', { name: 'Remove meal' }));
     await waitFor(() => {
       expect(api.deleteMealPlanEntry).toHaveBeenCalled();

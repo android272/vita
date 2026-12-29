@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import {
   ApiClientError,
@@ -1120,10 +1120,16 @@ describe('recipe detail', () => {
     await user.click(screen.getByRole('button', { name: 'Recipe actions' }));
     await user.click(screen.getByRole('menuitem', { name: 'Delete recipe' }));
     expect(deleteRecipe).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Delete this recipe?',
+    });
+    expect(dialog.textContent).toContain('Weeknight chili');
     expect(
-      await screen.findByRole('dialog', { name: 'Delete this recipe?' }),
-    ).toBeTruthy();
-    expect(screen.getByRole('dialog').textContent).toContain('Weeknight chili');
+      within(dialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Cancel', 'Delete recipe']);
+    expect(within(dialog).queryByText('Nothing to show.')).toBeNull();
     await user.keyboard('{Escape}');
     expect(deleteRecipe).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
