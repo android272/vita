@@ -1129,6 +1129,7 @@ describe('recipe detail', () => {
         .getAllByRole('button')
         .map((button) => button.textContent),
     ).toEqual(['Cancel', 'Delete recipe']);
+    expect(within(dialog).queryByText('Nothing to show.')).toBeNull();
     await user.keyboard('{Escape}');
     expect(deleteRecipe).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();

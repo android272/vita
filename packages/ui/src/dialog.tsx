@@ -98,9 +98,11 @@ export function Dialog({
           <FieldError id={errorId}>{error}</FieldError>
         )}
         {children === undefined ? (
-          <p role="status" className="mt-4 text-muted">
-            Nothing to show.
-          </p>
+          description === undefined && error === undefined ? (
+            <p role="status" className="mt-4 text-muted">
+              Nothing to show.
+            </p>
+          ) : null
         ) : (
           <div className="mt-4">{children}</div>
         )}

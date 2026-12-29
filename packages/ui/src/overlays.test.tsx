@@ -58,6 +58,7 @@ describe('Dialog', () => {
       'Delete oats',
     ]);
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    expect(screen.queryByText('Nothing to show.')).toBeNull();
   });
 
   it('dismisses from Cancel and the backdrop without confirming', async () => {
