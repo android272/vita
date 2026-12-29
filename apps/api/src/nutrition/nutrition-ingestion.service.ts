@@ -5,6 +5,7 @@ import { hasControlCharacter } from '../repository/plain-text.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
 import { insertUsdaStaging, writeUsdaPlan } from './nutrition-write.js';
 import { parseUsdaFiles, type UsdaStagingRows } from './usda-layout.js';
+import { withUsdaStagingLoadLock } from './usda-staging-lock.js';
 import {
   buildUsdaTranslationPlan,
   type UsdaTranslationPlan,
@@ -24,6 +25,11 @@ export interface LoadUsdaStagingInput {
    * and food_category.csv. branded_food.csv is optional.
    */
   files: Readonly<Record<string, string>>;
+  /**
+   * Default false. Recorded on the import so a later bulk import can leave
+   * staging in place after a failure when the operator asked to inspect it.
+   */
+  keepStaging?: boolean;
 }
 
 export interface TranslateUsdaOptions {
@@ -90,18 +96,29 @@ export class NutritionIngestionService {
         datasetVersion,
         loadedAt: new Date(),
         translationStatus: 'LOADING',
+        keepStaging: input.keepStaging === true,
       },
     });
     try {
-      await insertUsdaStaging(this.prisma, created.id, rows);
-      const saved = await this.prisma.nutritionImport.update({
-        where: { id: created.id },
-        data: {
-          translationStatus: 'LOADED',
-          loadedAt: new Date(),
-        },
+      return await withUsdaStagingLoadLock(created.id, async () => {
+        const current = await this.prisma.nutritionImport.findUnique({
+          where: { id: created.id },
+        });
+        if (current === null || current.translationStatus !== 'LOADING') {
+          throw new NutritionIngestionError(
+            `Nutrition import ${created.id} staging load was interrupted.`,
+          );
+        }
+        await insertUsdaStaging(this.prisma, created.id, rows);
+        const saved = await this.prisma.nutritionImport.update({
+          where: { id: created.id },
+          data: {
+            translationStatus: 'LOADED',
+            loadedAt: new Date(),
+          },
+        });
+        return toImportRecord(saved);
       });
-      return toImportRecord(saved);
     } catch (error: unknown) {
       await discardIncompleteLoad(this.prisma, created.id, error);
       throw error;
