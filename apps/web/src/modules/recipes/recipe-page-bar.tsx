@@ -3,7 +3,12 @@
 import { Icon } from '@vita/ui';
 import { ArrowLeft } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import type { ReactElement, ReactNode } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { useUnsavedWork } from '../../components/unsaved-work';
 
 const backLinkClassName =
@@ -52,6 +57,10 @@ export function RecipeBackLink({
 }): ReactElement {
   const router = useRouter();
   const unsaved = useUnsavedWork();
+  const hrefRef = useRef(href);
+  useLayoutEffect(() => {
+    hrefRef.current = href;
+  }, [href]);
   return (
     <a
       href={href}
@@ -70,7 +79,7 @@ export function RecipeBackLink({
         event.preventDefault();
         void unsaved.confirmLeave('navigate').then((allowed) => {
           if (allowed) {
-            router.push(href);
+            router.push(hrefRef.current);
           }
         });
       }}

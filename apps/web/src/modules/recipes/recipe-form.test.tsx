@@ -786,9 +786,7 @@ describe('recipe form', () => {
     expect(persistent.length).toBe(0);
 
     await user.click(screen.getByRole('link', { name: 'All recipes' }));
-    await user.click(
-      await screen.findByRole('button', { name: 'Discard unsaved work' }),
-    );
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
     await waitFor(() => {
       expect(sessionStorage.getItem('vita.draft.recipes.new')).toBeNull();
     });
@@ -1299,7 +1297,17 @@ describe('recipe form', () => {
     );
     await user.click(screen.getByRole('link', { name: 'All recipes' }));
     expect(
-      await screen.findByRole('dialog', { name: 'Discard unsaved work?' }),
+      await screen.findByRole('dialog', { name: 'Save changes?' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        'You have unsaved changes. Do you want to save them before leaving?',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stay' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }),
     ).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Stay' }));
     expect(navigation.push).not.toHaveBeenCalled();
@@ -1309,10 +1317,87 @@ describe('recipe form', () => {
     ).toBe('Soup');
 
     await user.click(screen.getByRole('link', { name: 'All recipes' }));
-    await user.click(
-      await screen.findByRole('button', { name: 'Discard unsaved work' }),
-    );
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
     expect(navigation.push).toHaveBeenCalledWith('/recipes');
+  });
+
+  it('saves a new recipe from the dialog and opens its preview after back', async () => {
+    const user = userEvent.setup();
+    const createRecipe = vi.fn(async () =>
+      recipe({ title: 'Soup', servings: '2', photo: null }),
+    );
+    renderEditor(<RecipeCreateScreen />, stubApiClient({ createRecipe }));
+
+    await user.type(
+      await screen.findByRole('textbox', { name: /Title/ }),
+      'Soup',
+    );
+    await user.type(screen.getByRole('textbox', { name: /Servings/ }), '2');
+    await user.click(screen.getByRole('link', { name: 'All recipes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(createRecipe).toHaveBeenCalledOnce();
+    });
+    expect(navigation.push).toHaveBeenCalledWith(`/recipes/${RECIPE_ID}`);
+    expect(navigation.push).not.toHaveBeenCalledWith('/recipes');
+  });
+
+  it('keeps the editor open when saving from the dialog is invalid', async () => {
+    const user = userEvent.setup();
+    const createRecipe = vi.fn();
+    renderEditor(<RecipeCreateScreen />, stubApiClient({ createRecipe }));
+
+    await user.type(
+      await screen.findByRole('textbox', { name: /Title/ }),
+      'Soup',
+    );
+    await user.click(screen.getByRole('link', { name: 'All recipes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'Save changes?' }),
+      ).toBeNull();
+    });
+    expect(screen.getByText('Servings is required.')).toBeTruthy();
+    expect(createRecipe).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(
+      (screen.getByRole('textbox', { name: /Title/ }) as HTMLInputElement)
+        .value,
+    ).toBe('Soup');
+  });
+
+  it('keeps the editor open when saving from the dialog fails', async () => {
+    const user = userEvent.setup();
+    const createRecipe = vi.fn(async () => {
+      throw new ApiClientError('POST /recipes failed (503).', {
+        status: 503,
+        url: 'http://127.0.0.1:3001/recipes',
+      });
+    });
+    renderEditor(<RecipeCreateScreen />, stubApiClient({ createRecipe }));
+
+    await user.type(
+      await screen.findByRole('textbox', { name: /Title/ }),
+      'Soup',
+    );
+    await user.type(screen.getByRole('textbox', { name: /Servings/ }), '2');
+    await user.click(screen.getByRole('link', { name: 'All recipes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'Save changes?' }),
+      ).toBeNull();
+    });
+    expect(screen.getByText('Could not save this recipe.')).toBeTruthy();
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(
+      (screen.getByRole('textbox', { name: /Title/ }) as HTMLInputElement)
+        .value,
+    ).toBe('Soup');
   });
 
   it('focuses the first invalid field after a failed save', async () => {

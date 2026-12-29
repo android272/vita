@@ -1,70 +1,77 @@
+'use client';
+
 import type { ReactElement } from 'react';
-import { Overlay } from './overlay.js';
+import { Button } from './button.js';
+import { Dialog } from './dialog.js';
 
 export type UnsavedWorkReason = 'switch' | 'close' | 'navigate';
 
 export interface UnsavedWorkDialogProps {
   open: boolean;
-  reason: UnsavedWorkReason;
+  /** When true, the action row includes Save. */
+  canSave?: boolean;
+  /** True while the save handler is running. */
+  pending?: boolean;
   onStay: () => void;
   onDiscard: () => void;
+  onSave?: () => void;
 }
 
-const COPY: Record<
-  UnsavedWorkReason,
-  { title: string; message: string; discard: string }
-> = {
-  switch: {
-    title: 'Discard unsaved work and switch apps?',
-    message:
-      'This module has changes that are not saved. Stay here, or discard them and switch.',
-    discard: 'Discard and switch',
-  },
-  close: {
-    title: 'Close this workspace?',
-    message:
-      'Closing a workspace is not the same as switching apps. Unsaved changes in this module will be discarded.',
-    discard: 'Close workspace',
-  },
-  navigate: {
-    title: 'Discard unsaved work?',
-    message:
-      'You have changes that are not saved. Stay on this page, or discard them and continue.',
-    discard: 'Discard unsaved work',
-  },
-};
+const SAVE_DESCRIPTION =
+  'You have unsaved changes. Do you want to save them before leaving?';
+const DISCARD_DESCRIPTION =
+  'You have unsaved changes. Do you want to discard them before leaving?';
 
 /**
- * Asks before the shell discards unsaved work.
- * Escape stays. It does not discard.
+ * Asks before leaving unsaved work. Built on the centered Dialog.
+ * Escape and the backdrop stay. Initial focus is Stay so Enter does not
+ * discard or save. There is no separate Close or Cancel button.
  */
 export function UnsavedWorkDialog({
   open,
-  reason,
+  canSave = false,
+  pending = false,
   onStay,
   onDiscard,
+  onSave,
 }: UnsavedWorkDialogProps): ReactElement | null {
-  const copy = COPY[reason];
+  const showSave = canSave && onSave !== undefined;
   return (
-    <Overlay open={open} title={copy.title} onClose={onStay} closeOnEscape>
-      <p>{copy.message}</p>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          data-autofocus
-          className="inline-flex min-h-12 items-center rounded-lg bg-foreground px-4 font-medium text-background"
-          onClick={onStay}
-        >
-          Stay
-        </button>
-        <button
-          type="button"
-          className="inline-flex min-h-12 items-center rounded-lg border border-line px-4"
-          onClick={onDiscard}
-        >
-          {copy.discard}
-        </button>
-      </div>
-    </Overlay>
+    <Dialog
+      open={open}
+      title="Save changes?"
+      description={showSave ? SAVE_DESCRIPTION : DISCARD_DESCRIPTION}
+      onClose={() => {
+        if (!pending) {
+          onStay();
+        }
+      }}
+      actionRow={
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pending}
+            onClick={onDiscard}
+          >
+            Discard
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            data-autofocus=""
+            disabled={pending}
+            onClick={onStay}
+          >
+            Stay
+          </Button>
+          {showSave ? (
+            <Button type="button" pending={pending} onClick={onSave}>
+              Save
+            </Button>
+          ) : null}
+        </>
+      }
+    />
   );
 }
