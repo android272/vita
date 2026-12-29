@@ -25,7 +25,7 @@ export interface NutritionImportSummary {
   source: 'USDA_FDC';
   datasetVersion: string;
   loadedAt: string;
-  translationStatus: 'LOADED' | 'SUCCEEDED' | 'FAILED';
+  translationStatus: 'LOADING' | 'LOADED' | 'SUCCEEDED' | 'FAILED';
   translatedAt: string | null;
   errorMessage: string | null;
   stagingPurgedAt: string | null;

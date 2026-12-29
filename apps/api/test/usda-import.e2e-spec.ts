@@ -6,7 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { NutritionIngestionService } from '../src/nutrition/nutrition-ingestion.service.js';
 import { UsdaBulkImportService } from '../src/nutrition/usda-bulk-import.service.js';
-import { usdaFixtureBadAmount } from '../src/nutrition/usda-fixture.js';
+import { usdaWriteChunkSize } from '../src/nutrition/nutrition-write.js';
+import {
+  usdaFixtureBadAmount,
+  usdaFixtureManyFoods,
+} from '../src/nutrition/usda-fixture.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -23,6 +27,8 @@ const VERSION = 'FoodData Central fixture bulk';
 const KEEP_VERSION = 'FoodData Central fixture keep staging';
 const BRANDED_VERSION = 'FoodData Central fixture include branded';
 const FAIL_VERSION = 'FoodData Central fixture bad bulk';
+const BATCH_VERSION = 'FoodData Central fixture batched bulk';
+const BATCH_FOOD_COUNT = usdaWriteChunkSize(12) + 1;
 const SOURCE_IDS = [
   '321358',
   '167512',
@@ -292,6 +298,50 @@ describe('USDA bulk import', () => {
     }
   });
 
+  it('imports and purges more staging rows than one write batch', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'usda-batch-'));
+    temps.push(directory);
+    const files = usdaFixtureManyFoods(BATCH_FOOD_COUNT);
+    for (const [name, text] of Object.entries(files)) {
+      await writeFile(join(directory, name), text);
+    }
+    const first = await imports.importFromPath({
+      path: directory,
+      datasetVersion: BATCH_VERSION,
+      includeBranded: false,
+      keepStaging: false,
+      requireImportRoot: false,
+    });
+    expect(first.datasets[0]?.foodCount).toBe(BATCH_FOOD_COUNT);
+    expect(first.datasets[0]?.stagingPurgedAt).toEqual(expect.any(String));
+    expect(first.datasets[0]?.stagingRowCount ?? 0).toBeGreaterThan(
+      BATCH_FOOD_COUNT,
+    );
+    const firstId = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9100001' } },
+    });
+    const second = await imports.importFromPath({
+      path: directory,
+      datasetVersion: BATCH_VERSION,
+      includeBranded: false,
+      keepStaging: false,
+      requireImportRoot: false,
+    });
+    expect(second.datasets[0]?.foodCount).toBe(BATCH_FOOD_COUNT);
+    const again = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9100001' } },
+    });
+    expect(again.id).toBe(firstId.id);
+    expect(
+      await prisma.food.count({
+        where: {
+          source: 'USDA_FDC',
+          sourceId: { gte: '9100001', lte: '9199999' },
+        },
+      }),
+    ).toBe(BATCH_FOOD_COUNT);
+  });
+
   it('refuses an API import when USDA_IMPORT_ROOT is unset', async () => {
     delete process.env.USDA_IMPORT_ROOT;
     await expect(
@@ -349,7 +399,13 @@ async function stagingCount(
 
 async function removeRows(prisma: PrismaService): Promise<void> {
   await prisma.food.deleteMany({
-    where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
+    where: {
+      source: 'USDA_FDC',
+      OR: [
+        { sourceId: { in: SOURCE_IDS } },
+        { sourceId: { gte: '9100001', lte: '9199999' } },
+      ],
+    },
   });
   await prisma.nutrient.deleteMany({
     where: { code: { in: ['203', '205', '208', 'calories', 'protein'] } },

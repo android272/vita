@@ -563,9 +563,11 @@ enum NutritionImportSource {
 }
 
 /// Latest translation attempt for one loaded dataset.
+/// LOADING means staging is still being written and must not be translated.
 /// LOADED means staging is stored and translation has not run yet.
 /// translatedAt stays at the last success when a later attempt fails.
 enum NutritionImportStatus {
+  LOADING
   LOADED
   SUCCEEDED
   FAILED

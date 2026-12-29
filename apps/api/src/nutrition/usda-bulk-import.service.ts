@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { basename } from 'node:path';
-import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import { deleteUsdaStagingRows } from './nutrition-write.js';
 import {
   NutritionIngestionService,
   readNutritionImportId,
@@ -17,8 +17,6 @@ import {
 } from './usda-files.js';
 import { readUsdaImportRoot, resolveUsdaImportDirectory } from './usda-path.js';
 import { importPhaseProgress } from './usda-progress.js';
-
-const PURGE_TIMEOUT_MS = 120_000;
 
 export interface UsdaBulkImportRequest {
   path: string;
@@ -81,7 +79,7 @@ export interface UsdaPruneImportResult {
   importId: string;
   source: 'USDA_FDC';
   datasetVersion: string;
-  translationStatus: 'LOADED' | 'SUCCEEDED' | 'FAILED';
+  translationStatus: 'LOADING' | 'LOADED' | 'SUCCEEDED' | 'FAILED';
   stagingPurgedAt: string;
   stagingRowCount: number;
   alreadyPurged: boolean;
@@ -488,39 +486,37 @@ export class UsdaBulkImportService {
       );
     }
 
-    const purged = await this.prisma.$transaction(
-      async (tx) => {
-        const rowsDeleted = await deleteUsdaStaging(tx, id);
-        if (existing.stagingPurgedAt !== null && rowsDeleted === 0) {
-          return {
-            rowsDeleted: 0,
-            stagingPurgedAt: existing.stagingPurgedAt,
-            stagingRowCount: existing.stagingRowCount ?? 0,
-            datasetVersion: existing.datasetVersion,
-            translationStatus: existing.translationStatus,
-            alreadyPurged: true,
-          };
-        }
-        const stagingRowCount = (existing.stagingRowCount ?? 0) + rowsDeleted;
-        const purgedAt = new Date();
-        const saved = await tx.nutritionImport.update({
-          where: { id },
-          data: {
-            stagingPurgedAt: purgedAt,
-            stagingRowCount,
-          },
-        });
-        return {
-          rowsDeleted,
-          stagingPurgedAt: saved.stagingPurgedAt ?? purgedAt,
-          stagingRowCount,
-          datasetVersion: saved.datasetVersion,
-          translationStatus: saved.translationStatus,
-          alreadyPurged: false,
-        };
+    const rowsDeleted = await deleteUsdaStagingRows(this.prisma, id);
+    if (existing.stagingPurgedAt !== null && rowsDeleted === 0) {
+      this.logger.log(`Nutrition import ${id} staging was already purged.`);
+      return {
+        importId: id,
+        source: 'USDA_FDC',
+        datasetVersion: existing.datasetVersion,
+        translationStatus: existing.translationStatus,
+        stagingPurgedAt: existing.stagingPurgedAt.toISOString(),
+        stagingRowCount: existing.stagingRowCount ?? 0,
+        alreadyPurged: true,
+        rowsDeleted: 0,
+      };
+    }
+    const stagingRowCount = (existing.stagingRowCount ?? 0) + rowsDeleted;
+    const purgedAt = new Date();
+    const saved = await this.prisma.nutritionImport.update({
+      where: { id },
+      data: {
+        stagingPurgedAt: purgedAt,
+        stagingRowCount,
       },
-      { timeout: PURGE_TIMEOUT_MS },
-    );
+    });
+    const purged = {
+      rowsDeleted,
+      stagingPurgedAt: saved.stagingPurgedAt ?? purgedAt,
+      stagingRowCount,
+      datasetVersion: saved.datasetVersion,
+      translationStatus: saved.translationStatus,
+      alreadyPurged: false,
+    };
     if (purged.alreadyPurged) {
       this.logger.log(`Nutrition import ${id} staging was already purged.`);
     } else {
@@ -583,20 +579,4 @@ function versionForDataset(
     return datasetVersion;
   }
   return readUsdaDatasetVersion(`${datasetVersion} (${basename(directory)})`);
-}
-
-async function deleteUsdaStaging(
-  tx: Prisma.TransactionClient,
-  importId: string,
-): Promise<number> {
-  const tables = [
-    await tx.usdaFood.deleteMany({ where: { importId } }),
-    await tx.usdaNutrient.deleteMany({ where: { importId } }),
-    await tx.usdaFoodNutrient.deleteMany({ where: { importId } }),
-    await tx.usdaFoodPortion.deleteMany({ where: { importId } }),
-    await tx.usdaMeasureUnit.deleteMany({ where: { importId } }),
-    await tx.usdaFoodCategory.deleteMany({ where: { importId } }),
-    await tx.usdaBrandedFood.deleteMany({ where: { importId } }),
-  ];
-  return tables.reduce((sum, result) => sum + result.count, 0);
 }

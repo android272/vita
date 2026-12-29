@@ -1,19 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client.js';
 import type { NutritionImport } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { hasControlCharacter } from '../repository/plain-text.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import { insertUsdaStaging, writeUsdaPlan } from './nutrition-write.js';
 import { parseUsdaFiles, type UsdaStagingRows } from './usda-layout.js';
 import {
   buildUsdaTranslationPlan,
-  type PlannedFood,
-  type PlannedNutrient,
   type UsdaTranslationPlan,
 } from './usda-plan.js';
 
 const VERSION_MAX = 200;
-const WRITE_CHUNK = 500;
 const TRANSLATION_TIMEOUT_MS = 120_000;
 const IMPORT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,7 +36,7 @@ export interface NutritionImportRecord {
   source: 'USDA_FDC';
   datasetVersion: string;
   loadedAt: Date;
-  translationStatus: 'LOADED' | 'SUCCEEDED' | 'FAILED';
+  translationStatus: 'LOADING' | 'LOADED' | 'SUCCEEDED' | 'FAILED';
   translatedAt: Date | null;
   errorMessage: string | null;
   errorDetails: string | null;
@@ -87,22 +84,28 @@ export class NutritionIngestionService {
   ): Promise<NutritionImportRecord> {
     const datasetVersion = readDatasetVersion(input.datasetVersion);
     const rows = parseUsdaFiles(input.files);
-    const created = await this.prisma.$transaction(
-      async (tx) => {
-        const imported = await tx.nutritionImport.create({
-          data: {
-            source: 'USDA_FDC',
-            datasetVersion,
-            loadedAt: new Date(),
-            translationStatus: 'LOADED',
-          },
-        });
-        await insertStaging(tx, imported.id, rows);
-        return imported;
+    const created = await this.prisma.nutritionImport.create({
+      data: {
+        source: 'USDA_FDC',
+        datasetVersion,
+        loadedAt: new Date(),
+        translationStatus: 'LOADING',
       },
-      { timeout: TRANSLATION_TIMEOUT_MS },
-    );
-    return toImportRecord(created);
+    });
+    try {
+      await insertUsdaStaging(this.prisma, created.id, rows);
+      const saved = await this.prisma.nutritionImport.update({
+        where: { id: created.id },
+        data: {
+          translationStatus: 'LOADED',
+          loadedAt: new Date(),
+        },
+      });
+      return toImportRecord(saved);
+    } catch (error: unknown) {
+      await discardIncompleteLoad(this.prisma, created.id, error);
+      throw error;
+    }
   }
 
   /**
@@ -128,6 +131,11 @@ export class NutritionIngestionService {
         `Nutrition import ${id} is ${existing.source}. The USDA translator cannot read it.`,
       );
     }
+    if (existing.translationStatus === 'LOADING') {
+      throw new NutritionIngestionError(
+        `Nutrition import ${id} is still loading staging and cannot be translated.`,
+      );
+    }
     const includeBranded = options.includeBranded === true;
     try {
       const rows = await readStaging(this.prisma, id);
@@ -135,7 +143,7 @@ export class NutritionIngestionService {
       const counts = countPlan(plan);
       const saved = await this.prisma.$transaction(
         async (tx) => {
-          await writePlan(tx, plan);
+          await writeUsdaPlan(tx, plan);
           return tx.nutritionImport.update({
             where: { id },
             data: {
@@ -196,6 +204,16 @@ function toImportRecord(row: NutritionImport): NutritionImportRecord {
       `Nutrition import ${row.id} is ${row.source}. The USDA translator cannot read it.`,
     );
   }
+  if (
+    row.translationStatus !== 'LOADING' &&
+    row.translationStatus !== 'LOADED' &&
+    row.translationStatus !== 'SUCCEEDED' &&
+    row.translationStatus !== 'FAILED'
+  ) {
+    throw new NutritionIngestionError(
+      `Nutrition import ${row.id} has an unknown translation status.`,
+    );
+  }
   return {
     id: row.id,
     source: row.source,
@@ -245,282 +263,22 @@ async function readStaging(
   };
 }
 
-async function insertStaging(
-  tx: Prisma.TransactionClient,
+async function discardIncompleteLoad(
+  prisma: PrismaService,
   importId: string,
-  rows: UsdaStagingRows,
+  error: unknown,
 ): Promise<void> {
-  await createChunks(rows.foods, (data) =>
-    tx.usdaFood.createMany({ data: data.map((row) => ({ ...row, importId })) }),
-  );
-  await createChunks(rows.nutrients, (data) =>
-    tx.usdaNutrient.createMany({
-      data: data.map((row) => ({ ...row, importId })),
-    }),
-  );
-  await createChunks(rows.foodNutrients, (data) =>
-    tx.usdaFoodNutrient.createMany({
-      data: data.map((row) => ({ ...row, importId })),
-    }),
-  );
-  await createChunks(rows.foodPortions, (data) =>
-    tx.usdaFoodPortion.createMany({
-      data: data.map((row) => ({ ...row, importId })),
-    }),
-  );
-  await createChunks(rows.measureUnits, (data) =>
-    tx.usdaMeasureUnit.createMany({
-      data: data.map((row) => ({ ...row, importId })),
-    }),
-  );
-  await createChunks(rows.foodCategories, (data) =>
-    tx.usdaFoodCategory.createMany({
-      data: data.map((row) => ({ ...row, importId })),
-    }),
-  );
-  await createChunks(rows.brandedFoods, (data) =>
-    tx.usdaBrandedFood.createMany({
-      data: data.map((row) => ({ ...row, importId })),
-    }),
-  );
-}
-
-async function writePlan(
-  tx: Prisma.TransactionClient,
-  plan: UsdaTranslationPlan,
-): Promise<void> {
-  const nutrientIds = await upsertNutrients(tx, plan.nutrients);
-  const foodIds = await upsertFoods(tx, plan.foods);
-  const nutrientRows: Prisma.FoodNutrientCreateManyInput[] = [];
-  const portionRows: Prisma.FoodPortionCreateManyInput[] = [];
-  for (const food of plan.foods) {
-    const foodId = foodIds.get(food.sourceId);
-    if (foodId === undefined) {
-      throw new NutritionIngestionError(
-        `USDA food ${food.sourceId} was not saved.`,
-      );
-    }
-    for (const nutrient of food.nutrients) {
-      const nutrientId = nutrientIds.get(nutrient.code);
-      if (nutrientId === undefined) {
-        throw new NutritionIngestionError(
-          `Nutrient ${nutrient.code} was not saved.`,
-        );
-      }
-      nutrientRows.push({
-        foodId,
-        nutrientId,
-        amountPer100g: nutrient.amountPer100g,
-      });
-    }
-    for (const portion of food.portions) {
-      portionRows.push({
-        foodId,
-        position: portion.position,
-        description: portion.description,
-        gramWeight: portion.gramWeight,
-        volumeAmount: portion.volumeAmount,
-        volumeUnit: portion.volumeUnit,
-      });
-    }
+  const message =
+    error instanceof Error ? error.message : 'USDA staging load failed.';
+  try {
+    await prisma.nutritionImport.delete({ where: { id: importId } });
+  } catch (cleanupError: unknown) {
+    const cleanupMessage =
+      cleanupError instanceof Error ? cleanupError.message : 'unknown error';
+    throw new NutritionIngestionError(
+      `${message} The incomplete staging load could not be removed: ${cleanupMessage}`,
+    );
   }
-  await createChunks(nutrientRows, (data) =>
-    tx.foodNutrient.createMany({ data }),
-  );
-  await createChunks(portionRows, (data) =>
-    tx.foodPortion.createMany({ data }),
-  );
-}
-
-async function upsertNutrients(
-  tx: Prisma.TransactionClient,
-  planned: readonly PlannedNutrient[],
-): Promise<Map<string, string>> {
-  const ids = new Map<string, string>();
-  if (planned.length === 0) {
-    return ids;
-  }
-  const lookupCodes = [
-    ...new Set(
-      planned.flatMap((nutrient) => [nutrient.code, ...nutrient.legacyCodes]),
-    ),
-  ];
-  const existing = await tx.nutrient.findMany({
-    where: { code: { in: lookupCodes } },
-  });
-  const byCode = new Map(
-    existing.map((nutrient) => [
-      nutrient.code,
-      { id: nutrient.id, code: nutrient.code },
-    ]),
-  );
-  const toCreate: PlannedNutrient[] = [];
-  for (const nutrient of planned) {
-    const survivor = await resolveNutrientRow(tx, nutrient, byCode);
-    if (survivor === undefined) {
-      toCreate.push(nutrient);
-      continue;
-    }
-    await tx.nutrient.update({
-      where: { id: survivor.id },
-      data: nutrientWrite(nutrient),
-    });
-    ids.set(nutrient.code, survivor.id);
-    byCode.delete(survivor.code);
-    byCode.set(nutrient.code, { ...survivor, code: nutrient.code });
-  }
-  await createChunks(toCreate, async (data) => {
-    const created = await tx.nutrient.createManyAndReturn({
-      data: data.map((nutrient) => nutrientWrite(nutrient)),
-      select: { id: true, code: true },
-    });
-    for (const nutrient of created) {
-      ids.set(nutrient.code, nutrient.id);
-    }
-  });
-  return ids;
-}
-
-function nutrientWrite(nutrient: PlannedNutrient): {
-  code: string;
-  name: string;
-  unit: string;
-  displayTier: PlannedNutrient['displayTier'];
-  parentCode: string | null;
-  displayOrder: number;
-} {
-  return {
-    code: nutrient.code,
-    name: nutrient.name,
-    unit: nutrient.unit,
-    displayTier: nutrient.displayTier,
-    parentCode: nutrient.parentCode,
-    displayOrder: nutrient.displayOrder,
-  };
-}
-
-async function resolveNutrientRow(
-  tx: Prisma.TransactionClient,
-  nutrient: PlannedNutrient,
-  byCode: Map<
-    string,
-    {
-      id: string;
-      code: string;
-    }
-  >,
-): Promise<{ id: string; code: string } | undefined> {
-  const matches: { id: string; code: string }[] = [];
-  const canonical = byCode.get(nutrient.code);
-  if (canonical !== undefined) {
-    matches.push(canonical);
-  }
-  for (const legacy of nutrient.legacyCodes) {
-    if (legacy === nutrient.code) {
-      continue;
-    }
-    const found = byCode.get(legacy);
-    if (found !== undefined && !matches.some((row) => row.id === found.id)) {
-      matches.push(found);
-    }
-  }
-  if (matches.length === 0) {
-    return undefined;
-  }
-  const survivor = matches[0];
-  if (survivor === undefined) {
-    return undefined;
-  }
-  for (const extra of matches.slice(1)) {
-    await mergeNutrientRows(tx, survivor.id, extra.id);
-    byCode.delete(extra.code);
-  }
-  return survivor;
-}
-
-async function mergeNutrientRows(
-  tx: Prisma.TransactionClient,
-  survivorId: string,
-  extraId: string,
-): Promise<void> {
-  const extras = await tx.foodNutrient.findMany({
-    where: { nutrientId: extraId },
-  });
-  for (const row of extras) {
-    const existing = await tx.foodNutrient.findUnique({
-      where: {
-        foodId_nutrientId: { foodId: row.foodId, nutrientId: survivorId },
-      },
-    });
-    if (existing === null) {
-      await tx.foodNutrient.update({
-        where: { id: row.id },
-        data: { nutrientId: survivorId },
-      });
-    } else {
-      await tx.foodNutrient.delete({ where: { id: row.id } });
-    }
-  }
-  await tx.nutrient.delete({ where: { id: extraId } });
-}
-
-async function upsertFoods(
-  tx: Prisma.TransactionClient,
-  foods: readonly PlannedFood[],
-): Promise<Map<string, string>> {
-  const ids = new Map<string, string>();
-  if (foods.length === 0) {
-    return ids;
-  }
-  const existing = await tx.food.findMany({
-    where: {
-      source: 'USDA_FDC',
-      sourceId: { in: foods.map((food) => food.sourceId) },
-    },
-    select: { id: true, sourceId: true },
-  });
-  const existingIds = new Map(existing.map((food) => [food.sourceId, food.id]));
-  for (const food of foods) {
-    const id = existingIds.get(food.sourceId);
-    if (id === undefined) {
-      continue;
-    }
-    await tx.food.update({
-      where: { id },
-      data: {
-        name: food.name,
-        description: null,
-        category: food.category,
-        brand: food.brand,
-        householdId: null,
-        createdById: null,
-        deletedAt: null,
-      },
-    });
-    await tx.foodNutrient.deleteMany({ where: { foodId: id } });
-    await tx.foodPortion.deleteMany({ where: { foodId: id } });
-    ids.set(food.sourceId, id);
-  }
-  const createdFoods = foods.filter((food) => !ids.has(food.sourceId));
-  await createChunks(createdFoods, async (data) => {
-    const created = await tx.food.createManyAndReturn({
-      data: data.map((food) => ({
-        name: food.name,
-        description: null,
-        source: 'USDA_FDC' as const,
-        sourceId: food.sourceId,
-        category: food.category,
-        brand: food.brand,
-        householdId: null,
-        createdById: null,
-      })),
-      select: { id: true, sourceId: true },
-    });
-    for (const food of created) {
-      ids.set(food.sourceId, food.id);
-    }
-  });
-  return ids;
 }
 
 async function markFailed(
@@ -561,13 +319,4 @@ function countPlan(plan: UsdaTranslationPlan): {
       0,
     ),
   };
-}
-
-async function createChunks<T>(
-  rows: readonly T[],
-  write: (chunk: T[]) => Promise<unknown>,
-): Promise<void> {
-  for (let index = 0; index < rows.length; index += WRITE_CHUNK) {
-    await write(rows.slice(index, index + WRITE_CHUNK));
-  }
 }
