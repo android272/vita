@@ -152,4 +152,20 @@ describe('AppShellFrame', () => {
     expect(screen.getByRole('button', { name: 'Log out' })).toBeTruthy();
     expect(screen.getByText('Home body')).toBeTruthy();
   });
+
+  it('clips horizontal overflow without creating a sticky containing scrollport', () => {
+    const { container } = render(
+      <AppShellFrame
+        currentPath="/"
+        status={{ kind: 'ready' }}
+        onRetry={vi.fn()}
+      >
+        <p>Home body</p>
+      </AppShellFrame>,
+    );
+
+    const shell = container.firstElementChild;
+    expect(shell?.className).toContain('overflow-x-clip');
+    expect(shell?.className).not.toContain('overflow-x-hidden');
+  });
 });

@@ -16,7 +16,6 @@ import { useUnsavedWork } from '../../components/unsaved-work';
 import { apiErrorMessage } from '../../lib/api-error-message';
 import { usePageTitle } from '../../lib/page-title';
 import { useModuleWorkspace } from '../../lib/use-module-workspace';
-import { RecipeDeleteControl } from './recipe-delete';
 import { RecipeForm } from './recipe-form';
 import {
   emptyRecipeErrors,
@@ -401,7 +400,6 @@ function RecipeEditor({
     );
   }
 
-  const dirty = !recipeFormsEqual(values, baseline) || photoFile !== null;
   const status = [note, draftWriteError, workspaceError]
     .filter((item): item is string => item !== null && item !== '')
     .join(' ');
@@ -415,24 +413,11 @@ function RecipeEditor({
       values={values}
       errors={errors}
       pending={pending}
-      dirty={dirty}
       note={status === '' ? null : status}
       previewUrl={previewUrl}
       photoName={photoFile?.name ?? null}
       photoError={photoError}
       existingPhotoUrl={existingPhotoUrl}
-      extraActions={
-        savedId === null ? null : (
-          <RecipeDeleteControl
-            recipeId={savedId}
-            recipeTitle={values.title}
-            onDeleted={() => {
-              closing.current = true;
-              unsaved.setDirty(dirtySource, false);
-            }}
-          />
-        )
-      }
       onChange={(next) => {
         setDraftWriteError(null);
         setValues(withTrailingBlankRows(next));
@@ -440,22 +425,9 @@ function RecipeEditor({
       onSubmit={() => {
         void saveRecipe(values);
       }}
-      onDiscard={() => {
-        const draftId = savedId ?? 'new';
-        try {
-          if (isRecipeDraftId(draftId)) {
-            clearSessionDraft('recipes', draftId);
-          }
-          setValues(withTrailingBlankRows(copyForm(baseline)));
-          setPhotoFile(null);
-          replacePreview(null);
-          setPhotoError(undefined);
-          setErrors(emptyRecipeErrors());
-          setNote(null);
-          setDraftWriteError(null);
-        } catch (caught: unknown) {
-          setDraftWriteError(draftFailure(caught));
-        }
+      onDeleted={() => {
+        closing.current = true;
+        unsaved.setDirty(dirtySource, false);
       }}
       onPhotoFile={choosePhoto}
       onRemovePhoto={() => {

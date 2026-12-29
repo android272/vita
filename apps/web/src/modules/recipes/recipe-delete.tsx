@@ -1,7 +1,7 @@
 'use client';
 
-import { clearSessionDraft, Button, Dialog, Icon } from '@vita/ui';
-import { Trash2 } from 'lucide-react';
+import { clearSessionDraft, Button, Dialog, Icon, Menu } from '@vita/ui';
+import { EllipsisVertical, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactElement } from 'react';
 import { useModules } from '../../components/modules-context';
@@ -17,6 +17,75 @@ export function RecipeDeleteControl({
   recipeTitle: string;
   onDeleted?: () => void;
 }): ReactElement {
+  const dialog = useRecipeDeleteDialog({ recipeId, recipeTitle, onDeleted });
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="danger"
+        onClick={() => {
+          dialog.openDialog();
+        }}
+      >
+        <Icon icon={Trash2} size={20} />
+        Delete
+      </Button>
+      {dialog.dialog}
+    </>
+  );
+}
+
+/**
+ * Three-dot recipe actions. The only item is Delete recipe, which opens
+ * the same confirmation dialog as `RecipeDeleteControl`.
+ */
+export function RecipeDeleteMenu({
+  recipeId,
+  recipeTitle,
+  disabled = false,
+  onDeleted,
+}: {
+  recipeId: string;
+  recipeTitle: string;
+  disabled?: boolean;
+  onDeleted?: () => void;
+}): ReactElement {
+  const dialog = useRecipeDeleteDialog({ recipeId, recipeTitle, onDeleted });
+
+  return (
+    <>
+      <Menu
+        label="Recipe actions"
+        icon={EllipsisVertical}
+        disabled={disabled}
+        items={[
+          {
+            id: 'delete',
+            label: 'Delete recipe',
+            onSelect: () => {
+              dialog.openDialog();
+            },
+          },
+        ]}
+      />
+      {dialog.dialog}
+    </>
+  );
+}
+
+function useRecipeDeleteDialog({
+  recipeId,
+  recipeTitle,
+  onDeleted,
+}: {
+  recipeId: string;
+  recipeTitle: string;
+  onDeleted?: () => void;
+}): {
+  openDialog: () => void;
+  dialog: ReactElement;
+} {
   const { client } = useModules();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -44,19 +113,12 @@ export function RecipeDeleteControl({
     }
   }
 
-  return (
-    <>
-      <Button
-        type="button"
-        variant="danger"
-        onClick={() => {
-          setError(undefined);
-          setOpen(true);
-        }}
-      >
-        <Icon icon={Trash2} size={20} />
-        Delete
-      </Button>
+  return {
+    openDialog: () => {
+      setError(undefined);
+      setOpen(true);
+    },
+    dialog: (
       <Dialog
         open={open}
         title="Delete this recipe?"
@@ -79,6 +141,6 @@ export function RecipeDeleteControl({
           Delete recipe
         </Button>
       </Dialog>
-    </>
-  );
+    ),
+  };
 }

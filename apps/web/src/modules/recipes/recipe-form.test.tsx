@@ -289,7 +289,7 @@ describe('recipe form', () => {
     ).toBeTruthy();
     await user.type(screen.getByRole('textbox', { name: /Step 1/ }), 'Simmer.');
 
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       expect(createRecipe).toHaveBeenCalledTimes(1);
@@ -391,7 +391,7 @@ describe('recipe form', () => {
         .value,
     ).toBe('Simmer');
 
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(createRecipe).toHaveBeenCalled();
     });
@@ -425,7 +425,7 @@ describe('recipe form', () => {
         .hasAttribute('required'),
     ).toBe(false);
 
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByText('Title is required.')).toBeTruthy();
     expect(screen.getByText('Servings is required.')).toBeTruthy();
     expect(screen.getByText('Fix the fields marked below.')).toBeTruthy();
@@ -441,7 +441,7 @@ describe('recipe form', () => {
       screen.getByRole('combobox', { name: /Ingredient 1/ }),
       'Salt',
     );
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(
       screen.getByText(
         'Quantity must be a number, decimal, or fraction such as 1 1/2.',
@@ -458,7 +458,7 @@ describe('recipe form', () => {
       screen.getByRole('textbox', { name: /Quantity for ingredient 1/ }),
       '2',
     );
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByText('Name is required.')).toBeTruthy();
     expect(createRecipe).not.toHaveBeenCalled();
   });
@@ -478,7 +478,7 @@ describe('recipe form', () => {
     expect((title as HTMLInputElement).value).toBe('Weeknight chili');
     await user.clear(title);
     await user.type(title, 'Sunday chili');
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(updateRecipe).toHaveBeenCalledWith(
         RECIPE_ID,
@@ -524,7 +524,7 @@ describe('recipe form', () => {
       'Toast',
     );
     await user.type(screen.getByRole('textbox', { name: /Servings/ }), '1');
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(createRecipe).toHaveBeenCalledTimes(1);
     });
@@ -587,7 +587,7 @@ describe('recipe form', () => {
       screen.getByRole('combobox', { name: /Name for extra time 1/ }),
       'Rise',
     );
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Duration is required.')).toBeTruthy();
     expect(createRecipe).not.toHaveBeenCalled();
 
@@ -595,7 +595,7 @@ describe('recipe form', () => {
       screen.getByRole('textbox', { name: /Minutes for extra time 1/ }),
       '45',
     );
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(createRecipe).toHaveBeenCalledTimes(1);
     });
@@ -726,7 +726,7 @@ describe('recipe form', () => {
       type: 'image/jpeg',
     });
     await user.upload(await screen.findByLabelText('Replace photo'), file);
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(attachRecipePhoto).toHaveBeenCalledTimes(1);
     });
@@ -758,7 +758,7 @@ describe('recipe form', () => {
       screen.getByText('Photo will be removed when you save.'),
     ).toBeTruthy();
     expect(removeRecipePhoto).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(removeRecipePhoto).toHaveBeenCalledWith(RECIPE_ID);
     });
@@ -785,20 +785,21 @@ describe('recipe form', () => {
     expect(persistentSet).not.toHaveBeenCalled();
     expect(persistent.length).toBe(0);
 
-    await user.click(screen.getByRole('button', { name: 'Discard draft' }));
+    await user.click(screen.getByRole('link', { name: 'All recipes' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Discard unsaved work' }),
+    );
     await waitFor(() => {
       expect(sessionStorage.getItem('vita.draft.recipes.new')).toBeNull();
     });
-    expect(
-      (screen.getByRole('textbox', { name: /Title/ }) as HTMLInputElement)
-        .value,
-    ).toBe('');
+    expect(navigation.push).toHaveBeenCalledWith('/recipes');
 
+    navigation.push.mockReset();
     await user.type(screen.getByRole('textbox', { name: /Title/ }), 'Soup');
     const servings = screen.getByRole('textbox', { name: /^Servings/ });
     await user.type(servings, '2');
     expect((servings as HTMLInputElement).value).toBe('2');
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(createRecipe).toHaveBeenCalled();
     });
@@ -895,7 +896,7 @@ describe('recipe form', () => {
       screen.getByRole('button', { name: 'Move ingredient group 1 up' }),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(createRecipe).toHaveBeenCalledTimes(1);
     });
@@ -971,7 +972,7 @@ describe('recipe form', () => {
     expect(
       screen.getByRole('button', { name: /Unit for ingredient 1/ }).textContent,
     ).toContain('batch');
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(createRecipe).toHaveBeenCalledTimes(1);
     });
@@ -1082,7 +1083,7 @@ describe('recipe form', () => {
     expect((quantity as HTMLInputElement).value).toBe('1/2');
     await user.clear(quantity);
     await user.type(quantity, '1');
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(updateRecipe).toHaveBeenCalledTimes(1);
     });
@@ -1142,7 +1143,7 @@ describe('recipe form', () => {
         }) as HTMLInputElement
       ).value,
     ).toBe('');
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(updateRecipe).toHaveBeenCalledTimes(1);
     });
@@ -1204,7 +1205,7 @@ describe('recipe form', () => {
     await user.click(
       await screen.findByRole('option', { name: 'Recipe: Pie crust' }),
     );
-    await user.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(
       await screen.findByText(
         'A sub-recipe link cannot include this recipe, directly or through other sub-recipes.',
@@ -1221,6 +1222,106 @@ describe('recipe form', () => {
     );
     expect(await screen.findByText('Recipes is turned off')).toBeTruthy();
     expect(getRecipe).not.toHaveBeenCalled();
+  });
+
+  it('puts back, title, Save, and no delete menu on a new recipe', async () => {
+    renderEditor(<RecipeCreateScreen />, stubApiClient());
+
+    const heading = await screen.findByRole('heading', { name: 'New recipe' });
+    const back = screen.getByRole('link', { name: 'All recipes' });
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(back.getAttribute('href')).toBe('/recipes');
+    expect(follows(back, heading)).toBe(true);
+    expect(follows(heading, save)).toBe(true);
+    expect(save.getAttribute('type')).toBe('submit');
+    expect(screen.queryByRole('button', { name: 'Recipe actions' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Discard draft' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save recipe' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'All recipes' })).toBe(back);
+  });
+
+  it('returns a saved recipe to its preview and offers Delete recipe in the menu', async () => {
+    const user = userEvent.setup();
+    const deleteRecipe = vi.fn(async () => undefined);
+    renderEditor(
+      <RecipeEditScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe(),
+        deleteRecipe,
+      }),
+    );
+
+    const heading = await screen.findByRole('heading', { name: 'Edit recipe' });
+    const back = screen.getByRole('link', { name: 'Back to recipe' });
+    const save = screen.getByRole('button', { name: 'Save' });
+    const menu = screen.getByRole('button', { name: 'Recipe actions' });
+    expect(back.getAttribute('href')).toBe(`/recipes/${RECIPE_ID}`);
+    expect(follows(back, heading)).toBe(true);
+    expect(follows(heading, save)).toBe(true);
+    expect(follows(save, menu)).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+
+    await user.click(menu);
+    expect(
+      screen.getByRole('menuitem', { name: 'Delete recipe' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: 'Delete recipe' }));
+    expect(deleteRecipe).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole('dialog', { name: 'Delete this recipe?' }),
+    ).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(deleteRecipe).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Recipe actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete recipe' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete recipe' }),
+    );
+    await waitFor(() => {
+      expect(deleteRecipe).toHaveBeenCalledWith(RECIPE_ID);
+    });
+    expect(navigation.push).toHaveBeenCalledWith('/recipes');
+  });
+
+  it('asks before leaving unsaved editor changes from the back arrow', async () => {
+    const user = userEvent.setup();
+    renderEditor(<RecipeCreateScreen />, stubApiClient());
+
+    await user.type(
+      await screen.findByRole('textbox', { name: /Title/ }),
+      'Soup',
+    );
+    await user.click(screen.getByRole('link', { name: 'All recipes' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Discard unsaved work?' }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(
+      (screen.getByRole('textbox', { name: /Title/ }) as HTMLInputElement)
+        .value,
+    ).toBe('Soup');
+
+    await user.click(screen.getByRole('link', { name: 'All recipes' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Discard unsaved work' }),
+    );
+    expect(navigation.push).toHaveBeenCalledWith('/recipes');
+  });
+
+  it('focuses the first invalid field after a failed save', async () => {
+    const user = userEvent.setup();
+    renderEditor(<RecipeCreateScreen />, stubApiClient());
+
+    await screen.findByRole('heading', { name: 'New recipe' });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Title is required.')).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole('textbox', { name: 'Title' }),
+    );
   });
 });
 

@@ -1,5 +1,6 @@
 'use client';
 
+import type { LucideIcon } from 'lucide-react';
 import {
   useEffect,
   useId,
@@ -12,6 +13,7 @@ import {
 import { classes } from './classes.js';
 import { moveEnabled } from './keyboard.js';
 import { Button } from './button.js';
+import { IconButton } from './icon-button.js';
 import { popupClassName, optionClassName } from './styles.js';
 
 export interface MenuItem {
@@ -22,11 +24,17 @@ export interface MenuItem {
 }
 
 export interface MenuProps {
-  /** Accessible name of the menu button. Visible text. */
+  /** Accessible name of the menu button. Visible text unless `icon` is set. */
   label: string;
   items: readonly MenuItem[];
   /** Shown when `items` is empty. */
   emptyMessage?: string;
+  /**
+   * Icon-only trigger. `label` stays the accessible name.
+   * Omit this for the existing text button.
+   */
+  icon?: LucideIcon;
+  disabled?: boolean;
 }
 
 /**
@@ -35,17 +43,21 @@ export interface MenuProps {
  * Enter or Space runs the item and closes the menu. Escape closes it
  * and returns focus to the button. An empty menu shows `emptyMessage`
  * and does not run an action. Disabled items are skipped.
+ * An icon trigger keeps the popup on screen at the right edge.
  */
 export function Menu({
   label,
   items,
   emptyMessage = 'No actions.',
+  icon,
+  disabled = false,
 }: MenuProps): ReactElement {
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const iconOnly = icon !== undefined;
 
   useEffect(() => {
     if (!open) {
@@ -90,6 +102,9 @@ export function Menu({
   }
 
   function openWith(key: string): void {
+    if (disabled) {
+      return;
+    }
     const next = moveEnabled(
       -1,
       items.length,
@@ -110,6 +125,9 @@ export function Menu({
   }
 
   function onButtonKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>): void {
+    if (disabled) {
+      return;
+    }
     if (
       event.key === 'ArrowDown' ||
       event.key === 'ArrowUp' ||
@@ -132,6 +150,9 @@ export function Menu({
   }
 
   function onButtonClick(event: ReactMouseEvent<HTMLButtonElement>): void {
+    if (disabled) {
+      return;
+    }
     if (event.detail === 0) {
       return;
     }
@@ -168,27 +189,37 @@ export function Menu({
     setActiveIndex(next);
   }
 
+  const triggerProps = {
+    ref: buttonRef,
+    type: 'button' as const,
+    variant: 'secondary' as const,
+    disabled,
+    'aria-haspopup': 'menu' as const,
+    'aria-expanded': open,
+    'aria-controls': menuId,
+    onKeyDown: onButtonKeyDown,
+    onClick: onButtonClick,
+  };
+
   return (
     <div ref={rootRef} className="relative">
-      <Button
-        ref={buttonRef}
-        type="button"
-        variant="secondary"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={menuId}
-        onKeyDown={onButtonKeyDown}
-        onClick={onButtonClick}
-      >
-        {label}
-      </Button>
+      {iconOnly ? (
+        <IconButton {...triggerProps} label={label} icon={icon} />
+      ) : (
+        <Button {...triggerProps}>{label}</Button>
+      )}
       {open ? (
         <div
           id={menuId}
           role="menu"
           aria-label={label}
           tabIndex={-1}
-          className={classes(popupClassName, 'min-w-full')}
+          className={classes(
+            popupClassName,
+            iconOnly
+              ? 'right-0 left-auto w-max min-w-44 max-w-[min(18rem,calc(100vw-2rem))]'
+              : 'min-w-full',
+          )}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.preventDefault();
