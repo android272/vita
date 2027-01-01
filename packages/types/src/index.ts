@@ -526,8 +526,11 @@ export {
   type FoodLogWriteInput,
 } from './food-log.js';
 export {
+  NUTRITION_IMPORT_SOURCES,
   USDA_DATASET_IDS,
   USDA_UI_STATUSES,
+  isNutritionImportSource,
+  type NutritionImportSource,
   type NutritionImportSummary,
   type UsdaActiveBatchStatus,
   type UsdaBatchItemStatus,

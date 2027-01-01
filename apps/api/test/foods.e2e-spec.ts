@@ -309,13 +309,27 @@ describe('food catalog', () => {
     });
   });
 
-  it('rejects edits and deletes of imported USDA and Vita foods', async () => {
+  it('rejects edits and deletes of imported USDA, CNF, Open Food Facts, and Vita foods', async () => {
     const usda = await prisma.food.create({
       data: {
         name: `Butter ${run}`,
         source: 'USDA_FDC',
         sourceId: `import-${run}-fdc`,
         category: 'Dairy',
+      },
+    });
+    const cnf = await prisma.food.create({
+      data: {
+        name: `CNF butter ${run}`,
+        source: 'CNF',
+        sourceId: `import-${run}-cnf`,
+      },
+    });
+    const off = await prisma.food.create({
+      data: {
+        name: `OFF butter ${run}`,
+        source: 'OPEN_FOOD_FACTS',
+        sourceId: `import-${run}-off`,
       },
     });
     const vita = await prisma.food.create({
@@ -356,6 +370,57 @@ describe('food catalog', () => {
       'Imported USDA_FDC foods cannot be deleted.',
     );
 
+    const cnfRead = await request(server)
+      .get(`/foods/${cnf.id}`)
+      .set('Cookie', memberCookie);
+    expect(cnfRead.status).toBe(200);
+    expect(cnfRead.body).toMatchObject({
+      id: cnf.id,
+      source: 'CNF',
+      householdId: null,
+    });
+    const offRead = await request(server)
+      .get(`/foods/${off.id}`)
+      .set('Cookie', memberCookie);
+    expect(offRead.status).toBe(200);
+    expect(offRead.body).toMatchObject({
+      id: off.id,
+      source: 'OPEN_FOOD_FACTS',
+      householdId: null,
+    });
+
+    const cnfUpdate = await request(server)
+      .patch(`/foods/${cnf.id}`)
+      .set('Cookie', memberCookie)
+      .send({ name: 'Changed CNF butter' });
+    const cnfDelete = await request(server)
+      .delete(`/foods/${cnf.id}`)
+      .set('Cookie', memberCookie);
+    expect(cnfUpdate.status).toBe(403);
+    expect(cnfUpdate.body.message).toBe(
+      'Imported CNF foods cannot be changed.',
+    );
+    expect(cnfDelete.status).toBe(403);
+    expect(cnfDelete.body.message).toBe(
+      'Imported CNF foods cannot be deleted.',
+    );
+
+    const offUpdate = await request(server)
+      .patch(`/foods/${off.id}`)
+      .set('Cookie', memberCookie)
+      .send({ name: 'Changed OFF butter' });
+    const offDelete = await request(server)
+      .delete(`/foods/${off.id}`)
+      .set('Cookie', memberCookie);
+    expect(offUpdate.status).toBe(403);
+    expect(offUpdate.body.message).toBe(
+      'Imported OPEN_FOOD_FACTS foods cannot be changed.',
+    );
+    expect(offDelete.status).toBe(403);
+    expect(offDelete.body.message).toBe(
+      'Imported OPEN_FOOD_FACTS foods cannot be deleted.',
+    );
+
     const vitaUpdate = await request(server)
       .patch(`/foods/${vita.id}`)
       .set('Cookie', memberCookie)
@@ -375,11 +440,21 @@ describe('food catalog', () => {
     const storedUsda = await prisma.food.findUniqueOrThrow({
       where: { id: usda.id },
     });
+    const storedCnf = await prisma.food.findUniqueOrThrow({
+      where: { id: cnf.id },
+    });
+    const storedOff = await prisma.food.findUniqueOrThrow({
+      where: { id: off.id },
+    });
     const storedVita = await prisma.food.findUniqueOrThrow({
       where: { id: vita.id },
     });
     expect(storedUsda.name).toBe(`Butter ${run}`);
     expect(storedUsda.deletedAt).toBeNull();
+    expect(storedCnf.name).toBe(`CNF butter ${run}`);
+    expect(storedCnf.deletedAt).toBeNull();
+    expect(storedOff.name).toBe(`OFF butter ${run}`);
+    expect(storedOff.deletedAt).toBeNull();
     expect(storedVita.name).toBe(`Vita oil ${run}`);
     expect(storedVita.deletedAt).toBeNull();
   });

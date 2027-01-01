@@ -6,7 +6,13 @@ import type { NutrientDisplayTier } from './nutrient.js';
  * Domain tags are not part of this type. Pantry stores them on the item.
  */
 
-export const FOOD_SOURCES = ['USDA_FDC', 'VITA', 'USER'] as const;
+export const FOOD_SOURCES = [
+  'USDA_FDC',
+  'CNF',
+  'OPEN_FOOD_FACTS',
+  'VITA',
+  'USER',
+] as const;
 
 export type FoodSource = (typeof FOOD_SOURCES)[number];
 
@@ -42,7 +48,8 @@ export interface FoodPortionRecord {
 
 /**
  * `GET /foods/:id`, and the body of create, update, and delete.
- * `householdId` is null for imported `USDA_FDC` and `VITA` foods.
+ * `householdId` is null for imported `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`,
+ * and `VITA` foods.
  * Soft-deleted foods are not returned.
  */
 export interface FoodRecord {

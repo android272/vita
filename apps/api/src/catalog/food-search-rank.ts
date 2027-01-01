@@ -3,13 +3,16 @@ import type { FoodSource } from '@vita/types';
 /**
  * Tie-break when two foods have the same text score.
  * Smaller numbers sort first. USER and VITA outrank imported reference
- * rows such as USDA_FDC. Change a number to retune. Search SQL reads
- * these values, and `compareFoodSearchHits` uses the same order.
+ * rows such as USDA_FDC, CNF, and OPEN_FOOD_FACTS. Change a number to
+ * retune. Search SQL reads these values, and `compareFoodSearchHits`
+ * uses the same order.
  */
 export const FOOD_SOURCE_SEARCH_RANK = {
   USER: 0,
   VITA: 0,
   USDA_FDC: 1,
+  CNF: 1,
+  OPEN_FOOD_FACTS: 1,
 } as const satisfies Record<FoodSource, number>;
 
 /** Sorts after every known source. The catalog enum has no other values. */

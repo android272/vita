@@ -69,6 +69,7 @@ describe('food search', () => {
     kept: crypto.randomUUID().slice(0, 8),
     gone: crypto.randomUUID().slice(0, 8),
     renamed: crypto.randomUUID().slice(0, 8),
+    imported: crypto.randomUUID().slice(0, 8),
   };
   const nutrientCode = `S${run.toUpperCase()}`;
   let homeId = '';
@@ -234,6 +235,21 @@ describe('food search', () => {
     chickenId = chicken.id;
     appleId = apple.id;
     sauceId = sauce.id;
+
+    await prisma.food.create({
+      data: {
+        name: `Maple${token.imported}`,
+        source: 'CNF',
+        sourceId: `search-${run}-cnf`,
+      },
+    });
+    await prisma.food.create({
+      data: {
+        name: `Maple${token.imported}`,
+        source: 'OPEN_FOOD_FACTS',
+        sourceId: `search-${run}-off`,
+      },
+    });
 
     for (let index = 1; index <= 5; index += 1) {
       const oat = await prisma.food.create({
@@ -536,6 +552,47 @@ describe('food search', () => {
     );
   });
 
+  it('finds CNF and Open Food Facts foods and respects the source filter', async () => {
+    const all = await search(memberCookie, { q: `Maple${token.imported}` });
+    expect(all.status).toBe(200);
+    const allPage = all.body as FoodSearchPage;
+    expect(allPage.total).toBe(2);
+    expect(allPage.foods.map((food) => food.source).sort()).toEqual([
+      'CNF',
+      'OPEN_FOOD_FACTS',
+    ]);
+
+    const cnf = await search(memberCookie, {
+      q: `Maple${token.imported}`,
+      source: 'CNF',
+    });
+    const cnfPage = cnf.body as FoodSearchPage;
+    expect(cnfPage.total).toBe(1);
+    expect(cnfPage.foods[0]).toMatchObject({
+      name: `Maple${token.imported}`,
+      source: 'CNF',
+      householdId: null,
+    });
+
+    const off = await search(memberCookie, {
+      q: `Maple${token.imported}`,
+      source: 'OPEN_FOOD_FACTS',
+    });
+    const offPage = off.body as FoodSearchPage;
+    expect(offPage.total).toBe(1);
+    expect(offPage.foods[0]).toMatchObject({
+      name: `Maple${token.imported}`,
+      source: 'OPEN_FOOD_FACTS',
+      householdId: null,
+    });
+
+    const usda = await search(memberCookie, {
+      q: `Maple${token.imported}`,
+      source: 'USDA_FDC',
+    });
+    expect((usda.body as FoodSearchPage).total).toBe(0);
+  });
+
   it('hides another household and a soft-deleted custom food', async () => {
     const hidden = await search(memberCookie, { q: `Secret${token.secret}` });
     expect(hidden.status).toBe(200);
@@ -597,7 +654,9 @@ describe('food search', () => {
 
     const source = await search(memberCookie, { q: 'milk', source: 'usda' });
     expect(source.status).toBe(400);
-    expect(source.body.message).toBe('Source must be USDA_FDC, VITA, or USER.');
+    expect(source.body.message).toBe(
+      'Source must be USDA_FDC, CNF, OPEN_FOOD_FACTS, VITA, or USER.',
+    );
 
     const limit = await search(memberCookie, { q: 'milk', limit: 0 });
     expect(limit.status).toBe(400);

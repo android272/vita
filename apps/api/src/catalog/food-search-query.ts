@@ -1,4 +1,4 @@
-import { isFoodSource, type FoodSource } from '@vita/types';
+import { FOOD_SOURCES, isFoodSource, type FoodSource } from '@vita/types';
 import { hasControlCharacter } from '../repository/plain-text.js';
 import { FOOD_SEARCH_TRIGRAM_MIN_LENGTH } from './food-search-rank.js';
 
@@ -104,7 +104,9 @@ function readSource(value: unknown): FoodSource | null {
     return null;
   }
   if (!isFoodSource(source)) {
-    throw new InvalidFoodSearchError('Source must be USDA_FDC, VITA, or USER.');
+    throw new InvalidFoodSearchError(
+      `Source must be ${formatFoodSources(FOOD_SOURCES)}.`,
+    );
   }
   return source;
 }
@@ -130,6 +132,16 @@ function readBoundedInt(
     );
   }
   return parsed;
+}
+
+function formatFoodSources(sources: readonly string[]): string {
+  if (sources.length === 0) {
+    return '';
+  }
+  if (sources.length === 1) {
+    return sources[0] ?? '';
+  }
+  return `${sources.slice(0, -1).join(', ')}, or ${sources[sources.length - 1]}`;
 }
 
 function readSingle(value: unknown, label: string): string | undefined {

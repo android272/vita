@@ -6,6 +6,7 @@ import {
   FOOD_SEARCH_WEIGHT,
   FOOD_SOURCE_SEARCH_RANK,
 } from './food-search-rank.js';
+import { IMPORTED_FOOD_SOURCES } from './food-source.js';
 
 export interface FoodSearchStatement extends ParsedFoodSearch {
   householdId: string;
@@ -63,6 +64,8 @@ export function foodSearchPageSql(input: FoodSearchStatement): Prisma.Sql {
           WHEN 'USER' THEN ${FOOD_SOURCE_SEARCH_RANK.USER}::int
           WHEN 'VITA' THEN ${FOOD_SOURCE_SEARCH_RANK.VITA}::int
           WHEN 'USDA_FDC' THEN ${FOOD_SOURCE_SEARCH_RANK.USDA_FDC}::int
+          WHEN 'CNF' THEN ${FOOD_SOURCE_SEARCH_RANK.CNF}::int
+          WHEN 'OPEN_FOOD_FACTS' THEN ${FOOD_SOURCE_SEARCH_RANK.OPEN_FOOD_FACTS}::int
           ELSE ${FOOD_SEARCH_UNKNOWN_SOURCE_RANK}::int
         END) AS source_rank
       FROM "Food"
@@ -73,7 +76,9 @@ export function foodSearchPageSql(input: FoodSearchStatement): Prisma.Sql {
             AND "householdId" = ${input.householdId}::uuid
           )
           OR (
-            "source" IN ('USDA_FDC', 'VITA')
+            "source" IN (${Prisma.join(
+              IMPORTED_FOOD_SOURCES.map((source) => Prisma.raw(`'${source}'`)),
+            )})
             AND "householdId" IS NULL
           )
         )

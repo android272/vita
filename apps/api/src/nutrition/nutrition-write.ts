@@ -3,13 +3,15 @@ import {
   type Prisma as PrismaTypes,
   type PrismaClient,
 } from '../generated/prisma/client.js';
+import {
+  isCatalogImportFoodSource,
+  type CatalogImportFoodSource,
+  type CatalogTranslationPlan,
+  type PlannedFood,
+  type PlannedNutrient,
+} from './catalog-plan.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
 import type { UsdaStagingRows } from './usda-layout.js';
-import type {
-  PlannedFood,
-  PlannedNutrient,
-  UsdaTranslationPlan,
-} from './usda-plan.js';
 
 /**
  * PostgreSQL allows 65535 bind parameters in one statement.
@@ -117,32 +119,51 @@ export function usdaCatalogFoodGroups(
 /**
  * Write and merge catalog nutrient definitions.
  * Call this in its own transaction before any food group is written.
+ * USDA keeps the existing merge and metadata update. Another imported
+ * source reuses a matching nutrient and fails if the unit conflicts.
+ */
+export async function writeCatalogNutrientDefinitions(
+  tx: PrismaTypes.TransactionClient,
+  source: CatalogImportFoodSource,
+  nutrients: CatalogTranslationPlan['nutrients'],
+): Promise<Map<string, string>> {
+  assertCatalogImportSource(source);
+  return upsertNutrients(tx, source, nutrients);
+}
+
+/**
+ * Write and merge USDA catalog nutrient definitions.
+ * Call this in its own transaction before any food group is written.
  */
 export async function writeUsdaNutrientDefinitions(
   tx: PrismaTypes.TransactionClient,
-  nutrients: UsdaTranslationPlan['nutrients'],
+  nutrients: CatalogTranslationPlan['nutrients'],
 ): Promise<Map<string, string>> {
-  return upsertNutrients(tx, nutrients);
+  return writeCatalogNutrientDefinitions(tx, 'USDA_FDC', nutrients);
 }
 
 /**
  * Write one group of foods with all of their nutrients and portions.
  * The caller runs this inside one transaction so a food is never committed
  * without those rows, or with a mix of old and new values.
+ * Foods are looked up by `(source, sourceId)`. USER foods and foods from
+ * another imported source are not modified.
  */
-export async function writeUsdaFoodGroup(
+export async function writeCatalogFoodGroup(
   tx: PrismaTypes.TransactionClient,
+  source: CatalogImportFoodSource,
   foods: readonly PlannedFood[],
   nutrientIds: ReadonlyMap<string, string>,
 ): Promise<void> {
-  const foodIds = await upsertFoods(tx, foods);
+  assertCatalogImportSource(source);
+  const foodIds = await upsertFoods(tx, source, foods);
   const nutrientRows: PrismaTypes.FoodNutrientCreateManyInput[] = [];
   const portionRows: PrismaTypes.FoodPortionCreateManyInput[] = [];
   for (const food of foods) {
     const foodId = foodIds.get(food.sourceId);
     if (foodId === undefined) {
       throw new NutritionIngestionError(
-        `USDA food ${food.sourceId} was not saved.`,
+        `${source} food ${food.sourceId} was not saved.`,
       );
     }
     for (const nutrient of food.nutrients) {
@@ -177,13 +198,40 @@ export async function writeUsdaFoodGroup(
   );
 }
 
+/**
+ * Write one group of USDA foods with all of their nutrients and portions.
+ * The caller runs this inside one transaction so a food is never committed
+ * without those rows, or with a mix of old and new values.
+ */
+export async function writeUsdaFoodGroup(
+  tx: PrismaTypes.TransactionClient,
+  foods: readonly PlannedFood[],
+  nutrientIds: ReadonlyMap<string, string>,
+): Promise<void> {
+  return writeCatalogFoodGroup(tx, 'USDA_FDC', foods, nutrientIds);
+}
+
+function assertCatalogImportSource(
+  source: string,
+): asserts source is CatalogImportFoodSource {
+  if (!isCatalogImportFoodSource(source)) {
+    throw new NutritionIngestionError(
+      `Catalog writes cannot use food source ${source}.`,
+    );
+  }
+}
+
 async function upsertNutrients(
   tx: PrismaTypes.TransactionClient,
+  source: CatalogImportFoodSource,
   planned: readonly PlannedNutrient[],
 ): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
   if (planned.length === 0) {
     return ids;
+  }
+  if (source !== 'USDA_FDC') {
+    return reuseOrCreateNutrients(tx, source, planned);
   }
   const lookupCodes = [
     ...new Set(
@@ -213,6 +261,48 @@ async function upsertNutrients(
     ids.set(nutrient.code, survivor.id);
     byCode.delete(survivor.code);
     byCode.set(nutrient.code, { ...survivor, code: nutrient.code });
+  }
+  await writeChunks(toCreate, 6, async (data) => {
+    const created = await tx.nutrient.createManyAndReturn({
+      data: data.map((nutrient) => nutrientWrite(nutrient)),
+      select: { id: true, code: true },
+    });
+    for (const nutrient of created) {
+      ids.set(nutrient.code, nutrient.id);
+    }
+  });
+  return ids;
+}
+
+/**
+ * Reuse an existing nutrient when the code already exists.
+ * A new source must not rename, overwrite, or merge that row.
+ * A conflicting unit fails instead of overwriting.
+ */
+async function reuseOrCreateNutrients(
+  tx: PrismaTypes.TransactionClient,
+  source: CatalogImportFoodSource,
+  planned: readonly PlannedNutrient[],
+): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  const lookupCodes = [...new Set(planned.map((nutrient) => nutrient.code))];
+  const existing = await tx.nutrient.findMany({
+    where: { code: { in: lookupCodes } },
+  });
+  const byCode = new Map(existing.map((nutrient) => [nutrient.code, nutrient]));
+  const toCreate: PlannedNutrient[] = [];
+  for (const nutrient of planned) {
+    const found = byCode.get(nutrient.code);
+    if (found === undefined) {
+      toCreate.push(nutrient);
+      continue;
+    }
+    if (found.unit !== nutrient.unit) {
+      throw new NutritionIngestionError(
+        `Nutrient ${nutrient.code} is already defined as ${found.name} (${found.unit}). ${source} cannot write unit ${nutrient.unit}.`,
+      );
+    }
+    ids.set(nutrient.code, found.id);
   }
   await writeChunks(toCreate, 6, async (data) => {
     const created = await tx.nutrient.createManyAndReturn({
@@ -305,17 +395,19 @@ async function mergeNutrientRows(
 
 async function upsertFoods(
   tx: PrismaTypes.TransactionClient,
+  source: CatalogImportFoodSource,
   foods: readonly PlannedFood[],
 ): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
   if (foods.length === 0) {
     return ids;
   }
-  const existing = await findExistingFoods(tx, foods);
+  const existing = await findExistingFoods(tx, source, foods);
   const existingIds = new Map(existing.map((food) => [food.sourceId, food.id]));
   const updates: {
     id: string;
     name: string;
+    description: string | null;
     category: string | null;
     brand: string | null;
   }[] = [];
@@ -327,6 +419,7 @@ async function upsertFoods(
     updates.push({
       id,
       name: food.name,
+      description: plannedFoodDescription(food),
       category: food.category,
       brand: food.brand,
     });
@@ -342,8 +435,8 @@ async function upsertFoods(
     const created = await tx.food.createManyAndReturn({
       data: data.map((food) => ({
         name: food.name,
-        description: null,
-        source: 'USDA_FDC' as const,
+        description: plannedFoodDescription(food),
+        source,
         sourceId: food.sourceId,
         category: food.category,
         brand: food.brand,
@@ -359,8 +452,13 @@ async function upsertFoods(
   return ids;
 }
 
+function plannedFoodDescription(food: PlannedFood): string | null {
+  return food.description ?? null;
+}
+
 async function findExistingFoods(
   tx: PrismaTypes.TransactionClient,
+  source: CatalogImportFoodSource,
   foods: readonly PlannedFood[],
 ): Promise<{ id: string; sourceId: string }[]> {
   const found: { id: string; sourceId: string }[] = [];
@@ -369,7 +467,7 @@ async function findExistingFoods(
     const chunk = sourceIds.slice(index, index + ID_CHUNK);
     const rows = await tx.food.findMany({
       where: {
-        source: 'USDA_FDC',
+        source,
         sourceId: { in: chunk },
       },
       select: { id: true, sourceId: true },
@@ -384,29 +482,30 @@ async function updateExistingFoods(
   foods: readonly {
     id: string;
     name: string;
+    description: string | null;
     category: string | null;
     brand: string | null;
   }[],
 ): Promise<void> {
-  await writeChunks(foods, 4, async (chunk) => {
+  await writeChunks(foods, 5, async (chunk) => {
     const values = Prisma.join(
       chunk.map(
         (food) =>
-          Prisma.sql`(${food.id}::uuid, ${food.name}::text, ${food.category}::text, ${food.brand}::text)`,
+          Prisma.sql`(${food.id}::uuid, ${food.name}::text, ${food.description}::text, ${food.category}::text, ${food.brand}::text)`,
       ),
     );
     await tx.$executeRaw`
       UPDATE "Food" AS food
       SET
         "name" = data.name,
-        "description" = NULL,
+        "description" = data.description,
         "category" = data.category,
         "brand" = data.brand,
         "householdId" = NULL,
         "createdById" = NULL,
         "deletedAt" = NULL,
         "updatedAt" = NOW()
-      FROM (VALUES ${values}) AS data(id, name, category, brand)
+      FROM (VALUES ${values}) AS data(id, name, description, category, brand)
       WHERE food.id = data.id
     `;
   });

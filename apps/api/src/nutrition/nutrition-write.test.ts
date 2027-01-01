@@ -26,6 +26,7 @@ describe('USDA write batches', () => {
   it('writes catalog foods in bounded groups', () => {
     expect(USDA_CATALOG_FOOD_GROUP).toBeGreaterThan(1);
     expect(USDA_CATALOG_FOOD_GROUP).toBeLessThan(usdaWriteChunkSize(8));
+    expect(usdaWriteChunkSize(5)).toBeGreaterThan(USDA_CATALOG_FOOD_GROUP);
     const foods = Array.from(
       { length: USDA_CATALOG_FOOD_GROUP + 1 },
       (_, index) => plannedFood(String(index + 1)),

@@ -273,6 +273,43 @@ describe('Prisma migrations', () => {
     );
   });
 
+  it('adds CNF and Open Food Facts as imported nutrition sources', () => {
+    const added = readFileSync(
+      join(
+        migrationsDir,
+        '20270101021000_add_cnf_and_open_food_facts_sources',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(added).toContain(`ALTER TYPE "FoodSource" ADD VALUE 'CNF'`);
+    expect(added).toContain(
+      `ALTER TYPE "FoodSource" ADD VALUE 'OPEN_FOOD_FACTS'`,
+    );
+    expect(added).toContain(
+      `ALTER TYPE "NutritionImportSource" ADD VALUE 'CNF'`,
+    );
+    expect(added).toContain(
+      `ALTER TYPE "NutritionImportSource" ADD VALUE 'OPEN_FOOD_FACTS'`,
+    );
+    expect(added).not.toContain('Food_source_household_check');
+
+    const check = readFileSync(
+      join(
+        migrationsDir,
+        '20270101021100_food_source_household_check_imported_sources',
+        'migration.sql',
+      ),
+      'utf8',
+    );
+    expect(check).toContain('Food_source_household_check');
+    expect(check).toContain(`'CNF'`);
+    expect(check).toContain(`'OPEN_FOOD_FACTS'`);
+    expect(check).toContain(`"source" = 'USER'`);
+    expect(check).toContain('"householdId" IS NULL');
+    expect(check).toContain('"deletedAt" IS NULL');
+  });
+
   it('records whether a nutrition import asked to keep staging', () => {
     const sql = readFileSync(
       join(

@@ -6,8 +6,14 @@ import {
   isCalorieUsdaNbr,
   normalizeNutrientUnit,
   unmappedNutrientOrder,
-  type NutrientDisplayTier,
 } from './canonical-nutrients.js';
+import type {
+  CatalogTranslationPlan,
+  PlannedFood,
+  PlannedFoodNutrient,
+  PlannedNutrient,
+  PlannedPortion,
+} from './catalog-plan.js';
 import {
   isPositiveDecimal,
   normalizeDecimal,
@@ -84,43 +90,15 @@ export interface UsdaTranslationOptions {
   readonly includeBranded: boolean;
 }
 
-export interface PlannedNutrient {
-  code: string;
-  name: string;
-  unit: string;
-  usdaId: string;
-  displayTier: NutrientDisplayTier;
-  parentCode: string | null;
-  displayOrder: number;
-  /** Previous catalog codes this row replaces, including USDA nutrient numbers. */
-  legacyCodes: readonly string[];
-}
+export type {
+  PlannedFood,
+  PlannedFoodNutrient,
+  PlannedNutrient,
+  PlannedPortion,
+} from './catalog-plan.js';
 
-export interface PlannedFoodNutrient {
-  code: string;
-  amountPer100g: string;
-}
-
-export interface PlannedPortion {
-  position: number;
-  description: string;
-  gramWeight: string;
-  volumeAmount: string | null;
-  volumeUnit: VolumeUnitId | null;
-}
-
-export interface PlannedFood {
-  sourceId: string;
-  name: string;
-  category: string | null;
-  brand: string | null;
-  nutrients: PlannedFoodNutrient[];
-  portions: PlannedPortion[];
-}
-
-export interface UsdaTranslationPlan {
-  nutrients: PlannedNutrient[];
-  foods: PlannedFood[];
+export interface UsdaTranslationPlan extends CatalogTranslationPlan {
+  source: 'USDA_FDC';
 }
 
 /**
@@ -183,6 +161,7 @@ export function buildUsdaTranslationPlan(
   addParentNutrients(nutrientPlans);
 
   return {
+    source: 'USDA_FDC',
     nutrients: [...nutrientPlans.values()].sort((left, right) => {
       if (left.displayOrder !== right.displayOrder) {
         return left.displayOrder - right.displayOrder;
@@ -389,7 +368,6 @@ function plannedNutrient(definition: UsdaNutrientRow): PlannedNutrient {
       code: mapped.code,
       name: mapped.name,
       unit: mapped.unit,
-      usdaId: definition.usdaId,
       displayTier: mapped.displayTier,
       parentCode: mapped.parentCode,
       displayOrder: mapped.displayOrder,
@@ -407,7 +385,6 @@ function plannedNutrient(definition: UsdaNutrientRow): PlannedNutrient {
       normalizeNutrientUnit(definition.unitName),
       `USDA nutrient ${definition.usdaId} unit`,
     ),
-    usdaId: definition.usdaId,
     displayTier: 'detailed',
     parentCode: null,
     displayOrder: unmappedNutrientOrder(definition.rank, code),
@@ -448,7 +425,6 @@ function addParentNutrients(plans: Map<string, PlannedNutrient>): void {
           code: parent.code,
           name: parent.name,
           unit: parent.unit,
-          usdaId: parent.code,
           displayTier: parent.displayTier,
           parentCode: parent.parentCode,
           displayOrder: parent.displayOrder,

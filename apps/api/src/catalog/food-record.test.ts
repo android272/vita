@@ -13,7 +13,10 @@ describe('visibleFoodWhere', () => {
       deletedAt: null,
       OR: [
         { source: 'USER', householdId: HOUSEHOLD_ID },
-        { source: { in: ['USDA_FDC', 'VITA'] }, householdId: null },
+        {
+          source: { in: ['USDA_FDC', 'CNF', 'OPEN_FOOD_FACTS', 'VITA'] },
+          householdId: null,
+        },
       ],
     });
   });

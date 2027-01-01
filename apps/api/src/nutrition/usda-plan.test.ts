@@ -9,6 +9,7 @@ describe('USDA translation plan', () => {
 
   it('writes foundation and SR Legacy foods with FDC ids and skips branded by default', () => {
     const plan = buildUsdaTranslationPlan(rows, { includeBranded: false });
+    expect(plan.source).toBe('USDA_FDC');
     expect(plan.foods.map((food) => food.sourceId)).toEqual([
       '321358',
       '167512',
@@ -18,7 +19,6 @@ describe('USDA translation plan', () => {
         code: 'calories',
         name: 'Calories',
         unit: 'kcal',
-        usdaId: '1008',
         displayTier: 'core',
         parentCode: null,
         displayOrder: 10,
@@ -28,7 +28,6 @@ describe('USDA translation plan', () => {
         code: 'protein',
         name: 'Protein',
         unit: 'g',
-        usdaId: '1003',
         displayTier: 'core',
         parentCode: null,
         displayOrder: 60,
@@ -290,7 +289,6 @@ describe('USDA translation plan', () => {
         code: '201',
         name: 'Solids',
         unit: 'g',
-        usdaId: '1001',
         displayTier: 'detailed',
         parentCode: null,
         displayOrder: 20200,

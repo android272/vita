@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import {
+  isNutritionImportSource,
+  type NutritionImportSource,
+} from '@vita/types';
 import type { NutritionImport } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { hasControlCharacter } from '../repository/plain-text.js';
@@ -44,7 +48,7 @@ export interface TranslateUsdaOptions {
 
 export interface NutritionImportRecord {
   id: string;
-  source: 'USDA_FDC';
+  source: NutritionImportSource;
   datasetVersion: string;
   loadedAt: Date;
   translationStatus: 'LOADING' | 'LOADED' | 'SUCCEEDED' | 'FAILED';
@@ -230,9 +234,9 @@ function readImportId(value: string): string {
 }
 
 function toImportRecord(row: NutritionImport): NutritionImportRecord {
-  if (row.source !== 'USDA_FDC') {
+  if (!isNutritionImportSource(row.source)) {
     throw new NutritionIngestionError(
-      `Nutrition import ${row.id} is ${row.source}. The USDA translator cannot read it.`,
+      `Nutrition import ${row.id} has an unknown source.`,
     );
   }
   if (

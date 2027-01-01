@@ -1,13 +1,18 @@
 import type { FoodSource } from '../generated/prisma/client.js';
 
-export const IMPORTED_FOOD_SOURCES = ['USDA_FDC', 'VITA'] as const;
+export const IMPORTED_FOOD_SOURCES = [
+  'USDA_FDC',
+  'CNF',
+  'OPEN_FOOD_FACTS',
+  'VITA',
+] as const;
 
 export type ImportedFoodSource = (typeof IMPORTED_FOOD_SOURCES)[number];
 
 export function isImportedFoodSource(
   source: FoodSource,
 ): source is ImportedFoodSource {
-  return source === 'USDA_FDC' || source === 'VITA';
+  return (IMPORTED_FOOD_SOURCES as readonly string[]).includes(source);
 }
 
 /**

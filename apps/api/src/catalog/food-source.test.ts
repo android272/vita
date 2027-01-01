@@ -7,12 +7,24 @@ describe('assertCustomFood', () => {
     expect(() => assertCustomFood('USER', 'delete')).not.toThrow();
   });
 
-  it('rejects imported USDA and Vita foods with an explicit error', () => {
+  it('rejects imported USDA, CNF, Open Food Facts, and Vita foods with an explicit error', () => {
     expect(() => assertCustomFood('USDA_FDC', 'update')).toThrow(
       FoodReadOnlyError,
     );
     expect(() => assertCustomFood('USDA_FDC', 'delete')).toThrow(
       'Imported USDA_FDC foods cannot be deleted.',
+    );
+    expect(() => assertCustomFood('CNF', 'update')).toThrow(
+      'Imported CNF foods cannot be changed.',
+    );
+    expect(() => assertCustomFood('CNF', 'delete')).toThrow(
+      'Imported CNF foods cannot be deleted.',
+    );
+    expect(() => assertCustomFood('OPEN_FOOD_FACTS', 'update')).toThrow(
+      'Imported OPEN_FOOD_FACTS foods cannot be changed.',
+    );
+    expect(() => assertCustomFood('OPEN_FOOD_FACTS', 'delete')).toThrow(
+      'Imported OPEN_FOOD_FACTS foods cannot be deleted.',
     );
     expect(() => assertCustomFood('VITA', 'update')).toThrow(
       'Imported VITA foods cannot be changed.',

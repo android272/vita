@@ -441,23 +441,26 @@ model FileAsset {
 }
 
 /// Where a catalog row came from.
-/// USDA_FDC and VITA are instance-wide imports. USER is a household custom item.
+/// USDA_FDC, CNF, OPEN_FOOD_FACTS, and VITA are instance-wide imports.
+/// USER is a household custom item.
 enum FoodSource {
   USDA_FDC
   VITA
   USER
+  CNF
+  OPEN_FOOD_FACTS
 }
 
 /// Shared item catalog.
 /// USER rows belong to one household and may omit nutrition.
-/// USDA_FDC and VITA rows are instance-wide (`householdId` null) and are
-/// read-only through the API. `category` is free-form text. A row is not
-/// assumed to be edible. Domain tags are added later (issue #30), not here.
-/// `deletedAt` soft-deletes a USER food. Imports are replaced by their
-/// translator and are not soft-deleted.
+/// USDA_FDC, CNF, OPEN_FOOD_FACTS, and VITA rows are instance-wide
+/// (`householdId` null) and are read-only through the API. `category` is
+/// free-form text. A row is not assumed to be edible. Domain tags are added
+/// later (issue #30), not here. `deletedAt` soft-deletes a USER food.
+/// Imports are replaced by their translator and are not soft-deleted.
 model Food {
   id           String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  /// Set for USER. Null for USDA_FDC and VITA.
+  /// Set for USER. Null for USDA_FDC, CNF, OPEN_FOOD_FACTS, and VITA.
   householdId  String?                  @db.Uuid
   name         String
   description  String?
@@ -556,10 +559,13 @@ model FoodPortion {
 }
 
 /// A nutrition source whose bulk files can be loaded into staging.
-/// USDA FoodData Central is the first source. A later source adds a value
-/// here, its own staging tables, and its own translator.
+/// USDA FoodData Central is the first source. CNF and OPEN_FOOD_FACTS are
+/// reserved for later adapters. A later source adds a value here, its own
+/// staging tables, and its own translator.
 enum NutritionImportSource {
   USDA_FDC
+  CNF
+  OPEN_FOOD_FACTS
 }
 
 /// Latest translation attempt for one loaded dataset.

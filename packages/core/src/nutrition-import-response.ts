@@ -1,6 +1,7 @@
 import {
   USDA_DATASET_IDS,
   USDA_UI_STATUSES,
+  isNutritionImportSource,
   type NutritionImportSummary,
   type UsdaActiveBatchStatus,
   type UsdaBatchItemStatus,
@@ -122,7 +123,11 @@ function parseImport(
   status: number,
 ): NutritionImportSummary {
   const record = requireRecord(value, 'USDA import', url, status);
-  if (typeof record.id !== 'string' || record.source !== 'USDA_FDC') {
+  if (
+    typeof record.id !== 'string' ||
+    typeof record.source !== 'string' ||
+    !isNutritionImportSource(record.source)
+  ) {
     throw fail('USDA import row is invalid.', url, status);
   }
   if (typeof record.datasetVersion !== 'string') {
@@ -139,7 +144,7 @@ function parseImport(
   }
   return {
     id: record.id,
-    source: 'USDA_FDC',
+    source: record.source,
     datasetVersion: record.datasetVersion,
     loadedAt: requireIso(record.loadedAt, 'loadedAt', url, status),
     translationStatus,

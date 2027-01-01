@@ -35,7 +35,7 @@ deletedAt DateTime? @db.Timestamptz(6)
 
 Reads go through `whereNotDeleted()` in `apps/api/src/repository/where-active.ts`. That helper forces `deletedAt: null`. There is no global Prisma filter, so a query that forgets the helper can still see deleted rows. Repository methods for user data must use the helper. `UserDataRecordRepository` is the reference implementation.
 
-Imported reference data, including USDA FoodData Central rows, is not user data. Those tables do not need `deletedAt`.
+Imported reference data, including USDA FoodData Central, Canadian Nutrient File, and Open Food Facts rows, is not user data. Those tables do not need `deletedAt`.
 
 ## Instance configuration
 
@@ -87,12 +87,12 @@ Phase 1 UI uses that default household. New members join it. A household switche
 
 ## Data scoping
 
-- Instance-wide tables, including USDA nutrition data, `InstanceSetting`, and `InstanceModule`, have no `householdId`.
+- Instance-wide tables, including imported nutrition data, `InstanceSetting`, and `InstanceModule`, have no `householdId`.
 - Household-scoped tables (recipes, pantry, meal plans, shopping lists, and later shared kitchen records) carry a required `householdId`. API queries scope them by the signed-in user's active household.
 - Personal tables carry `userId`. Food log entries carry `userId` and, in Phase 1, are visible to the household. Core v2 makes Food Log Personal by default. The migration choice for existing entries is still open. Do not add food-log privacy columns in Phase 1.
 - `FileAsset` is household-scoped and may also set `userId` when the file is personal. A personal file is visible only to that user. The bytes live on the uploads volume (`UPLOADS_DIR`), not in the row.
 - `WorkspaceState` is per user. It carries `userId` and no `householdId`. Phase 1 stores one row per user and module under `workspaceKey` `default`. It is UI state, not a health record, and has no `deletedAt`.
-- The household `Food` catalog holds both scopes in one table. `USER` rows require `householdId`. `USDA_FDC` and `VITA` rows are instance-wide and leave `householdId` null. See [nutrition-data.md](nutrition-data.md).
+- The household `Food` catalog holds both scopes in one table. `USER` rows require `householdId`. Imported `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, and `VITA` rows are instance-wide and leave `householdId` null. See [nutrition-data.md](nutrition-data.md).
 
 ## Attribution
 
