@@ -181,11 +181,17 @@ describe('linked foods', () => {
       await prisma.linkedFoodPortion.deleteMany({
         where: { suppliedFoodId: { in: [usdaFoodId, cnfFoodId] } },
       });
+      const memberships = await prisma.linkedFoodMember.findMany({
+        where: { foodId: { in: [usdaFoodId, cnfFoodId] } },
+        select: { linkedFoodId: true },
+      });
       await prisma.linkedFoodMember.deleteMany({
         where: { foodId: { in: [usdaFoodId, cnfFoodId] } },
       });
       await prisma.linkedFood.deleteMany({
-        where: { name: { contains: 'Potato' } },
+        where: {
+          id: { in: memberships.map((member) => member.linkedFoodId) },
+        },
       });
       await prisma.instanceSetting.deleteMany({
         where: {
