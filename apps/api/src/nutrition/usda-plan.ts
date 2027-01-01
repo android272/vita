@@ -126,7 +126,8 @@ export interface UsdaTranslationPlan {
 /**
  * Translate one import's staging rows into catalog writes.
  * This is plain code for USDA. It does not write, and it does not guess a
- * missing amount, category, or portion. Callers write the plan in one transaction.
+ * missing amount, category, or portion. Callers write nutrient definitions
+ * first, then foods in bounded groups.
  */
 export function buildUsdaTranslationPlan(
   rows: UsdaStagingRows,

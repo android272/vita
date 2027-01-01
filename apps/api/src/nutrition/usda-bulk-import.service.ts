@@ -408,12 +408,6 @@ export class UsdaBulkImportService {
     );
 
     try {
-      const translated = await this.ingestion.translateUsdaImport(staged.id, {
-        includeBranded: input.includeBranded,
-      });
-      this.logger.log(
-        `Translated USDA import ${staged.id}: ${translated.foodCount} foods, ${translated.nutrientCount} nutrients, ${translated.portionCount} portions.`,
-      );
       await this.report(
         importProgress({
           phase: 'translate',
@@ -422,6 +416,12 @@ export class UsdaBulkImportService {
           importId: staged.id,
         }),
         input.hooks,
+      );
+      const translated = await this.ingestion.translateUsdaImport(staged.id, {
+        includeBranded: input.includeBranded,
+      });
+      this.logger.log(
+        `Translated USDA import ${staged.id}: ${translated.foodCount} foods, ${translated.nutrientCount} nutrients, ${translated.portionCount} portions.`,
       );
 
       if (input.keepStaging) {

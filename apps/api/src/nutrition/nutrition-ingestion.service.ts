@@ -3,7 +3,12 @@ import type { NutritionImport } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { hasControlCharacter } from '../repository/plain-text.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
-import { insertUsdaStaging, writeUsdaPlan } from './nutrition-write.js';
+import {
+  insertUsdaStaging,
+  usdaCatalogFoodGroups,
+  writeUsdaFoodGroup,
+  writeUsdaNutrientDefinitions,
+} from './nutrition-write.js';
 import { parseUsdaFiles, type UsdaStagingRows } from './usda-layout.js';
 import { withUsdaStagingLoadLock } from './usda-staging-lock.js';
 import {
@@ -127,7 +132,10 @@ export class NutritionIngestionService {
 
   /**
    * Translate an import that is already in staging.
-   * The CSV files are not read again. A failed plan writes no food rows.
+   * The CSV files are not read again. A failed plan writes no catalog rows.
+   * Nutrient definitions are written first. Foods are then written in bounded
+   * groups, each group in its own transaction with that group's nutrients and
+   * portions. The import is marked SUCCEEDED only after every group is written.
    * Running it again updates the same foods, nutrients, and portions.
    */
   async translateUsdaImport(
@@ -158,24 +166,30 @@ export class NutritionIngestionService {
       const rows = await readStaging(this.prisma, id);
       const plan = buildUsdaTranslationPlan(rows, { includeBranded });
       const counts = countPlan(plan);
-      const saved = await this.prisma.$transaction(
-        async (tx) => {
-          await writeUsdaPlan(tx, plan);
-          return tx.nutritionImport.update({
-            where: { id },
-            data: {
-              translationStatus: 'SUCCEEDED',
-              translatedAt: new Date(),
-              errorMessage: null,
-              errorDetails: null,
-              foodCount: counts.foodCount,
-              nutrientCount: counts.nutrientCount,
-              portionCount: counts.portionCount,
-            },
-          });
-        },
+      const nutrientIds = await this.prisma.$transaction(
+        async (tx) => writeUsdaNutrientDefinitions(tx, plan.nutrients),
         { timeout: TRANSLATION_TIMEOUT_MS },
       );
+      for (const foods of usdaCatalogFoodGroups(plan.foods)) {
+        await this.prisma.$transaction(
+          async (tx) => {
+            await writeUsdaFoodGroup(tx, foods, nutrientIds);
+          },
+          { timeout: TRANSLATION_TIMEOUT_MS },
+        );
+      }
+      const saved = await this.prisma.nutritionImport.update({
+        where: { id },
+        data: {
+          translationStatus: 'SUCCEEDED',
+          translatedAt: new Date(),
+          errorMessage: null,
+          errorDetails: null,
+          foodCount: counts.foodCount,
+          nutrientCount: counts.nutrientCount,
+          portionCount: counts.portionCount,
+        },
+      });
       return { import: toImportRecord(saved), ...counts };
     } catch (error: unknown) {
       await markFailed(this.prisma, id, error);
