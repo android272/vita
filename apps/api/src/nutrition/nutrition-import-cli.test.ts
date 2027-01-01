@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { parseNutritionImportCli } from './nutrition-import-cli.js';
+
+describe('nutrition import CLI', () => {
+  it('parses a sourced import and leaves branded and staging off by default', () => {
+    expect(
+      parseNutritionImportCli([
+        'import',
+        '--source',
+        'USDA_FDC',
+        '--path',
+        '/data/fdc',
+        '--dataset-version',
+        'FoodData Central December 2025',
+      ]),
+    ).toEqual({
+      command: 'import',
+      source: 'USDA_FDC',
+      path: '/data/fdc',
+      datasetVersion: 'FoodData Central December 2025',
+      includeBranded: false,
+      keepStaging: false,
+    });
+  });
+
+  it('prunes one source or every registered source', () => {
+    expect(parseNutritionImportCli(['prune'])).toEqual({
+      command: 'prune',
+      source: null,
+      importId: null,
+    });
+    expect(parseNutritionImportCli(['prune', '--source', 'USDA_FDC'])).toEqual({
+      command: 'prune',
+      source: 'USDA_FDC',
+      importId: null,
+    });
+  });
+
+  it('rejects a missing source and an unknown source', () => {
+    expect(() =>
+      parseNutritionImportCli([
+        'import',
+        '--path',
+        '/data',
+        '--dataset-version',
+        'v',
+      ]),
+    ).toThrow(/requires --source/);
+    expect(() =>
+      parseNutritionImportCli([
+        'import',
+        '--source',
+        'UNKNOWN',
+        '--path',
+        '/data',
+        '--dataset-version',
+        'v',
+      ]),
+    ).toThrow(/not supported/);
+  });
+});

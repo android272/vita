@@ -2,7 +2,7 @@
 
 Background work runs in the API process through [BullMQ](https://docs.bullmq.io/) and the Redis service from Docker Compose. PostgreSQL stays the source of truth. Redis only holds the queue.
 
-The USDA import job uses this runner. [nutrition-ingestion.md](nutrition-ingestion.md) is the staging and translation pipeline it calls. A server-path job reads CSV files that are already on the server. An admin download or zip-upload job fetches or unpacks a zip only after that admin action, then calls the same importer. Catalog reads never download nutrition data.
+The USDA import job uses this runner. [nutrition-ingestion.md](nutrition-ingestion.md) is the shared import core and the USDA adapter it calls. A server-path job reads CSV files that are already on the server. An admin download or zip-upload job fetches or unpacks a zip only after that admin action, then calls the same importer. Catalog reads never download nutrition data. Jobs already queued as `usda-fdc` or `usda-fdc-acquire` still run after an upgrade.
 
 ## Configuration
 

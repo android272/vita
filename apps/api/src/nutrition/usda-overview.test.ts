@@ -239,7 +239,7 @@ function defaultLabel(
     return 'Extracting files';
   }
   if (phase === 'importing') {
-    return 'Reading CSV files';
+    return 'Reading source files';
   }
   if (phase === 'failed') {
     return 'Failed';

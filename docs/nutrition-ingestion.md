@@ -2,7 +2,7 @@
 
 Nutrition imports use three layers. Recipes, the pantry, and the food log read only the third. The running app does not call USDA, or any other nutrition service, during search or catalog reads.
 
-The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls the pipeline below. An instance admin can also start a one-click download or a zip upload from Settings → Nutrition. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer.
+Every source uses the shared import core in `apps/api/src/nutrition/pipeline/`. That core owns the `NutritionImport` lifecycle, grouped catalog writes, advisory locks, staging purge, leftover cleanup, and prune. A source adapter supplies file discovery, staging, validation, and translation. USDA FoodData Central is the first adapter. The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls that core. An instance admin can also start a one-click download or a zip upload from Settings → Nutrition. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer. The generic `nutrition:import` CLI accepts `--source` and can prune across registered sources.
 
 ## The three layers
 
@@ -61,13 +61,13 @@ A required column that is missing, or a column this loader does not list, stops 
 
 Other USDA files (lab methods, samples, microbes, input foods) are not staged. The catalog translator does not read them. Adding one means adding a staging table and changing the USDA translator, which is the intended place for a layout change.
 
-`NutritionIngestionService.loadUsdaStaging` in `apps/api/src/nutrition` takes the dataset version and the CSV text. It does not open a path, start a queue, or expose an HTTP route. `UsdaBulkImportService` reads a local directory and calls that method.
+`NutritionIngestionService.loadUsdaStaging` in `apps/api/src/nutrition` takes the dataset version and the CSV text. It does not open a path, start a queue, or expose an HTTP route. It calls the shared core, which asks the USDA adapter to parse and insert staging. `UsdaBulkImportService` reads a local directory and calls the same core.
 
 ### 2. Translation
 
 `buildUsdaTranslationPlan` is the USDA translator. It is ordinary TypeScript. Canonical names, units, tiers, and parent links live in `canonical-nutrients.ts`. There is no expression language and no shared engine that a second source would configure.
 
-`NutritionIngestionService.translateUsdaImport` reads that import's staging rows and writes the catalog. It does not read the CSV again. Pass `{ includeBranded: true }` to publish branded foods. The default leaves them in staging.
+The shared core reads that import's staging through its adapter and writes the catalog. USDA translation still goes through `NutritionIngestionService.translateUsdaImport`. It does not read the CSV again. Pass `{ includeBranded: true }` to publish branded foods. The default leaves them in staging.
 
 What the USDA translator writes:
 
@@ -91,7 +91,7 @@ Published data types are `foundation_food` and `sr_legacy_food`. `branded_food` 
 
 A nutrient code that already exists is reused. Re-running translation updates that row's name, unit, display tier, parent, and display order from the current taxonomy. USDA numbers that were previously stored as catalog codes (`208`, `203`) are renamed onto the canonical codes. Kilocalorie rows `208`, `957`, and `958` collapse onto `calories`.
 
-The plan is checked before any catalog row is written. A plan that fails validation writes nothing. After that check, nutrient definitions are written and merged in their own transaction. Foods are then written in bounded groups of 250. Each group is its own transaction and writes those foods together with all of their nutrients and portions, so a food is never committed without them or with a mix of old and new values. Inside each transaction, catalog rows are still written in bounded batches sized to stay under PostgreSQL's bind-parameter limit. Existing foods keep their ids: the translator updates those rows in batches, deletes their previous nutrients and portions in batches, and inserts the replacement nutrients and portions in batches. New foods are inserted in batches. When two catalog nutrient rows must become one canonical nutrient, the extra `FoodNutrient` rows are moved or dropped with set-based statements, then the extra nutrient is deleted. Each transaction has a 120-second limit. The groups are sized so a write stays well under that limit, including a re-import that deletes old nutrients and portions first. `translationStatus` becomes `SUCCEEDED` only after every group is written. If a group fails, that group's transaction rolls back, earlier groups stay in the catalog, `translationStatus` is set to `FAILED`, and the error is stored. Retrying the same import updates the foods already written and finishes the rest without inserting a second food, nutrient, or portion. Foods from an earlier successful translation stay. The bulk importer then purges that import's staging unless `keepStaging` is set. If that cleanup fails, the importer logs the cleanup error and still reports the original translation error. Progress reports "Importing foods and nutrients" when the catalog write starts.
+The plan is checked before any catalog row is written. A plan that fails validation writes nothing. After that check, nutrient definitions are written and merged in their own transaction. Foods are then written in bounded groups of 250. Each group is its own transaction and writes those foods together with all of their nutrients and portions, so a food is never committed without them or with a mix of old and new values. Every source uses those grouped short transactions. Inside each transaction, catalog rows are still written in bounded batches sized to stay under PostgreSQL's bind-parameter limit. Existing foods keep their ids: the writer updates those rows in batches, deletes their previous nutrients and portions in batches, and inserts the replacement nutrients and portions in batches. New foods are inserted in batches. When two catalog nutrient rows must become one canonical nutrient, the extra `FoodNutrient` rows are moved or dropped with set-based statements, then the extra nutrient is deleted. Each transaction has a 120-second limit. The groups are sized so a write stays well under that limit, including a re-import that deletes old nutrients and portions first. `translationStatus` becomes `SUCCEEDED` only after every group is written. If a group fails, that group's transaction rolls back, earlier groups stay in the catalog, `translationStatus` is set to `FAILED`, and the error is stored. Retrying the same import updates the foods already written and finishes the rest without inserting a second food, nutrient, or portion. Foods from an earlier successful translation stay. The core then purges that import's staging unless `keepStaging` is set. If that cleanup fails, the core logs the cleanup error and still reports the original translation error. Progress reports "Reading source files", "Staging dataset", "Importing foods and nutrients", and "Cleaning up staging" when each stage starts. One shared session lock serializes imports across sources, including CLI and worker runs, because every source writes the same nutrient definitions. If another import holds that lock, the new run fails with a clear message.
 
 Running the translator again for the same import updates foods with that `source` and `sourceId`. It replaces their nutrients and portions. It does not insert a second food, nutrient, or portion. It does not delete USDA foods that are absent from this import.
 
@@ -103,13 +103,13 @@ Staging purge deletes that import's raw staging rows in bounded batches, then re
 
 ## Adding a later source
 
-A new source, including Vita's own nutrition database, does not change the tables the app reads. It adds three things:
+A new source, including Vita's own nutrition database, does not change the tables the app reads. It adds an adapter on the shared core:
 
 1. A `NutritionImportSource` value and staging tables whose columns are that source's own fields. Put them in `core.prisma` (the catalog and these imports are Core) and add one migration under `apps/api/prisma/migrations`.
-2. A translator module of plain TypeScript, next to `usda-plan.ts`, that reads those staging tables and upserts `Food`, `Nutrient`, `FoodNutrient`, and `FoodPortion`. Vita's own database uses `source` `VITA` and a `sourceId` that translator chooses. Do not add a mapping configuration or a shared rules engine.
-3. A load function that validates that source's file layout and inserts staging rows for one `NutritionImport`. An unknown column or a missing required column throws before any insert.
+2. A typed adapter that names its import source, catalog food source, and display name; discovers and reads local files; owns its staging tables, including batch insert and deleting one import's rows; validates the file layout and rows; and translates staging into the shared catalog plan. Nutrients map to canonical codes in `canonical-nutrients.ts`. Keep that source's options typed. Do not add a mapping configuration or a shared rules engine.
+3. Register the adapter in the source registry. The core then owns load, translation, grouped catalog writes, locks, purge, leftover cleanup, and prune. An unknown column or a missing required column throws before any insert.
 
-Recipes, the pantry, and the food log keep reading the catalog. They do not read the new staging tables. If that source changes its layout, change its staging columns and its translator. Leave the other translators alone.
+Recipes, the pantry, and the food log keep reading the catalog. They do not read the new staging tables. If that source changes its layout, change its staging columns and its translator. Leave the other translators and the core alone. Importing or pruning one source never deletes another source's retained staging or foods.
 
 `FoodSource` is `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, and `USER`. `NutritionImportSource` is `USDA_FDC`, `CNF`, and `OPEN_FOOD_FACTS`. A source that is none of those needs a new enum value and a migration. PostgreSQL cannot use a newly added enum value in the same transaction that adds it, so the value and any check constraint that names it land in separate migrations. `USER` foods are not imports. Households create them through `POST /foods`, with or without a source loaded. CNF and Open Food Facts adapters are later issues; this catalog can already store those foods as instance-wide, read-only rows.
 
@@ -155,7 +155,17 @@ pnpm --filter @vita/api usda:import -- import \
 
 pnpm --filter @vita/api usda:import -- prune
 pnpm --filter @vita/api usda:import -- prune --import <uuid>
+
+pnpm --filter @vita/api nutrition:import -- import \
+  --source USDA_FDC \
+  --path /path/to/FoodData_Central_foundation_food_csv \
+  --dataset-version "FoodData Central December 2025"
+
+pnpm --filter @vita/api nutrition:import -- prune
+pnpm --filter @vita/api nutrition:import -- prune --source USDA_FDC
 ```
+
+The USDA-only prune commands continue to prune only USDA imports. `nutrition:import prune` without `--source` purges every registered source.
 
 `--include-branded` and `--keep-staging` are off when they are omitted. Progress is written to the API log. A failure is printed and the process exits non-zero. The JSON summary on stdout is the audit of that run.
 
