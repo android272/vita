@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { CatalogModule } from '../catalog/catalog.module.js';
+import { LinkedFoodService } from '../catalog/linked-food.service.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NutritionIngestionService } from './nutrition-ingestion.service.js';
@@ -14,7 +16,7 @@ import { UsdaBulkImportService } from './usda-bulk-import.service.js';
  * beside this module so a CLI can import without starting a queue.
  */
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, CatalogModule],
   providers: [
     {
       provide: NutritionSourceRegistry,
@@ -22,9 +24,12 @@ import { UsdaBulkImportService } from './usda-bulk-import.service.js';
     },
     {
       provide: NutritionImportCoreService,
-      useFactory: (prisma: PrismaService, registry: NutritionSourceRegistry) =>
-        new NutritionImportCoreService(prisma, registry),
-      inject: [PrismaService, NutritionSourceRegistry],
+      useFactory: (
+        prisma: PrismaService,
+        registry: NutritionSourceRegistry,
+        linkedFoods: LinkedFoodService,
+      ) => new NutritionImportCoreService(prisma, registry, linkedFoods),
+      inject: [PrismaService, NutritionSourceRegistry, LinkedFoodService],
     },
     {
       provide: NutritionIngestionService,
@@ -47,9 +52,12 @@ import { UsdaBulkImportService } from './usda-bulk-import.service.js';
     },
     {
       provide: CnfBulkImportService,
-      useFactory: (prisma: PrismaService, core: NutritionImportCoreService) =>
-        new CnfBulkImportService(prisma, core),
-      inject: [PrismaService, NutritionImportCoreService],
+      useFactory: (
+        prisma: PrismaService,
+        core: NutritionImportCoreService,
+        linkedFoods: LinkedFoodService,
+      ) => new CnfBulkImportService(prisma, core, linkedFoods),
+      inject: [PrismaService, NutritionImportCoreService, LinkedFoodService],
     },
   ],
   exports: [

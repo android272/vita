@@ -2,7 +2,7 @@
 
 Nutrition imports use three layers. Recipes, the pantry, and the food log read only the third. The running app does not call USDA, or any other nutrition service, during search or catalog reads.
 
-Every source uses the shared import core in `apps/api/src/nutrition/pipeline/`. That core owns the `NutritionImport` lifecycle, grouped catalog writes, advisory locks, staging purge, leftover cleanup, and prune. A source adapter supplies file discovery, staging, validation, and translation. USDA FoodData Central is the first adapter. Canadian Nutrient File (CNF) is the second. The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls that core. An instance admin can also start a one-click download or a zip upload from Settings → Nutrition. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer. The generic `nutrition:import` CLI accepts `--source` and can prune across registered sources. CNF download and Settings upload are later work.
+Every source uses the shared import core in `apps/api/src/nutrition/pipeline/`. That core owns the `NutritionImport` lifecycle, grouped catalog writes, advisory locks, staging purge, leftover cleanup, and prune. A source adapter supplies file discovery, staging, validation, and translation. USDA FoodData Central is the first adapter. Canadian Nutrient File (CNF) is the second. The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls that core. An instance admin can also start a one-click download or a zip upload from Settings → Nutrition. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer. The generic `nutrition:import` CLI accepts `--source` and can prune across registered sources. CNF download and Settings upload are later work. After an import finishes, or after a failed import that already wrote catalog batches, Vita rebuilds combined foods for that source. A rebuild error is reported separately and does not change the import result. Pruning staging does not change combined foods.
 
 ## The three layers
 
@@ -14,7 +14,7 @@ source files  ->  staging (source shape)  ->  translator (plain code)  ->  Vita 
 | ---------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | Staging          | One source's files in that source's own columns, plus a record of the load | That source's translator                                         |
 | Translation      | No tables. One TypeScript module per source                                | The import job, when it exists                                   |
-| Vita food tables | `Food`, `Nutrient`, `FoodNutrient`, `FoodPortion`                          | Recipes, pantry, food log, `GET /foods/:id`, and `GET /foods?q=` |
+| Vita food tables | `Food`, `Nutrient`, `FoodNutrient`, `FoodPortion`, and linked-food tables  | Recipes, pantry, food log, `GET /foods/:id`, and `GET /foods?q=` |
 
 [nutrition-data.md](nutrition-data.md) is the catalog. This document is how rows get there.
 

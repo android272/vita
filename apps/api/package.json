@@ -16,6 +16,7 @@
     "schema:ownership": "node dist/prisma/schema-ownership-cli.js",
     "usda:import": "node dist/nutrition/usda-import-cli.js",
     "nutrition:import": "node dist/nutrition/nutrition-import-cli.js",
+    "nutrition:linked": "node dist/catalog/linked-food-cli.js",
     "test:jobs": "vitest run --config vitest.jobs.config.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

@@ -38,6 +38,8 @@ export default defineConfig({
       'test/usda-import.e2e-spec.ts',
       'test/nutrition-import-core.e2e-spec.ts',
       'test/cnf-import.e2e-spec.ts',
+      'test/linked-food.e2e-spec.ts',
+      'test/linked-food-jobs.e2e-spec.ts',
       'test/usda-import-http.e2e-spec.ts',
       'test/usda-import-admin.e2e-spec.ts',
       'test/usda-import-jobs.e2e-spec.ts',

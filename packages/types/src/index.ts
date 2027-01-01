@@ -482,7 +482,9 @@ export {
   type ShoppingVisibility,
 } from './shopping.js';
 export {
+  FOOD_RECORD_SOURCES,
   FOOD_SOURCES,
+  isFoodRecordSource,
   isFoodSource,
   type CreateFoodInput,
   type FoodNutrientAmount,
@@ -490,11 +492,21 @@ export {
   type FoodPortionInput,
   type FoodPortionRecord,
   type FoodRecord,
+  type FoodRecordSource,
   type FoodSearchPage,
   type FoodSearchQuery,
   type FoodSource,
   type UpdateFoodInput,
 } from './food.js';
+export {
+  LINKED_FOOD_SOURCES,
+  type LinkedFoodAdminStatus,
+  type LinkedFoodQueuedRebuild,
+  type LinkedFoodRebuildJobStatus,
+  type LinkedFoodRebuildResult,
+  type LinkedFoodRebuildStatus,
+  type LinkedFoodSource,
+} from './linked-food.js';
 export {
   DEFAULT_NUTRIENT_DISPLAY,
   NUTRIENT_DISPLAY_TIERS,

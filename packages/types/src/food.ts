@@ -20,6 +20,15 @@ export function isFoodSource(value: string): value is FoodSource {
   return (FOOD_SOURCES as readonly string[]).includes(value);
 }
 
+/** Catalog reads may also return a combined linked food. */
+export const FOOD_RECORD_SOURCES = [...FOOD_SOURCES, 'LINKED'] as const;
+
+export type FoodRecordSource = (typeof FOOD_RECORD_SOURCES)[number];
+
+export function isFoodRecordSource(value: string): value is FoodRecordSource {
+  return (FOOD_RECORD_SOURCES as readonly string[]).includes(value);
+}
+
 /** One nutrient amount per 100 g of food. `amountPer100g` is a decimal string. */
 export interface FoodNutrientAmount {
   id: string;
@@ -31,6 +40,9 @@ export interface FoodNutrientAmount {
   displayTier?: NutrientDisplayTier;
   parentCode?: string | null;
   displayOrder?: number;
+  /** Present on combined linked-food reads. */
+  suppliedBySource?: FoodRecordSource;
+  suppliedByFoodId?: string;
 }
 
 /**
@@ -44,6 +56,9 @@ export interface FoodPortionRecord {
   gramWeight: string;
   volumeAmount: string | null;
   volumeUnit: string | null;
+  /** Present on combined linked-food reads. */
+  suppliedBySource?: FoodRecordSource;
+  suppliedByFoodId?: string;
 }
 
 /**
@@ -57,7 +72,7 @@ export interface FoodRecord {
   householdId: string | null;
   name: string;
   description: string | null;
-  source: FoodSource;
+  source: FoodRecordSource;
   sourceId: string;
   category: string | null;
   brand: string | null;

@@ -21,9 +21,11 @@ export function createNutritionSourceRegistry(
 export function createNutritionImportCore(
   prisma: PrismaService,
   extra: readonly NutritionSourceAdapter[] = [],
+  linkedFoods?: ConstructorParameters<typeof NutritionImportCoreService>[2],
 ): NutritionImportCoreService {
   return new NutritionImportCoreService(
     prisma,
     createNutritionSourceRegistry(extra),
+    linkedFoods,
   );
 }

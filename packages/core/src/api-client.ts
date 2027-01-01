@@ -67,6 +67,10 @@ import type {
   UsdaNutritionOverview,
   UsdaPruneSummary,
   UsdaQueuedBatch,
+  LinkedFoodAdminStatus,
+  LinkedFoodQueuedRebuild,
+  LinkedFoodRebuildJobStatus,
+  LinkedFoodSource,
 } from '@vita/types';
 import {
   parseCreatedUser,
@@ -85,6 +89,11 @@ import {
   parseUsdaQueuedBatch,
 } from './nutrition-import-response.js';
 import { parseNutritionDataSources } from './nutrition-data-sources-response.js';
+import {
+  parseLinkedFoodAdminStatus,
+  parseLinkedFoodQueuedRebuild,
+  parseLinkedFoodRebuildJobStatus,
+} from './linked-food-response.js';
 import { parseAuthProfile } from './auth-profile.js';
 import { parseFoodRecord, parseFoodSearchPage } from './food-response.js';
 import {
@@ -578,6 +587,33 @@ export interface ApiClient {
     importId: string,
     signal?: AbortSignal,
   ): Promise<UsdaQueuedBatch>;
+  /** `GET /nutrition/linked-foods`. Instance admin only. */
+  getLinkedFoodStatus(signal?: AbortSignal): Promise<LinkedFoodAdminStatus>;
+  /** `POST /nutrition/linked-foods/rebuild`. */
+  rebuildLinkedFoods(
+    linkedFoodId?: string,
+    signal?: AbortSignal,
+  ): Promise<LinkedFoodQueuedRebuild>;
+  /** `GET /nutrition/linked-foods/rebuild/:jobId`. */
+  getLinkedFoodRebuildJob(
+    jobId: string,
+    signal?: AbortSignal,
+  ): Promise<LinkedFoodRebuildJobStatus>;
+  /** `PUT /nutrition/linked-foods/priority`. */
+  setLinkedFoodPriority(
+    priority: LinkedFoodSource[],
+    signal?: AbortSignal,
+  ): Promise<LinkedFoodAdminStatus>;
+  /** `POST /nutrition/linked-foods/remove-source`. */
+  removeLinkedFoodSource(
+    source: LinkedFoodSource,
+    signal?: AbortSignal,
+  ): Promise<LinkedFoodAdminStatus>;
+  /** `POST /nutrition/linked-foods/restore-source`. */
+  restoreLinkedFoodSource(
+    source: LinkedFoodSource,
+    signal?: AbortSignal,
+  ): Promise<LinkedFoodAdminStatus>;
 }
 
 export interface CreateApiClientOptions {
@@ -1540,6 +1576,143 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
         },
       );
       return parseUsdaQueuedBatch(loaded.body, url, loaded.status);
+    },
+
+    async getLinkedFoodStatus(
+      signal?: AbortSignal,
+    ): Promise<LinkedFoodAdminStatus> {
+      const url = `${baseUrl}/nutrition/linked-foods`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'GET /nutrition/linked-foods',
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseLinkedFoodAdminStatus(loaded.body, url, loaded.status);
+    },
+
+    async rebuildLinkedFoods(
+      linkedFoodId?: string,
+      signal?: AbortSignal,
+    ): Promise<LinkedFoodQueuedRebuild> {
+      const url = `${baseUrl}/nutrition/linked-foods/rebuild`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/linked-foods/rebuild',
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify(
+            linkedFoodId === undefined ? {} : { linkedFoodId },
+          ),
+          signal,
+        },
+      );
+      return parseLinkedFoodQueuedRebuild(loaded.body, url, loaded.status);
+    },
+
+    async getLinkedFoodRebuildJob(
+      jobId: string,
+      signal?: AbortSignal,
+    ): Promise<LinkedFoodRebuildJobStatus> {
+      const url = `${baseUrl}/nutrition/linked-foods/rebuild/${encodeURIComponent(jobId)}`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'GET /nutrition/linked-foods/rebuild/:jobId',
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseLinkedFoodRebuildJobStatus(loaded.body, url, loaded.status);
+    },
+
+    async setLinkedFoodPriority(
+      priority: LinkedFoodSource[],
+      signal?: AbortSignal,
+    ): Promise<LinkedFoodAdminStatus> {
+      const url = `${baseUrl}/nutrition/linked-foods/priority`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'PUT /nutrition/linked-foods/priority',
+        {
+          method: 'PUT',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ priority }),
+          signal,
+        },
+      );
+      return parseLinkedFoodAdminStatus(loaded.body, url, loaded.status);
+    },
+
+    async removeLinkedFoodSource(
+      source: LinkedFoodSource,
+      signal?: AbortSignal,
+    ): Promise<LinkedFoodAdminStatus> {
+      const url = `${baseUrl}/nutrition/linked-foods/remove-source`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/linked-foods/remove-source',
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ source }),
+          signal,
+        },
+      );
+      return parseLinkedFoodAdminStatus(loaded.body, url, loaded.status);
+    },
+
+    async restoreLinkedFoodSource(
+      source: LinkedFoodSource,
+      signal?: AbortSignal,
+    ): Promise<LinkedFoodAdminStatus> {
+      const url = `${baseUrl}/nutrition/linked-foods/restore-source`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/linked-foods/restore-source',
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ source }),
+          signal,
+        },
+      );
+      return parseLinkedFoodAdminStatus(loaded.body, url, loaded.status);
     },
     ...createPantryClient({ baseUrl, fetchImpl }),
     ...createMealPlanClient({ baseUrl, fetchImpl }),
