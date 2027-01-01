@@ -9,6 +9,10 @@ import { InvalidFoodBodyError } from './food-body.js';
 import { InvalidFoodSearchError } from './food-search-query.js';
 import { FoodReadOnlyError } from './food-source.js';
 import {
+  LinkedFoodError,
+  LinkedFoodUnavailableError,
+} from './linked-food.errors.js';
+import {
   FoodNotFoundError,
   FoodSourceIdConflictError,
   NutrientDefinitionConflictError,
@@ -21,6 +25,12 @@ export function rethrowFood(error: unknown): never {
   }
   if (error instanceof FoodNotFoundError) {
     throw new NotFoundException(error.message);
+  }
+  if (error instanceof LinkedFoodUnavailableError) {
+    throw new NotFoundException(error.message);
+  }
+  if (error instanceof LinkedFoodError) {
+    throw new ForbiddenException(error.message);
   }
   if (error instanceof FoodReadOnlyError) {
     throw new ForbiddenException(error.message);

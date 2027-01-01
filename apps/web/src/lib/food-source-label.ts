@@ -1,7 +1,7 @@
-import type { FoodSource } from '@vita/core';
+import type { FoodRecordSource } from '@vita/core';
 
 /** User-facing name for a catalog food source. */
-export function foodSourceLabel(source: FoodSource): string {
+export function foodSourceLabel(source: FoodRecordSource): string {
   switch (source) {
     case 'USDA_FDC':
       return 'USDA FoodData Central';
@@ -13,5 +13,7 @@ export function foodSourceLabel(source: FoodSource): string {
       return 'Vita';
     case 'USER':
       return 'Custom food';
+    case 'LINKED':
+      return 'Combined food';
   }
 }

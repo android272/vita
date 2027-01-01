@@ -4,6 +4,7 @@ import { CatalogAuthorizer } from './catalog-authorizer.js';
 import { FoodRepository } from './food.repository.js';
 import { FoodService } from './food.service.js';
 import { FoodsController } from './foods.controller.js';
+import { LinkedFoodService } from './linked-food.service.js';
 import { NutritionDataSourcesController } from './nutrition-data-sources.controller.js';
 import { NutritionDataSourcesService } from './nutrition-data-sources.service.js';
 
@@ -18,7 +19,8 @@ import { NutritionDataSourcesService } from './nutrition-data-sources.service.js
     FoodService,
     CatalogAuthorizer,
     NutritionDataSourcesService,
+    LinkedFoodService,
   ],
-  exports: [FoodService],
+  exports: [FoodService, LinkedFoodService],
 })
 export class CatalogModule {}

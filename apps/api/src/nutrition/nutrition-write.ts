@@ -422,6 +422,18 @@ async function mergeNutrientRows(
       )
   `;
   await tx.foodNutrient.deleteMany({ where: { nutrientId: extraId } });
+  await tx.$executeRaw`
+    UPDATE "LinkedFoodNutrient" AS extra
+    SET "nutrientId" = ${survivorId}::uuid
+    WHERE extra."nutrientId" = ${extraId}::uuid
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "LinkedFoodNutrient" AS kept
+        WHERE kept."linkedFoodId" = extra."linkedFoodId"
+          AND kept."nutrientId" = ${survivorId}::uuid
+      )
+  `;
+  await tx.linkedFoodNutrient.deleteMany({ where: { nutrientId: extraId } });
   await tx.nutrient.delete({ where: { id: extraId } });
 }
 
@@ -442,6 +454,7 @@ async function upsertFoods(
     description: string | null;
     category: string | null;
     brand: string | null;
+    sourceDataset: string | null;
   }[] = [];
   for (const food of foods) {
     const id = existingIds.get(food.sourceId);
@@ -454,6 +467,7 @@ async function upsertFoods(
       description: plannedFoodDescription(food),
       category: food.category,
       brand: food.brand,
+      sourceDataset: food.sourceDataset ?? null,
     });
     ids.set(food.sourceId, id);
   }
@@ -463,7 +477,7 @@ async function upsertFoods(
     updates.map((food) => food.id),
   );
   const createdFoods = foods.filter((food) => !ids.has(food.sourceId));
-  await writeChunks(createdFoods, 8, async (data) => {
+  await writeChunks(createdFoods, 9, async (data) => {
     const created = await tx.food.createManyAndReturn({
       data: data.map((food) => ({
         name: food.name,
@@ -472,6 +486,7 @@ async function upsertFoods(
         sourceId: food.sourceId,
         category: food.category,
         brand: food.brand,
+        sourceDataset: food.sourceDataset ?? null,
         householdId: null,
         createdById: null,
       })),
@@ -517,13 +532,14 @@ async function updateExistingFoods(
     description: string | null;
     category: string | null;
     brand: string | null;
+    sourceDataset: string | null;
   }[],
 ): Promise<void> {
-  await writeChunks(foods, 5, async (chunk) => {
+  await writeChunks(foods, 6, async (chunk) => {
     const values = Prisma.join(
       chunk.map(
         (food) =>
-          Prisma.sql`(${food.id}::uuid, ${food.name}::text, ${food.description}::text, ${food.category}::text, ${food.brand}::text)`,
+          Prisma.sql`(${food.id}::uuid, ${food.name}::text, ${food.description}::text, ${food.category}::text, ${food.brand}::text, ${food.sourceDataset}::text)`,
       ),
     );
     await tx.$executeRaw`
@@ -533,11 +549,12 @@ async function updateExistingFoods(
         "description" = data.description,
         "category" = data.category,
         "brand" = data.brand,
+        "sourceDataset" = data.source_dataset,
         "householdId" = NULL,
         "createdById" = NULL,
         "deletedAt" = NULL,
         "updatedAt" = NOW()
-      FROM (VALUES ${values}) AS data(id, name, description, category, brand)
+      FROM (VALUES ${values}) AS data(id, name, description, category, brand, source_dataset)
       WHERE food.id = data.id
     `;
   });
