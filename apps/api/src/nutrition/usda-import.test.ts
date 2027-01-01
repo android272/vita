@@ -225,6 +225,8 @@ describe('USDA import files and paths', () => {
   it('does not call USDA or any other network client from the importer', () => {
     const sources = [
       'usda-bulk-import.service.ts',
+      'usda-source.adapter.ts',
+      'pipeline/nutrition-import-core.service.ts',
       'usda-files.ts',
       'usda-path.ts',
       'usda-import-cli.ts',

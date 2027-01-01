@@ -103,12 +103,12 @@ describe('USDA acquire', () => {
         ) => {
           await hooks?.onProgress?.({
             phase: 'read',
-            message: 'Reading CSV files',
+            message: 'Reading source files',
             datasetIndex: 1,
             datasetCount: 1,
             importId: null,
             progressPercent: 40,
-            stageLabel: 'Reading CSV files',
+            stageLabel: 'Reading source files',
           });
           await hooks?.onProgress?.({
             phase: 'translate',
@@ -149,7 +149,7 @@ describe('USDA acquire', () => {
       expect.arrayContaining([
         'Downloading archive',
         'Extracting files',
-        'Reading CSV files',
+        'Reading source files',
         'Importing foods and nutrients',
         'Completed',
       ]),

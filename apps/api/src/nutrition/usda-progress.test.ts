@@ -25,7 +25,7 @@ describe('USDA progress mapping', () => {
     });
     expect(importPhaseProgress('read')).toEqual({
       progressPercent: 40,
-      stageLabel: 'Reading CSV files',
+      stageLabel: 'Reading source files',
     });
     expect(importPhaseProgress('stage')).toEqual({
       progressPercent: 55,
@@ -93,13 +93,13 @@ describe('USDA progress mapping', () => {
       datasetCount: 1,
       importId: null,
       progressPercent: 40,
-      stageLabel: 'Reading CSV files',
+      stageLabel: 'Reading source files',
     });
     expect(parsed).toMatchObject({
       phase: 'importing',
       progressPercent: 40,
-      stageLabel: 'Reading CSV files',
-      message: 'Reading CSV files',
+      stageLabel: 'Reading source files',
+      message: 'Reading source files',
     });
     expect(JSON.stringify(parsed)).not.toContain('/tmp/');
     expect(JSON.stringify(parsed)).not.toContain('bytes');

@@ -1,0 +1,247 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { CatalogTranslationPlan } from '../src/nutrition/catalog-plan.js';
+import { NutritionIngestionError } from '../src/nutrition/nutrition-ingestion.error.js';
+import type {
+  NutritionPrepareResult,
+  NutritionSourceAdapter,
+  NutritionSourceOptions,
+  NutritionSqlClient,
+} from '../src/nutrition/pipeline/nutrition-source-adapter.js';
+
+export const TEST_ADAPTER_SOURCE = 'CNF' as const;
+export const TEST_STAGING_TABLE = 'NutritionTestStaging';
+
+interface TestFoodFile {
+  foods: TestFoodRow[];
+}
+
+interface TestFoodRow {
+  sourceId: string;
+  name: string;
+  amount: string;
+  failLoad?: boolean;
+  failTranslation?: boolean;
+}
+
+interface TestStagingRow {
+  sourceId: string;
+  name: string;
+  amount: string;
+  failTranslation: boolean;
+}
+
+/**
+ * Test-only adapter. It is not registered in production.
+ * Staging lives in NutritionTestStaging, created by the database tests.
+ */
+export class NutritionTestAdapter implements NutritionSourceAdapter {
+  readonly importSource = TEST_ADAPTER_SOURCE;
+  readonly catalogSource = TEST_ADAPTER_SOURCE;
+  readonly displayName = 'Test CNF';
+
+  async discoverDirectories(path: string): Promise<string[]> {
+    const entries = await readdir(path);
+    if (entries.includes('foods.json')) {
+      return [path];
+    }
+    throw new NutritionIngestionError(
+      `No Test CNF foods.json was found in ${path}.`,
+    );
+  }
+
+  async readFiles(directory: string): Promise<{ foodsJson: string }> {
+    return { foodsJson: await readFile(join(directory, 'foods.json'), 'utf8') };
+  }
+
+  prepareFiles(
+    _directory: string,
+    files: unknown,
+    _options: NutritionSourceOptions,
+  ): NutritionPrepareResult {
+    return { files };
+  }
+
+  parseFiles(files: unknown): TestFoodFile {
+    if (
+      typeof files !== 'object' ||
+      files === null ||
+      !('foodsJson' in files) ||
+      typeof files.foodsJson !== 'string'
+    ) {
+      throw new NutritionIngestionError('Test CNF foods.json is required.');
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(files.foodsJson) as unknown;
+    } catch {
+      throw new NutritionIngestionError(
+        'Test CNF foods.json is not valid JSON.',
+      );
+    }
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      !('foods' in parsed) ||
+      !Array.isArray(parsed.foods)
+    ) {
+      throw new NutritionIngestionError(
+        'Test CNF foods.json must contain a foods array.',
+      );
+    }
+    return { foods: parsed.foods.map(readFoodRow) };
+  }
+
+  async insertStaging(
+    db: NutritionSqlClient,
+    importId: string,
+    rows: unknown,
+  ): Promise<void> {
+    const parsed = asFoodFile(rows);
+    for (const food of parsed.foods) {
+      if (food.failLoad === true) {
+        throw new NutritionIngestionError(
+          `Test CNF staging load failed for ${food.sourceId}.`,
+        );
+      }
+      await db.$executeRaw`
+        INSERT INTO "NutritionTestStaging" ("importId", "sourceId", name, amount, "failTranslation")
+        VALUES (${importId}::uuid, ${food.sourceId}, ${food.name}, ${food.amount}, ${food.failTranslation === true})
+      `;
+    }
+  }
+
+  async deleteStaging(
+    db: NutritionSqlClient,
+    importId: string,
+  ): Promise<number> {
+    return db.$executeRaw`
+      DELETE FROM "NutritionTestStaging"
+      WHERE "importId" = ${importId}::uuid
+    `;
+  }
+
+  async readStaging(
+    db: NutritionSqlClient,
+    importId: string,
+  ): Promise<TestStagingRow[]> {
+    return db.$queryRaw<TestStagingRow[]>`
+      SELECT "sourceId", name, amount, "failTranslation"
+      FROM "NutritionTestStaging"
+      WHERE "importId" = ${importId}::uuid
+      ORDER BY "sourceId"
+    `;
+  }
+
+  translate(
+    staging: unknown,
+    _options: NutritionSourceOptions,
+  ): CatalogTranslationPlan {
+    if (!Array.isArray(staging)) {
+      throw new NutritionIngestionError('Test CNF staging rows are missing.');
+    }
+    const rows = staging as TestStagingRow[];
+    if (rows.some((row) => row.failTranslation)) {
+      throw new NutritionIngestionError(
+        'Test CNF translation failed for a staged food.',
+      );
+    }
+    return {
+      source: TEST_ADAPTER_SOURCE,
+      nutrients: [
+        {
+          code: 'protein',
+          name: 'Protein',
+          unit: 'g',
+          displayTier: 'core',
+          parentCode: null,
+          displayOrder: 2,
+          legacyCodes: [],
+        },
+      ],
+      foods: rows.map((row) => ({
+        sourceId: row.sourceId,
+        name: row.name,
+        category: null,
+        brand: null,
+        nutrients: [{ code: 'protein', amountPer100g: row.amount }],
+        portions: [
+          {
+            position: 1,
+            description: '100 g',
+            gramWeight: '100',
+            volumeAmount: null,
+            volumeUnit: null,
+          },
+        ],
+      })),
+    };
+  }
+}
+
+export async function ensureTestStagingTable(
+  db: NutritionSqlClient,
+): Promise<void> {
+  await db.$executeRaw`
+    CREATE TABLE IF NOT EXISTS "NutritionTestStaging" (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      "importId" uuid NOT NULL REFERENCES "NutritionImport"(id) ON DELETE CASCADE,
+      "sourceId" text NOT NULL,
+      name text NOT NULL,
+      amount text NOT NULL,
+      "failTranslation" boolean NOT NULL DEFAULT false
+    )
+  `;
+}
+
+export async function dropTestStagingTable(
+  db: NutritionSqlClient,
+): Promise<void> {
+  await db.$executeRaw`DROP TABLE IF EXISTS "NutritionTestStaging"`;
+}
+
+export async function testStagingCount(
+  db: NutritionSqlClient,
+  importId: string,
+): Promise<number> {
+  const rows = await db.$queryRaw<{ count: bigint }[]>`
+    SELECT COUNT(*)::bigint AS count
+    FROM "NutritionTestStaging"
+    WHERE "importId" = ${importId}::uuid
+  `;
+  return Number(rows[0]?.count ?? 0);
+}
+
+function readFoodRow(value: unknown): TestFoodRow {
+  if (typeof value !== 'object' || value === null) {
+    throw new NutritionIngestionError('Test CNF food row must be an object.');
+  }
+  const row = value as Record<string, unknown>;
+  if (typeof row.sourceId !== 'string' || typeof row.name !== 'string') {
+    throw new NutritionIngestionError(
+      'Test CNF food row needs sourceId and name.',
+    );
+  }
+  if (typeof row.amount !== 'string') {
+    throw new NutritionIngestionError('Test CNF food row needs amount.');
+  }
+  return {
+    sourceId: row.sourceId,
+    name: row.name,
+    amount: row.amount,
+    failLoad: row.failLoad === true,
+    failTranslation: row.failTranslation === true,
+  };
+}
+
+function asFoodFile(rows: unknown): TestFoodFile {
+  if (
+    typeof rows !== 'object' ||
+    rows === null ||
+    !('foods' in rows) ||
+    !Array.isArray(rows.foods)
+  ) {
+    throw new NutritionIngestionError('Test CNF staging rows are missing.');
+  }
+  return rows as TestFoodFile;
+}

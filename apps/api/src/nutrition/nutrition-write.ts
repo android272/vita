@@ -106,7 +106,7 @@ export async function deleteUsdaStagingRows(
 }
 
 /** Split planned foods into bounded catalog-write groups. */
-export function usdaCatalogFoodGroups(
+export function catalogFoodGroups(
   foods: readonly PlannedFood[],
 ): PlannedFood[][] {
   const groups: PlannedFood[][] = [];
@@ -114,6 +114,13 @@ export function usdaCatalogFoodGroups(
     groups.push(foods.slice(index, index + USDA_CATALOG_FOOD_GROUP));
   }
   return groups;
+}
+
+/** Split planned foods into bounded catalog-write groups. */
+export function usdaCatalogFoodGroups(
+  foods: readonly PlannedFood[],
+): PlannedFood[][] {
+  return catalogFoodGroups(foods);
 }
 
 /**

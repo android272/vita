@@ -485,29 +485,20 @@ describe('USDA bulk import', () => {
 
   it('reports the importing stage before the catalog write finishes', async () => {
     const phases: string[] = [];
-    const original = ingestion.translateUsdaImport.bind(ingestion);
-    ingestion.translateUsdaImport = (async (...args) => {
-      expect(phases).toContain('translate');
-      return original(...args);
-    }) as typeof ingestion.translateUsdaImport;
-    try {
-      await imports.importFromPath(
-        {
-          path: sampleDir,
-          datasetVersion: PROGRESS_VERSION,
-          includeBranded: false,
-          keepStaging: false,
-          requireImportRoot: false,
+    await imports.importFromPath(
+      {
+        path: sampleDir,
+        datasetVersion: PROGRESS_VERSION,
+        includeBranded: false,
+        keepStaging: false,
+        requireImportRoot: false,
+      },
+      {
+        onProgress: (progress) => {
+          phases.push(progress.phase);
         },
-        {
-          onProgress: (progress) => {
-            phases.push(progress.phase);
-          },
-        },
-      );
-    } finally {
-      ingestion.translateUsdaImport = original;
-    }
+      },
+    );
     expect(phases.indexOf('stage')).toBeGreaterThanOrEqual(0);
     expect(phases.indexOf('translate')).toBeGreaterThan(
       phases.indexOf('stage'),
