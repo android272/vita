@@ -1,5 +1,15 @@
 # AGENTS.md
 
+## Pre-release policy
+
+Vita is pre-release and has no real users yet. Breaking database schema and API changes are allowed.
+
+Do not write data-preserving migrations, backfills, data-copy steps, compatibility shims, or deprecated aliases, and do not require existing records to keep working, unless an issue explicitly asks for them.
+
+Edit or replace migrations freely, including previously merged ones, as long as a fresh database sets up cleanly.
+
+This policy overrides older upgrade and compatibility requirements in other docs, skills, and issues. It does not change security, privacy, authorization, audit, or testing rules.
+
 ## Project Overview
 
 Vita is a self-hosted personal kitchen and health platform (myvita.dev). It centers on recipes, pantry inventory, meal planning, shopping lists, and food logging, with optional wellness modules. All data stays under the user’s control. The architecture is designed so new modules (and eventually plugins) can be added while sharing a single central database.
@@ -34,7 +44,7 @@ Skills:
 
 Operational guides for the code on `main`: [docs/auth.md](docs/auth.md), [docs/data-conventions.md](docs/data-conventions.md), [docs/jobs.md](docs/jobs.md), [docs/production.md](docs/production.md).
 
-When a skill and a spec disagree, the spec wins. When DESIGN.md and a spec disagree about a platform mechanic, the spec wins. When they disagree about product scope or which phase a behavior belongs to, DESIGN.md wins. They were aligned on 2026-12-21 and reconciled with the locked Core v2 decisions on 2026-12-25.
+When a skill and a spec disagree, the spec wins. When DESIGN.md and a spec disagree about a platform mechanic, the spec wins. When they disagree about product scope or which phase a behavior belongs to, DESIGN.md wins. They were aligned on 2026-12-21 and reconciled with the locked Core v2 decisions on 2026-12-25. The [Pre-release policy](#pre-release-policy) above takes precedence over any of these for data preservation and compatibility between versions.
 
 ## Vita Core platform-first rule
 
