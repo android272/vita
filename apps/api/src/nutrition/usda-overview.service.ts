@@ -46,6 +46,9 @@ export interface UsdaBatchItem {
   foodCount: number | null;
   nutrientCount: number | null;
   portionCount: number | null;
+  processedRows?: number | null;
+  processedBytes?: number | null;
+  totalBytes?: number | null;
 }
 
 export interface UsdaActiveBatch {
@@ -180,6 +183,9 @@ function toBatchItem(
     foodCount: counts?.foodCount ?? null,
     nutrientCount: counts?.nutrientCount ?? null,
     portionCount: counts?.portionCount ?? null,
+    processedRows: progress?.processedRows ?? null,
+    processedBytes: progress?.processedBytes ?? null,
+    totalBytes: progress?.totalBytes ?? null,
   };
 }
 

@@ -12,16 +12,20 @@ import {
 import type { CatalogImportFoodSource } from '../catalog-plan.js';
 import {
   catalogFoodGroups,
+  CATALOG_FOOD_GROUP,
   writeCatalogFoodGroup,
   writeCatalogNutrientDefinitions,
 } from '../nutrition-write.js';
+import type { PlannedNutrient } from '../catalog-plan.js';
 import {
   tryWithNutritionStagingLoadLock,
   withNutritionImportRunLock,
   withNutritionStagingLoadLock,
 } from './nutrition-import-lock.js';
 import {
+  formatNutritionProgressCounters,
   importPhaseProgress,
+  importPhaseProgressWithCounters,
   type NutritionImportProgressPhase,
 } from './nutrition-import-progress.js';
 import {
@@ -31,8 +35,12 @@ import {
 import type {
   NutritionSourceAdapter,
   NutritionSourceOptions,
+  NutritionStreamCounters,
 } from './nutrition-source-adapter.js';
-import { isSkippedDataset } from './nutrition-source-adapter.js';
+import {
+  adapterUsesStreaming,
+  isSkippedDataset,
+} from './nutrition-source-adapter.js';
 import { NutritionSourceRegistry } from './nutrition-source-registry.js';
 
 const VERSION_MAX = 200;
@@ -86,6 +94,9 @@ export interface NutritionImportProgress {
   importId: string | null;
   progressPercent: number;
   stageLabel: string;
+  processedRows?: number;
+  processedBytes?: number;
+  totalBytes?: number | null;
 }
 
 export interface NutritionDatasetImportResult {
@@ -138,6 +149,10 @@ export class NutritionImportNotFoundError extends NutritionIngestionError {
 
 interface ImportHooks {
   onProgress?: (progress: NutritionImportProgress) => void | Promise<void>;
+}
+
+interface ProgressState {
+  lastPercent: number;
 }
 
 /**
@@ -338,6 +353,21 @@ export class NutritionImportCoreService {
     const report = builder ?? restoreBuilder(existing.report);
     const validateStarted = Date.now();
     try {
+      if (
+        adapter.importMode === 'relational' &&
+        adapter.readStagingGroup !== undefined &&
+        adapter.translateGroup !== undefined &&
+        adapter.loadLookups !== undefined &&
+        adapter.countStagingFoods !== undefined
+      ) {
+        return await this.translateRelationalUnlocked(
+          id,
+          adapter,
+          options,
+          undefined,
+          report,
+        );
+      }
       const staging = await adapter.readStaging(this.prisma, id);
       if (builder === undefined) {
         report.setStagedCounts(adapter.countStagingRows(staging));
@@ -354,59 +384,7 @@ export class NutritionImportCoreService {
       await saveReport(this.prisma, id, report.snapshot());
 
       const writeStarted = Date.now();
-      const existingNutrientCodes = await existingNutrientCodeSet(
-        this.prisma,
-        plan.nutrients,
-      );
-      const nutrientIds = await this.prisma.$transaction(
-        async (tx) =>
-          writeCatalogNutrientDefinitions(
-            tx,
-            adapter.catalogSource,
-            plan.nutrients,
-          ),
-        { timeout: TRANSLATION_TIMEOUT_MS },
-      );
-      for (const nutrient of plan.nutrients) {
-        if (existingNutrientCodes.has(nutrient.code)) {
-          report.addUpdated('nutrientDefinitions', 1);
-        } else {
-          report.addImported('nutrientDefinitions', 1);
-        }
-      }
-      await saveReport(this.prisma, id, report.snapshot());
-
-      for (const foods of catalogFoodGroups(plan.foods)) {
-        const existingFoods = await existingFoodSourceIds(
-          this.prisma,
-          adapter.catalogSource,
-          foods.map((food) => food.sourceId),
-        );
-        await this.prisma.$transaction(
-          async (tx) => {
-            await writeCatalogFoodGroup(
-              tx,
-              adapter.catalogSource,
-              foods,
-              nutrientIds,
-            );
-          },
-          { timeout: TRANSLATION_TIMEOUT_MS },
-        );
-        for (const food of foods) {
-          const updated = existingFoods.has(food.sourceId);
-          if (updated) {
-            report.addUpdated('foods', 1);
-            report.addUpdated('foodNutrients', food.nutrients.length);
-            report.addUpdated('portions', food.portions.length);
-          } else {
-            report.addImported('foods', 1);
-            report.addImported('foodNutrients', food.nutrients.length);
-            report.addImported('portions', food.portions.length);
-          }
-        }
-        await saveReport(this.prisma, id, report.snapshot());
-      }
+      await this.writePlan(adapter, plan, report, id);
       report.setDuration('writingMs', Date.now() - writeStarted);
       const counts = countPlan(plan);
       const saved = await this.prisma.nutritionImport.update({
@@ -445,6 +423,253 @@ export class NutritionImportCoreService {
     }
   }
 
+  private async writePlan(
+    adapter: NutritionSourceAdapter,
+    plan: {
+      nutrients: readonly PlannedNutrient[] | PlannedNutrient[];
+      foods: Parameters<typeof catalogFoodGroups>[0];
+    },
+    report?: NutritionImportReportBuilder,
+    importId?: string,
+  ): Promise<void> {
+    const existingNutrientCodes =
+      report === undefined
+        ? new Set<string>()
+        : await existingNutrientCodeSet(this.prisma, plan.nutrients);
+    const nutrientIds = await this.prisma.$transaction(
+      async (tx) =>
+        writeCatalogNutrientDefinitions(tx, adapter.catalogSource, [
+          ...plan.nutrients,
+        ]),
+      { timeout: TRANSLATION_TIMEOUT_MS },
+    );
+    if (report !== undefined) {
+      for (const nutrient of plan.nutrients) {
+        if (existingNutrientCodes.has(nutrient.code)) {
+          report.addUpdated('nutrientDefinitions', 1);
+        } else {
+          report.addImported('nutrientDefinitions', 1);
+        }
+      }
+      if (importId !== undefined) {
+        await saveReport(this.prisma, importId, report.snapshot());
+      }
+    }
+    for (const foods of catalogFoodGroups(plan.foods)) {
+      const existingFoods =
+        report === undefined
+          ? new Set<string>()
+          : await existingFoodSourceIds(
+              this.prisma,
+              adapter.catalogSource,
+              foods.map((food) => food.sourceId),
+            );
+      await this.prisma.$transaction(
+        async (tx) => {
+          await writeCatalogFoodGroup(
+            tx,
+            adapter.catalogSource,
+            foods,
+            nutrientIds,
+          );
+        },
+        { timeout: TRANSLATION_TIMEOUT_MS },
+      );
+      if (report !== undefined) {
+        for (const food of foods) {
+          const updated = existingFoods.has(food.sourceId);
+          if (updated) {
+            report.addUpdated('foods', 1);
+            report.addUpdated('foodNutrients', food.nutrients.length);
+            report.addUpdated('portions', food.portions.length);
+          } else {
+            report.addImported('foods', 1);
+            report.addImported('foodNutrients', food.nutrients.length);
+            report.addImported('portions', food.portions.length);
+          }
+        }
+        if (importId !== undefined) {
+          await saveReport(this.prisma, importId, report.snapshot());
+        }
+      }
+    }
+  }
+
+  /**
+   * Relational sources validate every group before any catalog write, then
+   * write nutrient definitions and bounded food groups.
+   */
+  private async translateRelationalUnlocked(
+    importId: string,
+    adapter: NutritionSourceAdapter,
+    options: NutritionSourceOptions,
+    progress?: {
+      datasetIndex: number;
+      datasetCount: number;
+      hooks: ImportHooks;
+      state: ProgressState;
+    },
+    report?: NutritionImportReportBuilder,
+  ): Promise<NutritionTranslationResult> {
+    const builder = report ?? new NutritionImportReportBuilder();
+    const validateStarted = Date.now();
+    if (adapter.validateStaging !== undefined) {
+      await adapter.validateStaging(this.prisma, importId, options);
+    }
+    if (adapter.inspectStoredStaging !== undefined) {
+      builder.applyInspection(
+        await adapter.inspectStoredStaging(this.prisma, importId, options),
+      );
+    }
+    const lookups = await adapter.loadLookups!(this.prisma, importId);
+    const foodCountTotal = await adapter.countStagingFoods!(
+      this.prisma,
+      importId,
+    );
+    const nutrientPlans = new Map<string, PlannedNutrient>();
+    let validatedFoods = 0;
+    let portionCount = 0;
+    for (
+      let offset = 0;
+      offset < foodCountTotal;
+      offset += CATALOG_FOOD_GROUP
+    ) {
+      const group = await adapter.readStagingGroup!(
+        this.prisma,
+        importId,
+        offset,
+        CATALOG_FOOD_GROUP,
+      );
+      const plan = adapter.translateGroup!(
+        group,
+        lookups,
+        options,
+        nutrientPlans,
+      );
+      if (plan.source !== adapter.catalogSource) {
+        throw new NutritionIngestionError(
+          `${adapter.displayName} translation wrote catalog source ${plan.source}.`,
+        );
+      }
+      validatedFoods += plan.foods.length;
+      portionCount += plan.foods.reduce(
+        (total, food) => total + food.portions.length,
+        0,
+      );
+    }
+    const nutrients = adapter.finishNutrients?.(nutrientPlans) ?? [
+      ...nutrientPlans.values(),
+    ];
+    builder.setDuration('validatingMs', Date.now() - validateStarted);
+    await saveReport(this.prisma, importId, builder.snapshot());
+
+    const writeStarted = Date.now();
+    const existingNutrientCodes = await existingNutrientCodeSet(
+      this.prisma,
+      nutrients,
+    );
+    const nutrientIds = await this.prisma.$transaction(
+      async (tx) =>
+        writeCatalogNutrientDefinitions(tx, adapter.catalogSource, nutrients),
+      { timeout: TRANSLATION_TIMEOUT_MS },
+    );
+    for (const nutrient of nutrients) {
+      if (existingNutrientCodes.has(nutrient.code)) {
+        builder.addUpdated('nutrientDefinitions', 1);
+      } else {
+        builder.addImported('nutrientDefinitions', 1);
+      }
+    }
+    await saveReport(this.prisma, importId, builder.snapshot());
+
+    const writePlans = new Map<string, PlannedNutrient>();
+    let writtenFoods = 0;
+    for (
+      let offset = 0;
+      offset < foodCountTotal;
+      offset += CATALOG_FOOD_GROUP
+    ) {
+      const group = await adapter.readStagingGroup!(
+        this.prisma,
+        importId,
+        offset,
+        CATALOG_FOOD_GROUP,
+      );
+      const plan = adapter.translateGroup!(group, lookups, options, writePlans);
+      for (const foods of catalogFoodGroups(plan.foods)) {
+        const existingFoods = await existingFoodSourceIds(
+          this.prisma,
+          adapter.catalogSource,
+          foods.map((food) => food.sourceId),
+        );
+        await this.prisma.$transaction(
+          async (tx) => {
+            await writeCatalogFoodGroup(
+              tx,
+              adapter.catalogSource,
+              foods,
+              nutrientIds,
+            );
+          },
+          { timeout: TRANSLATION_TIMEOUT_MS },
+        );
+        for (const food of foods) {
+          const updated = existingFoods.has(food.sourceId);
+          if (updated) {
+            builder.addUpdated('foods', 1);
+            builder.addUpdated('foodNutrients', food.nutrients.length);
+            builder.addUpdated('portions', food.portions.length);
+          } else {
+            builder.addImported('foods', 1);
+            builder.addImported('foodNutrients', food.nutrients.length);
+            builder.addImported('portions', food.portions.length);
+          }
+        }
+        await saveReport(this.prisma, importId, builder.snapshot());
+      }
+      writtenFoods += plan.foods.length;
+      if (progress !== undefined) {
+        await this.report(
+          importProgress({
+            phase: 'translate',
+            datasetIndex: progress.datasetIndex,
+            datasetCount: progress.datasetCount,
+            importId,
+            counters: {
+              processedRows: writtenFoods,
+              processedBytes: 0,
+              totalBytes: null,
+            },
+            previousPercent: progress.state.lastPercent,
+          }),
+          progress.hooks,
+          progress.state,
+        );
+      }
+    }
+    builder.setDuration('writingMs', Date.now() - writeStarted);
+
+    const saved = await this.prisma.nutritionImport.update({
+      where: { id: importId },
+      data: {
+        translationStatus: 'SUCCEEDED',
+        translatedAt: new Date(),
+        errorMessage: null,
+        errorDetails: null,
+        foodCount: validatedFoods,
+        nutrientCount: nutrients.length,
+        portionCount,
+        report: asJson(builder.snapshot()),
+      },
+    });
+    return {
+      import: toImportRecord(saved),
+      foodCount: validatedFoods,
+      nutrientCount: nutrients.length,
+      portionCount,
+    };
+  }
+
   private async importFromPathUnlocked(
     request: NutritionImportRequest,
     hooks: ImportHooks,
@@ -470,6 +695,7 @@ export class NutritionImportCoreService {
 
     const datasets: NutritionDatasetImportResult[] = [];
     const skippedDirectories: NutritionSkippedDirectory[] = [];
+    const progressState: ProgressState = { lastPercent: 0 };
     for (const [index, directory] of directories.entries()) {
       const datasetIndex = index + 1;
       try {
@@ -487,6 +713,7 @@ export class NutritionImportCoreService {
           datasetCount: directories.length,
           hooks,
           acquireDurations: request.acquireDurations,
+          progressState,
         });
         if (imported === null) {
           continue;
@@ -554,9 +781,13 @@ export class NutritionImportCoreService {
     datasetCount: number;
     hooks: ImportHooks;
     acquireDurations?: NutritionAcquireDurations;
+    progressState: ProgressState;
   }): Promise<
     NutritionDatasetImportResult | { skipped: true; reason: string }
   > {
+    if (adapterUsesStreaming(input.adapter)) {
+      return this.importStreamingDirectory(input);
+    }
     const builder = new NutritionImportReportBuilder();
     if (input.acquireDurations !== undefined) {
       builder.setAcquireDurations(input.acquireDurations);
@@ -586,6 +817,7 @@ export class NutritionImportCoreService {
         importId: null,
       }),
       input.hooks,
+      input.progressState,
     );
 
     let prepared;
@@ -658,6 +890,7 @@ export class NutritionImportCoreService {
         importId: staged.id,
       }),
       input.hooks,
+      input.progressState,
     );
 
     try {
@@ -669,6 +902,7 @@ export class NutritionImportCoreService {
           importId: staged.id,
         }),
         input.hooks,
+        input.progressState,
       );
       const translated = await this.translateImportUnlocked(
         staged.id,
@@ -694,6 +928,7 @@ export class NutritionImportCoreService {
             importId: staged.id,
           }),
           input.hooks,
+          input.progressState,
         );
         return {
           directory: input.directory,
@@ -726,6 +961,7 @@ export class NutritionImportCoreService {
           importId: staged.id,
         }),
         input.hooks,
+        input.progressState,
       );
       return {
         directory: input.directory,
@@ -801,6 +1037,466 @@ export class NutritionImportCoreService {
       },
     });
     return { id: created.id, report };
+  }
+
+  private async importStreamingDirectory(input: {
+    adapter: NutritionSourceAdapter;
+    directory: string;
+    datasetVersion: string;
+    keepStaging: boolean;
+    options: NutritionSourceOptions;
+    datasetIndex: number;
+    datasetCount: number;
+    hooks: ImportHooks;
+    acquireDurations?: NutritionAcquireDurations;
+    progressState: ProgressState;
+  }): Promise<
+    NutritionDatasetImportResult | { skipped: true; reason: string }
+  > {
+    const builder = new NutritionImportReportBuilder();
+    if (input.acquireDurations !== undefined) {
+      builder.setAcquireDurations(input.acquireDurations);
+    }
+    const readStarted = Date.now();
+    let inspected;
+    try {
+      inspected =
+        input.adapter.inspectDirectory === undefined
+          ? { files: { directory: input.directory } }
+          : await input.adapter.inspectDirectory(
+              input.directory,
+              input.options,
+            );
+      if (input.adapter.countDirectoryRows !== undefined) {
+        builder.setReadCounts(
+          await input.adapter.countDirectoryRows(input.directory),
+        );
+      }
+    } catch (error: unknown) {
+      builder.setDuration('readingMs', Date.now() - readStarted);
+      builder.markFailed('reading');
+      const failure = input.adapter.classifyFailure(error);
+      if (failure !== null) {
+        builder.addFailure(failure);
+      }
+      const failed = await this.recordFailedImportBeforeLoad(
+        input,
+        builder,
+        error,
+      );
+      throw wrapRunError(error, failed.id, failed.report);
+    }
+    builder.setDuration('readingMs', Date.now() - readStarted);
+    if (isSkippedDataset(inspected)) {
+      return { skipped: true, reason: inspected.reason };
+    }
+    await this.report(
+      importProgress({
+        phase: 'read',
+        datasetIndex: input.datasetIndex,
+        datasetCount: input.datasetCount,
+        importId: null,
+        previousPercent: input.progressState.lastPercent,
+      }),
+      input.hooks,
+      input.progressState,
+    );
+
+    if (input.adapter.importMode === 'independent') {
+      return this.importIndependentDirectory(
+        input,
+        inspected.meta ?? {},
+        builder,
+      );
+    }
+    if (input.adapter.stageFromDirectory === undefined) {
+      throw new NutritionIngestionError(
+        `${input.adapter.displayName} cannot stream this dataset.`,
+      );
+    }
+
+    const created = await this.prisma.nutritionImport.create({
+      data: {
+        source: input.adapter.importSource,
+        datasetVersion: input.datasetVersion,
+        loadedAt: new Date(),
+        translationStatus: 'LOADING',
+        keepStaging: input.keepStaging,
+        report: asJson(builder.snapshot()),
+      },
+    });
+    const stagingStarted = Date.now();
+    try {
+      await withNutritionStagingLoadLock(created.id, async () => {
+        const staged = await input.adapter.stageFromDirectory!(
+          this.prisma,
+          created.id,
+          input.directory,
+          input.options,
+          {
+            onProgress: async (counters) => {
+              await this.report(
+                importProgress({
+                  phase: 'stage',
+                  datasetIndex: input.datasetIndex,
+                  datasetCount: input.datasetCount,
+                  importId: created.id,
+                  counters,
+                  previousPercent: input.progressState.lastPercent,
+                }),
+                input.hooks,
+                input.progressState,
+              );
+            },
+          },
+        );
+        if ('inspection' in staged) {
+          builder.applyInspection(staged.inspection);
+        }
+        if (input.adapter.countStoredStagingRows !== undefined) {
+          builder.setStagedCounts(
+            await input.adapter.countStoredStagingRows(
+              this.prisma,
+              created.id,
+            ),
+          );
+        }
+        builder.setDuration('stagingMs', Date.now() - stagingStarted);
+        await this.prisma.nutritionImport.update({
+          where: { id: created.id },
+          data: {
+            translationStatus: 'LOADED',
+            loadedAt: new Date(),
+            report: asJson(builder.snapshot()),
+          },
+        });
+      });
+    } catch (error: unknown) {
+      builder.setDuration('stagingMs', Date.now() - stagingStarted);
+      builder.markFailed('staging');
+      const failure = input.adapter.classifyFailure(error);
+      if (failure !== null) {
+        builder.addFailure(failure);
+      }
+      if (input.adapter.countStoredStagingRows !== undefined) {
+        builder.setStagedCounts(
+          await input.adapter.countStoredStagingRows(this.prisma, created.id),
+        );
+      }
+      await failIncompleteLoad(
+        this.prisma,
+        created.id,
+        input.adapter,
+        error,
+        builder.snapshot(),
+        input.keepStaging,
+      );
+      throw wrapRunError(error, created.id, builder.snapshot());
+    }
+
+    this.logger.log(
+      `Staged ${input.adapter.displayName} import ${created.id} from ${input.directory}.`,
+    );
+    try {
+      await this.report(
+        importProgress({
+          phase: 'translate',
+          datasetIndex: input.datasetIndex,
+          datasetCount: input.datasetCount,
+          importId: created.id,
+          previousPercent: input.progressState.lastPercent,
+        }),
+        input.hooks,
+        input.progressState,
+      );
+      const translated = await this.translateRelationalUnlocked(
+        created.id,
+        input.adapter,
+        input.options,
+        {
+          datasetIndex: input.datasetIndex,
+          datasetCount: input.datasetCount,
+          hooks: input.hooks,
+          state: input.progressState,
+        },
+        builder,
+      );
+      return await this.finishDirectoryImport(
+        input,
+        created.id,
+        translated,
+        inspected.meta ?? {},
+        builder,
+      );
+    } catch (error: unknown) {
+      const failure = input.adapter.classifyFailure(error);
+      if (failure !== null) {
+        builder.addFailure(failure);
+      }
+      if (builder.snapshot().durations.validatingMs === null) {
+        builder.markFailed('validating');
+      } else {
+        builder.markFailed('writing');
+      }
+      await markFailed(
+        this.prisma,
+        created.id,
+        input.adapter.displayName,
+        error,
+        builder.snapshot(),
+      );
+      if (!input.keepStaging) {
+        const purgeStarted = Date.now();
+        await this.purgeFailedImport(created.id, input.adapter.displayName);
+        builder.setDuration('purgingMs', Date.now() - purgeStarted);
+      }
+      await saveReport(this.prisma, created.id, builder.snapshot());
+      throw wrapRunError(error, created.id, builder.snapshot());
+    }
+  }
+
+  private async importIndependentDirectory(
+    input: {
+      adapter: NutritionSourceAdapter;
+      directory: string;
+      datasetVersion: string;
+      keepStaging: boolean;
+      options: NutritionSourceOptions;
+      datasetIndex: number;
+      datasetCount: number;
+      hooks: ImportHooks;
+      progressState: ProgressState;
+    },
+    meta: Readonly<Record<string, string | number | boolean | null>>,
+    builder = new NutritionImportReportBuilder(),
+  ): Promise<NutritionDatasetImportResult> {
+    if (
+      input.adapter.streamIndependentBatches === undefined ||
+      input.adapter.stageIndependentBatch === undefined ||
+      input.adapter.translateIndependentBatch === undefined
+    ) {
+      throw new NutritionIngestionError(
+        `${input.adapter.displayName} cannot stream independent records.`,
+      );
+    }
+    const created = await this.prisma.nutritionImport.create({
+      data: {
+        source: input.adapter.importSource,
+        datasetVersion: input.datasetVersion,
+        loadedAt: new Date(),
+        translationStatus: 'LOADING',
+        keepStaging: input.keepStaging,
+      },
+    });
+    let foodCount = 0;
+    let nutrientCount = 0;
+    let portionCount = 0;
+    const nutrientIds = new Map<string, string>();
+    try {
+      await withNutritionStagingLoadLock(created.id, async () => {
+        for await (const batch of input.adapter.streamIndependentBatches!(
+          input.directory,
+          input.options,
+        )) {
+          await input.adapter.stageIndependentBatch!(
+            this.prisma,
+            created.id,
+            batch,
+          );
+          const plan = input.adapter.translateIndependentBatch!(
+            batch,
+            input.options,
+          );
+          if (plan.source !== input.adapter.catalogSource) {
+            throw new NutritionIngestionError(
+              `${input.adapter.displayName} translation wrote catalog source ${plan.source}.`,
+            );
+          }
+          const written = await this.prisma.$transaction(
+            async (tx) =>
+              writeCatalogNutrientDefinitions(
+                tx,
+                input.adapter.catalogSource,
+                plan.nutrients,
+              ),
+            { timeout: TRANSLATION_TIMEOUT_MS },
+          );
+          for (const [code, id] of written) {
+            nutrientIds.set(code, id);
+          }
+          for (const foods of catalogFoodGroups(plan.foods)) {
+            await this.prisma.$transaction(
+              async (tx) => {
+                await writeCatalogFoodGroup(
+                  tx,
+                  input.adapter.catalogSource,
+                  foods,
+                  nutrientIds,
+                );
+              },
+              { timeout: TRANSLATION_TIMEOUT_MS },
+            );
+          }
+          foodCount += plan.foods.length;
+          nutrientCount = nutrientIds.size;
+          portionCount += plan.foods.reduce(
+            (total, food) => total + food.portions.length,
+            0,
+          );
+          if (!input.keepStaging) {
+            await input.adapter.deleteIndependentBatch?.(
+              this.prisma,
+              created.id,
+              batch,
+            );
+          }
+          await this.report(
+            importProgress({
+              phase: 'translate',
+              datasetIndex: input.datasetIndex,
+              datasetCount: input.datasetCount,
+              importId: created.id,
+              counters: batch.counters,
+              previousPercent: input.progressState.lastPercent,
+            }),
+            input.hooks,
+            input.progressState,
+          );
+        }
+        await this.prisma.nutritionImport.update({
+          where: { id: created.id },
+          data: { translationStatus: 'LOADED', loadedAt: new Date() },
+        });
+      });
+      const translated = {
+        import: toImportRecord(
+          await this.prisma.nutritionImport.update({
+            where: { id: created.id },
+            data: {
+              translationStatus: 'SUCCEEDED',
+              translatedAt: new Date(),
+              errorMessage: null,
+              errorDetails: null,
+              foodCount,
+              nutrientCount,
+              portionCount,
+            },
+          }),
+        ),
+        foodCount,
+        nutrientCount,
+        portionCount,
+      };
+      return await this.finishDirectoryImport(
+        input,
+        created.id,
+        translated,
+        meta,
+        builder,
+      );
+    } catch (error: unknown) {
+      const failure = input.adapter.classifyFailure(error);
+      if (failure !== null) {
+        builder.addFailure(failure);
+      }
+      builder.markFailed('writing');
+      await markFailed(
+        this.prisma,
+        created.id,
+        input.adapter.displayName,
+        error,
+        builder.snapshot(),
+      );
+      if (!input.keepStaging) {
+        await this.purgeFailedImport(created.id, input.adapter.displayName);
+      }
+      await saveReport(this.prisma, created.id, builder.snapshot());
+      throw wrapRunError(error, created.id, builder.snapshot());
+    }
+  }
+
+  private async finishDirectoryImport(
+    input: {
+      adapter: NutritionSourceAdapter;
+      directory: string;
+      keepStaging: boolean;
+      datasetIndex: number;
+      datasetCount: number;
+      hooks: ImportHooks;
+      progressState: ProgressState;
+    },
+    importId: string,
+    translated: NutritionTranslationResult,
+    meta: Readonly<Record<string, string | number | boolean | null>>,
+    builder: NutritionImportReportBuilder,
+  ): Promise<NutritionDatasetImportResult> {
+    this.logger.log(
+      `Translated ${input.adapter.displayName} import ${importId}: ${translated.foodCount} foods, ${translated.nutrientCount} nutrients, ${translated.portionCount} portions.`,
+    );
+    if (input.keepStaging) {
+      this.logger.log(
+        `Kept staging for ${input.adapter.displayName} import ${importId} because keepStaging is set.`,
+      );
+      builder.setDuration('purgingMs', 0);
+      builder.markComplete();
+      await saveReport(this.prisma, importId, builder.snapshot());
+      await this.report(
+        importProgress({
+          phase: 'purge',
+          datasetIndex: input.datasetIndex,
+          datasetCount: input.datasetCount,
+          importId,
+          previousPercent: input.progressState.lastPercent,
+        }),
+        input.hooks,
+        input.progressState,
+      );
+      return {
+        directory: input.directory,
+        importId,
+        datasetVersion: translated.import.datasetVersion,
+        foodCount: translated.foodCount,
+        nutrientCount: translated.nutrientCount,
+        portionCount: translated.portionCount,
+        stagingPurgedAt: null,
+        stagingRowCount: null,
+        keepStaging: true,
+        report: builder.snapshot(),
+        meta,
+      };
+    }
+    const purgeStarted = Date.now();
+    const purged = await this.purgeImportUnlocked(importId);
+    builder.setDuration('purgingMs', Date.now() - purgeStarted);
+    builder.markComplete();
+    await saveReport(this.prisma, importId, builder.snapshot());
+    this.logger.log(
+      `Purged ${purged.rowsDeleted} staging rows for ${input.adapter.displayName} import ${importId}.`,
+    );
+    await this.report(
+      importProgress({
+        phase: 'purge',
+        datasetIndex: input.datasetIndex,
+        datasetCount: input.datasetCount,
+        importId,
+        previousPercent: input.progressState.lastPercent,
+      }),
+      input.hooks,
+      input.progressState,
+    );
+    return {
+      directory: input.directory,
+      importId,
+      datasetVersion: translated.import.datasetVersion,
+      foodCount: translated.foodCount,
+      nutrientCount: translated.nutrientCount,
+      portionCount: translated.portionCount,
+      stagingPurgedAt: purged.stagingPurgedAt,
+      stagingRowCount: purged.stagingRowCount,
+      keepStaging: false,
+      report: builder.snapshot(),
+      meta,
+    };
   }
 
   private async pruneStagingUnlocked(input: {
@@ -1016,9 +1712,21 @@ export class NutritionImportCoreService {
   private async report(
     progress: NutritionImportProgress,
     hooks: ImportHooks,
+    state?: ProgressState,
   ): Promise<void> {
-    this.logger.log(progress.stageLabel);
-    await hooks.onProgress?.(progress);
+    const progressPercent = Math.max(
+      state?.lastPercent ?? 0,
+      progress.progressPercent,
+    );
+    const next = { ...progress, progressPercent };
+    if (state !== undefined) {
+      state.lastPercent = progressPercent;
+    }
+    const counters = formatNutritionProgressCounters(next);
+    this.logger.log(
+      counters === null ? next.stageLabel : `${next.stageLabel}: ${counters}`,
+    );
+    await hooks.onProgress?.(next);
   }
 }
 
@@ -1173,16 +1881,33 @@ function importProgress(input: {
   datasetIndex: number;
   datasetCount: number;
   importId: string | null;
+  counters?: NutritionStreamCounters;
+  previousPercent?: number;
 }): NutritionImportProgress {
-  const stage = importPhaseProgress(input.phase);
+  const stage =
+    input.counters === undefined
+      ? importPhaseProgress(input.phase)
+      : importPhaseProgressWithCounters(
+          input.phase,
+          input.counters,
+          input.previousPercent ?? 0,
+        );
+  const counters = formatNutritionProgressCounters(input.counters ?? {});
   return {
     phase: input.phase,
-    message: stage.stageLabel,
+    message:
+      counters === null ? stage.stageLabel : `${stage.stageLabel}: ${counters}`,
     datasetIndex: input.datasetIndex,
     datasetCount: input.datasetCount,
     importId: input.importId,
-    progressPercent: stage.progressPercent,
+    progressPercent: Math.max(
+      input.previousPercent ?? 0,
+      stage.progressPercent,
+    ),
     stageLabel: stage.stageLabel,
+    processedRows: input.counters?.processedRows,
+    processedBytes: input.counters?.processedBytes,
+    totalBytes: input.counters?.totalBytes,
   };
 }
 

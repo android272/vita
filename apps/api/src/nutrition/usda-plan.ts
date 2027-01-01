@@ -162,25 +162,103 @@ export function buildUsdaTranslationPlan(
 
   return {
     source: 'USDA_FDC',
-    nutrients: [...nutrientPlans.values()].sort((left, right) => {
-      if (left.displayOrder !== right.displayOrder) {
-        return left.displayOrder - right.displayOrder;
-      }
-      return left.code.localeCompare(right.code);
-    }),
+    nutrients: sortNutrientPlans(nutrientPlans),
     foods,
   };
 }
 
-function indexFoods(foods: readonly UsdaFoodRow[]): Map<string, UsdaFoodRow> {
+export interface UsdaTranslationLookups {
+  nutrients: readonly UsdaNutrientRow[];
+  foodCategories: readonly UsdaFoodCategoryRow[];
+  measureUnits: readonly UsdaMeasureUnitRow[];
+}
+
+export interface UsdaTranslationGroup {
+  foods: readonly UsdaFoodRow[];
+  foodNutrients: readonly UsdaFoodNutrientRow[];
+  foodPortions: readonly UsdaFoodPortionRow[];
+  brandedFoods: readonly UsdaBrandedFoodRow[];
+}
+
+/**
+ * Translate one bounded group of staged USDA foods.
+ * Nutrient definitions accumulate in `nutrientPlans` across groups.
+ */
+export function translateUsdaFoodGroup(
+  group: UsdaTranslationGroup,
+  lookups: UsdaTranslationLookups,
+  options: UsdaTranslationOptions,
+  nutrientPlans: Map<string, PlannedNutrient>,
+): PlannedFood[] {
+  const categories = indexBy(lookups.foodCategories, (row) => row.usdaId);
+  const measures = indexBy(lookups.measureUnits, (row) => row.usdaId);
+  const nutrients = indexBy(lookups.nutrients, (row) => row.usdaId);
+  const branded = indexBy(group.brandedFoods, (row) => row.fdcId);
+  const nutrientsByFood = groupByFdcId(group.foodNutrients);
+  const portionsByFood = groupByFdcId(group.foodPortions);
+  const foods: PlannedFood[] = [];
+  for (const food of group.foods) {
+    assertKnownDataType(food);
+    if (!publishes(food.dataType, options.includeBranded)) {
+      continue;
+    }
+    const category = categoryFor(food, categories, branded);
+    const brand = brandFor(food, branded, options.includeBranded);
+    foods.push({
+      sourceId: food.fdcId,
+      name: boundedText(
+        food.description,
+        `USDA food ${food.fdcId} description`,
+      ),
+      category,
+      brand,
+      nutrients: nutrientsForFood(
+        food.fdcId,
+        nutrientsByFood.get(food.fdcId) ?? [],
+        nutrients,
+        nutrientPlans,
+      ),
+      portions: portionsForFood(
+        food.fdcId,
+        portionsByFood.get(food.fdcId) ?? [],
+        measures,
+      ),
+    });
+  }
+  return foods;
+}
+
+export function finalizeUsdaNutrientPlans(
+  nutrientPlans: Map<string, PlannedNutrient>,
+): PlannedNutrient[] {
+  addParentNutrients(nutrientPlans);
+  return sortNutrientPlans(nutrientPlans);
+}
+
+function sortNutrientPlans(
+  nutrientPlans: Map<string, PlannedNutrient>,
+): PlannedNutrient[] {
+  return [...nutrientPlans.values()].sort((left, right) => {
+    if (left.displayOrder !== right.displayOrder) {
+      return left.displayOrder - right.displayOrder;
+    }
+    return left.code.localeCompare(right.code);
+  });
+}
+
+function assertKnownDataType(food: UsdaFoodRow): void {
   const known = new Set<string>(USDA_KNOWN_DATA_TYPES);
+  if (!known.has(food.dataType)) {
+    throw new NutritionIngestionError(
+      `USDA food ${food.fdcId} has unknown data_type "${food.dataType}".`,
+    );
+  }
+}
+
+function indexFoods(foods: readonly UsdaFoodRow[]): Map<string, UsdaFoodRow> {
   const byId = new Map<string, UsdaFoodRow>();
   for (const food of foods) {
-    if (!known.has(food.dataType)) {
-      throw new NutritionIngestionError(
-        `USDA food ${food.fdcId} has unknown data_type "${food.dataType}".`,
-      );
-    }
+    assertKnownDataType(food);
     byId.set(food.fdcId, food);
   }
   return byId;

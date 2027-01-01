@@ -530,7 +530,17 @@ function parseBatchItem(
     foodCount: nullableCount(record.foodCount, url, status),
     nutrientCount: nullableCount(record.nutrientCount, url, status),
     portionCount: nullableCount(record.portionCount, url, status),
+    processedRows: optionalCount(record.processedRows),
+    processedBytes: optionalCount(record.processedBytes),
+    totalBytes: optionalCount(record.totalBytes),
   };
+}
+
+function optionalCount(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    return null;
+  }
+  return value;
 }
 
 function requireRecord(

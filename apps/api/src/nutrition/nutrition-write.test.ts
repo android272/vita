@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CATALOG_CHILD_ROW_GROUP,
   USDA_CATALOG_FOOD_GROUP,
   USDA_PURGE_BATCH,
   USDA_WRITE_PARAM_BUDGET,
@@ -39,15 +40,29 @@ describe('USDA write batches', () => {
       foods.map((food) => food.sourceId),
     );
   });
+
+  it('splits catalog groups by child rows without splitting a food', () => {
+    const foods = [
+      plannedFood('1', CATALOG_CHILD_ROW_GROUP),
+      plannedFood('2', 1),
+    ];
+    const groups = usdaCatalogFoodGroups(foods);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.map((food) => food.sourceId)).toEqual(['1']);
+    expect(groups[1]?.map((food) => food.sourceId)).toEqual(['2']);
+  });
 });
 
-function plannedFood(sourceId: string): PlannedFood {
+function plannedFood(sourceId: string, nutrientCount = 0): PlannedFood {
   return {
     sourceId,
     name: `Food ${sourceId}`,
     category: null,
     brand: null,
-    nutrients: [],
+    nutrients: Array.from({ length: nutrientCount }, (_, index) => ({
+      code: `n${index}`,
+      amountPer100g: '1',
+    })),
     portions: [],
   };
 }

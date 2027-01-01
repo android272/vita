@@ -11,6 +11,8 @@ import {
 import { NutritionModule } from './nutrition.module.js';
 import { NutritionImportCoreService } from './pipeline/nutrition-import-core.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
+import { formatNutritionProgressCounters } from './pipeline/nutrition-import-progress.js';
+import type { NutritionImportProgress } from './pipeline/nutrition-import-core.service.js';
 
 const USAGE = `Usage:
   usda-import import --path <directory> --dataset-version <label> [--include-branded] [--keep-staging]
@@ -136,13 +138,25 @@ async function main(): Promise<void> {
       );
       return;
     }
-    const result = await imports.importFromPath({
-      path: command.path,
-      datasetVersion: command.datasetVersion,
-      includeBranded: command.includeBranded,
-      keepStaging: command.keepStaging,
-      requireImportRoot: false,
-    });
+    const result = await imports.importFromPath(
+      {
+        path: command.path,
+        datasetVersion: command.datasetVersion,
+        includeBranded: command.includeBranded,
+        keepStaging: command.keepStaging,
+        requireImportRoot: false,
+      },
+      {
+        onProgress: (progress: NutritionImportProgress) => {
+          const counters = formatNutritionProgressCounters(progress);
+          const line =
+            counters === null
+              ? `${progress.stageLabel} · ${progress.progressPercent}%`
+              : `${progress.stageLabel} · ${progress.progressPercent}% · ${counters}`;
+          process.stderr.write(`${line}\n`);
+        },
+      },
+    );
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } catch (error: unknown) {
     const message =

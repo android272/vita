@@ -8,7 +8,11 @@ import {
   nutritionImportRunLockKeys,
   nutritionStagingLockKeys,
 } from './nutrition-import-lock.js';
-import { importPhaseProgress } from './nutrition-import-progress.js';
+import {
+  formatNutritionProgressCounters,
+  importPhaseProgress,
+  importPhaseProgressWithCounters,
+} from './nutrition-import-progress.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -37,6 +41,29 @@ describe('nutrition import core', () => {
       'Importing foods and nutrients',
     );
     expect(importPhaseProgress('purge').stageLabel).toBe('Cleaning up staging');
+  });
+
+  it('does not move progress backward within a run', () => {
+    const first = importPhaseProgressWithCounters(
+      'stage',
+      { processedBytes: 50, totalBytes: 100 },
+      55,
+    );
+    const second = importPhaseProgressWithCounters(
+      'stage',
+      { processedBytes: 10, totalBytes: 100 },
+      first.progressPercent,
+    );
+    expect(second.progressPercent).toBeGreaterThanOrEqual(
+      first.progressPercent,
+    );
+    expect(
+      formatNutritionProgressCounters({
+        processedRows: 12,
+        processedBytes: 40,
+        totalBytes: 80,
+      }),
+    ).toBe('12 rows, 40 of 80 bytes');
   });
 
   it('does not import USDA-specific files from the shared core', () => {

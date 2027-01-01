@@ -620,6 +620,7 @@ model NutritionImport {
   usdaMeasureUnits   UsdaMeasureUnit[]
   usdaFoodCategories UsdaFoodCategory[]
   usdaBrandedFoods   UsdaBrandedFood[]
+  usdaSkippedFoods   UsdaSkippedFood[]
 }
 
 /// Who caused an audit event. USER is a signed-in or attributed identity.
@@ -764,6 +765,7 @@ model UsdaFoodNutrient {
   import          NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, usdaId])
+  @@index([importId, fdcId])
 }
 
 /// USDA food_portion.csv. Gram weight stays text until translation.
@@ -786,6 +788,7 @@ model UsdaFoodPortion {
   import             NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, usdaId])
+  @@index([importId, fdcId])
 }
 
 /// USDA measure_unit.csv.
@@ -1077,6 +1080,21 @@ model UsdaBrandedFood {
   createdAt                DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt                DateTime        @updatedAt @db.Timestamptz(6)
   import                   NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, fdcId])
+}
+
+/// USDA fdc_ids dropped before staging because they are unpublished,
+/// branded while includeBranded is false, or inactive Foundation Foods.
+/// Related nutrient and portion rows consult this table in bounded batches.
+model UsdaSkippedFood {
+  id        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId  String          @db.Uuid
+  fdcId     String
+  reason    String
+  createdAt DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime        @updatedAt @db.Timestamptz(6)
+  import    NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, fdcId])
 }

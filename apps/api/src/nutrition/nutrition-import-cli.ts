@@ -9,7 +9,11 @@ import {
   NutritionIngestionError,
 } from './nutrition-ingestion.error.js';
 import { NutritionModule } from './nutrition.module.js';
-import { NutritionImportCoreService } from './pipeline/nutrition-import-core.service.js';
+import {
+  NutritionImportCoreService,
+  type NutritionImportProgress,
+} from './pipeline/nutrition-import-core.service.js';
+import { formatNutritionProgressCounters } from './pipeline/nutrition-import-progress.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
 
 const USAGE = `Usage:
@@ -175,24 +179,30 @@ async function main(): Promise<void> {
     }
     if (command.source === 'USDA_FDC') {
       const imports = app.get(UsdaBulkImportService);
-      const result = await imports.importFromPath({
-        path: command.path,
-        datasetVersion: command.datasetVersion,
-        includeBranded: command.includeBranded,
-        keepStaging: command.keepStaging,
-        requireImportRoot: false,
-      });
+      const result = await imports.importFromPath(
+        {
+          path: command.path,
+          datasetVersion: command.datasetVersion,
+          includeBranded: command.includeBranded,
+          keepStaging: command.keepStaging,
+          requireImportRoot: false,
+        },
+        { onProgress: writeCliProgress },
+      );
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       return;
     }
     const adapter = core.adapter(command.source);
-    const result = await core.importFromPath({
-      source: adapter.importSource,
-      path: command.path,
-      datasetVersion: command.datasetVersion,
-      keepStaging: command.keepStaging,
-      options: { includeBranded: command.includeBranded },
-    });
+    const result = await core.importFromPath(
+      {
+        source: adapter.importSource,
+        path: command.path,
+        datasetVersion: command.datasetVersion,
+        keepStaging: command.keepStaging,
+        options: { includeBranded: command.includeBranded },
+      },
+      { onProgress: writeCliProgress },
+    );
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } catch (error: unknown) {
     const message =
@@ -209,6 +219,15 @@ async function main(): Promise<void> {
   } finally {
     await app?.close();
   }
+}
+
+function writeCliProgress(progress: NutritionImportProgress): void {
+  const counters = formatNutritionProgressCounters(progress);
+  const line =
+    counters === null
+      ? `${progress.stageLabel} · ${progress.progressPercent}%`
+      : `${progress.stageLabel} · ${progress.progressPercent}% · ${counters}`;
+  process.stderr.write(`${line}\n`);
 }
 
 function readFlags(args: readonly string[]): Record<string, string> {

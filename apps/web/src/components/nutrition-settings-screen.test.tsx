@@ -285,6 +285,41 @@ describe('NutritionSettingsScreen', () => {
     expect(screen.queryByText(/Read 6 USDA files/)).toBeNull();
   });
 
+  it('shows processed rows and bytes while an import is running', async () => {
+    renderScreen(
+      stubApiClient({
+        getUsdaNutritionOverview: async () =>
+          overview({
+            batchId: 'batch-progress',
+            active: true,
+            canStartAnother: false,
+            currentDatasetId: 'foundation',
+            queuedDatasetIds: [],
+            items: [
+              {
+                datasetId: 'foundation',
+                label: 'Foundation Foods',
+                jobId: '3',
+                status: 'Importing',
+                message: 'Staging dataset',
+                error: null,
+                progressPercent: 60,
+                stageLabel: 'Staging dataset',
+                foodCount: null,
+                nutrientCount: null,
+                portionCount: null,
+                processedRows: 1200,
+                processedBytes: 4096,
+                totalBytes: 8192,
+              },
+            ],
+          }),
+      }),
+    );
+    expect(await screen.findByText('Staging dataset · 60%')).toBeTruthy();
+    expect(screen.getByText('1200 rows, 4096 of 8192 bytes')).toBeTruthy();
+  });
+
   it('keeps a finished batch visible and shows upload progress', async () => {
     renderScreen(
       stubApiClient({

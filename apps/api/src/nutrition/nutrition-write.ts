@@ -28,6 +28,14 @@ export const USDA_PURGE_BATCH = 5_000;
  * re-import that deletes the previous nutrients and portions first.
  */
 export const USDA_CATALOG_FOOD_GROUP = 250;
+export const CATALOG_FOOD_GROUP = USDA_CATALOG_FOOD_GROUP;
+
+/**
+ * Catalog child rows (nutrients plus portions) allowed in one food-group
+ * transaction, in addition to the food-count cap. Each food still stays
+ * with its own nutrients and portions.
+ */
+export const CATALOG_CHILD_ROW_GROUP = 5_000;
 
 /** `in` lists stay well below the PostgreSQL parameter limit. */
 const ID_CHUNK = 5_000;
@@ -97,6 +105,7 @@ export async function deleteUsdaStagingRows(
     'UsdaMeasureUnit',
     'UsdaFoodCategory',
     'UsdaBrandedFood',
+    'UsdaSkippedFood',
   ] as const;
   let deleted = 0;
   for (const table of tables) {
@@ -110,8 +119,24 @@ export function catalogFoodGroups(
   foods: readonly PlannedFood[],
 ): PlannedFood[][] {
   const groups: PlannedFood[][] = [];
-  for (let index = 0; index < foods.length; index += USDA_CATALOG_FOOD_GROUP) {
-    groups.push(foods.slice(index, index + USDA_CATALOG_FOOD_GROUP));
+  let current: PlannedFood[] = [];
+  let childRows = 0;
+  for (const food of foods) {
+    const nextChildren = food.nutrients.length + food.portions.length;
+    if (
+      current.length > 0 &&
+      (current.length >= USDA_CATALOG_FOOD_GROUP ||
+        childRows + nextChildren > CATALOG_CHILD_ROW_GROUP)
+    ) {
+      groups.push(current);
+      current = [];
+      childRows = 0;
+    }
+    current.push(food);
+    childRows += nextChildren;
+  }
+  if (current.length > 0) {
+    groups.push(current);
   }
   return groups;
 }
@@ -538,7 +563,8 @@ async function deleteImportRows(
     | 'UsdaNutrient'
     | 'UsdaMeasureUnit'
     | 'UsdaFoodCategory'
-    | 'UsdaBrandedFood',
+    | 'UsdaBrandedFood'
+    | 'UsdaSkippedFood',
   importId: string,
 ): Promise<number> {
   let deleted = 0;
@@ -560,7 +586,8 @@ async function deleteImportBatch(
     | 'UsdaNutrient'
     | 'UsdaMeasureUnit'
     | 'UsdaFoodCategory'
-    | 'UsdaBrandedFood',
+    | 'UsdaBrandedFood'
+    | 'UsdaSkippedFood',
   importId: string,
 ): Promise<number> {
   switch (table) {
@@ -638,6 +665,17 @@ async function deleteImportBatch(
           LIMIT ${USDA_PURGE_BATCH}
         )
         DELETE FROM "UsdaBrandedFood" AS staging
+        USING doomed
+        WHERE staging.id = doomed.id
+      `;
+    case 'UsdaSkippedFood':
+      return db.$executeRaw`
+        WITH doomed AS (
+          SELECT id FROM "UsdaSkippedFood"
+          WHERE "importId" = ${importId}::uuid
+          LIMIT ${USDA_PURGE_BATCH}
+        )
+        DELETE FROM "UsdaSkippedFood" AS staging
         USING doomed
         WHERE staging.id = doomed.id
       `;
