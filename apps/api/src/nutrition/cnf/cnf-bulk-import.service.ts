@@ -7,6 +7,7 @@ import { NutritionIngestionError } from '../nutrition-ingestion.error.js';
 import {
   NutritionImportCoreService,
   type NutritionBulkImportResult,
+  type NutritionImportProgress,
 } from '../pipeline/nutrition-import-core.service.js';
 import { NutritionSourceRegistry } from '../pipeline/nutrition-source-registry.js';
 import { extractNutritionZip } from '../nutrition-zip.js';
