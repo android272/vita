@@ -1155,10 +1155,7 @@ export class NutritionImportCoreService {
         }
         if (input.adapter.countStoredStagingRows !== undefined) {
           builder.setStagedCounts(
-            await input.adapter.countStoredStagingRows(
-              this.prisma,
-              created.id,
-            ),
+            await input.adapter.countStoredStagingRows(this.prisma, created.id),
           );
         }
         builder.setDuration('stagingMs', Date.now() - stagingStarted);
