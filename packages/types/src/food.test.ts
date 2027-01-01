@@ -3,8 +3,16 @@ import { FOOD_SOURCES, isFoodSource, type FoodRecord } from './food.js';
 
 describe('FoodRecord', () => {
   it('keeps category free-form and allows a food with no nutrition', () => {
-    expect(FOOD_SOURCES).toEqual(['USDA_FDC', 'VITA', 'USER']);
+    expect(FOOD_SOURCES).toEqual([
+      'USDA_FDC',
+      'CNF',
+      'OPEN_FOOD_FACTS',
+      'VITA',
+      'USER',
+    ]);
     expect(isFoodSource('USER')).toBe(true);
+    expect(isFoodSource('CNF')).toBe(true);
+    expect(isFoodSource('OPEN_FOOD_FACTS')).toBe(true);
     expect(isFoodSource('edible')).toBe(false);
 
     const vinegar: FoodRecord = {

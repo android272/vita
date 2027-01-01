@@ -26,7 +26,7 @@ Staging and the import record live in `apps/api/prisma/schema/core.prisma`. They
 
 | Column                         | Meaning                                                                                                    |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `source`                       | `USDA_FDC` today. A later source adds its own enum value.                                                  |
+| `source`                       | `USDA_FDC` today. `CNF` and `OPEN_FOOD_FACTS` are reserved for later adapters.                             |
 | `datasetVersion`               | The label the loader was given, such as `FoodData Central December 2025`.                                  |
 | `loadedAt`                     | When the files were stored in staging.                                                                     |
 | `translationStatus`            | `LOADING` while staging is being written, `LOADED` after a successful load, then `SUCCEEDED` or `FAILED`.  |
@@ -99,7 +99,7 @@ Staging purge deletes that import's raw staging rows in bounded batches, then re
 
 ### 3. Vita's food tables
 
-`Food`, `Nutrient`, `FoodNutrient`, and `FoodPortion` are the catalog in [nutrition-data.md](nutrition-data.md). Imported rows use `source` `USDA_FDC` or, later, `VITA`. `householdId` is null. The API can read them and cannot edit or soft-delete them. Replacing them is this translator's job.
+`Food`, `Nutrient`, `FoodNutrient`, and `FoodPortion` are the catalog in [nutrition-data.md](nutrition-data.md). Imported rows use `source` `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, or `VITA`. `householdId` is null. The API can read them and cannot edit or soft-delete them. Replacing them is that source's translator's job. Catalog writes look up foods by `(source, sourceId)`, so one source never updates another source's food or a `USER` food. Nutrient definitions stay shared. USDA still merges kilocalorie energy codes onto `calories`. Another source reuses an existing nutrient when it maps to that code, and a conflicting unit fails instead of overwriting the stored definition.
 
 ## Adding a later source
 
@@ -111,7 +111,7 @@ A new source, including Vita's own nutrition database, does not change the table
 
 Recipes, the pantry, and the food log keep reading the catalog. They do not read the new staging tables. If that source changes its layout, change its staging columns and its translator. Leave the other translators alone.
 
-`FoodSource` is `USDA_FDC`, `VITA`, and `USER`. A source that is none of those needs a new enum value and a migration. `USER` foods are not imports. Households create them through `POST /foods`, with or without a source loaded.
+`FoodSource` is `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, and `USER`. `NutritionImportSource` is `USDA_FDC`, `CNF`, and `OPEN_FOOD_FACTS`. A source that is none of those needs a new enum value and a migration. PostgreSQL cannot use a newly added enum value in the same transaction that adds it, so the value and any check constraint that names it land in separate migrations. `USER` foods are not imports. Households create them through `POST /foods`, with or without a source loaded. CNF and Open Food Facts adapters are later issues; this catalog can already store those foods as instance-wide, read-only rows.
 
 ## USDA bulk import
 

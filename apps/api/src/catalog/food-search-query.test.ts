@@ -48,6 +48,22 @@ describe('parseFoodSearchParams', () => {
       offset: 4,
       useTrigram: false,
     });
+    expect(
+      parseFoodSearchParams({
+        q: 'oat',
+        source: 'CNF',
+        limit: undefined,
+        offset: undefined,
+      }).source,
+    ).toBe('CNF');
+    expect(
+      parseFoodSearchParams({
+        q: 'oat',
+        source: 'OPEN_FOOD_FACTS',
+        limit: undefined,
+        offset: undefined,
+      }).source,
+    ).toBe('OPEN_FOOD_FACTS');
   });
 
   it('treats a blank source as no filter', () => {
@@ -77,7 +93,7 @@ describe('parseFoodSearchParams', () => {
         limit: undefined,
         offset: undefined,
       }),
-    ).toThrow('Source must be USDA_FDC, VITA, or USER.');
+    ).toThrow('Source must be USDA_FDC, CNF, OPEN_FOOD_FACTS, VITA, or USER.');
     expect(() =>
       parseFoodSearchParams({
         q: 'milk',

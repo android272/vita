@@ -8,22 +8,22 @@ Imports use the three layers in [DESIGN.md](../DESIGN.md) section 7.1: staging i
 
 All four models live in `apps/api/prisma/schema/core.prisma`. The catalog is Core data. A module does not get its own food table. The migration is in `apps/api/prisma/migrations`, applied by the single Core runner.
 
-| Model          | Scope                                                          | Role                                                                                                                                                                         |
-| -------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Food`         | Household for `USER`. Instance-wide for `USDA_FDC` and `VITA`. | One catalog item. Not every row is edible, and a row does not need nutrition.                                                                                                |
-| `Nutrient`     | Instance                                                       | Reference row: `code`, `name`, unit of the amount (`g`, `kcal`, `mg`, `mcg`), `displayTier`, optional `parentCode`, and `displayOrder`. No `householdId` and no `deletedAt`. |
-| `FoodNutrient` | Follows the food                                               | Links one food to one nutrient with `amountPer100g` (`DECIMAL(16, 6)`).                                                                                                      |
-| `FoodPortion`  | Follows the food                                               | `description`, `gramWeight` in grams, and optional `volumeAmount` plus `volumeUnit`.                                                                                         |
+| Model          | Scope                                                     | Role                                                                                                                                                                         |
+| -------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Food`         | Household for `USER`. Instance-wide for imported sources. | One catalog item. Not every row is edible, and a row does not need nutrition.                                                                                                |
+| `Nutrient`     | Instance                                                  | Reference row: `code`, `name`, unit of the amount (`g`, `kcal`, `mg`, `mcg`), `displayTier`, optional `parentCode`, and `displayOrder`. No `householdId` and no `deletedAt`. |
+| `FoodNutrient` | Follows the food                                          | Links one food to one nutrient with `amountPer100g` (`DECIMAL(16, 6)`).                                                                                                      |
+| `FoodPortion`  | Follows the food                                          | `description`, `gramWeight` in grams, and optional `volumeAmount` plus `volumeUnit`.                                                                                         |
 
 `Food` columns:
 
 | Column                   | Rule                                                                                                                                           |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                     | UUID from PostgreSQL.                                                                                                                          |
-| `householdId`            | Required for `source = USER`. Null for `USDA_FDC` and `VITA`. A check constraint enforces that split.                                          |
+| `householdId`            | Required for `source = USER`. Null for imported sources. A check constraint enforces that split.                                               |
 | `name`                   | Required.                                                                                                                                      |
 | `description`            | Optional.                                                                                                                                      |
-| `source`                 | `USDA_FDC`, `VITA`, or `USER`.                                                                                                                 |
+| `source`                 | `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, or `USER`.                                                                                       |
 | `sourceId`               | Stable id within `source`. The pair `(source, sourceId)` is unique. The API generates a UUID for `USER`. Translators set the source's own id.  |
 | `category`               | Free-form text, nullable. It is not a closed enum. A household can file herbs, vinegar, baking soda, or cleaning supplies in the same catalog. |
 | `brand`                  | Optional.                                                                                                                                      |
@@ -37,7 +37,7 @@ All four models live in `apps/api/prisma/schema/core.prisma`. The catalog is Cor
 
 ## Source
 
-`USDA_FDC` is FoodData Central after a translator writes it. `VITA` is Vita's own reference data, written the same way. Both are instance-wide: `householdId` is null, and every household can read them.
+`USDA_FDC` is FoodData Central after a translator writes it. `CNF` is Health Canada's Canadian Nutrient File, and `OPEN_FOOD_FACTS` is Open Food Facts. Those two values can be stored now; their importers are later work. `VITA` is Vita's own reference data, written the same way. Imported sources are instance-wide: `householdId` is null, and every household can read them. The pair `(source, sourceId)` is unique, so two sources may share a `sourceId` and still be different foods.
 
 `USER` is a custom item owned by the active household. It may omit nutrients and portions. Creating one does not require a nutrition source to be loaded first. When a nutrient `code` is new, the request includes `name` and `unit` and the catalog adds that reference row. When the code already exists, a different name or unit is rejected. Codes are stored uppercase.
 
@@ -45,12 +45,12 @@ Domain and edibility tags (`food`, `edible`, `apothecary`, `cleaning`, and the r
 
 ## Who can change a row
 
-| Source                         | Read                    | Update                                             | Delete                                             |
-| ------------------------------ | ----------------------- | -------------------------------------------------- | -------------------------------------------------- |
-| `USER` in the active household | Yes, until soft-deleted | Yes                                                | Soft delete (`deletedAt`)                          |
-| `USER` in another household    | Not found               | Not found                                          | Not found                                          |
-| `USDA_FDC`, `VITA`             | Yes                     | `403` `Imported <source> foods cannot be changed.` | `403` `Imported <source> foods cannot be deleted.` |
-| Soft-deleted `USER`            | Not found               | Not found                                          | Not found                                          |
+| Source                                       | Read                    | Update                                             | Delete                                             |
+| -------------------------------------------- | ----------------------- | -------------------------------------------------- | -------------------------------------------------- |
+| `USER` in the active household               | Yes, until soft-deleted | Yes                                                | Soft delete (`deletedAt`)                          |
+| `USER` in another household                  | Not found               | Not found                                          | Not found                                          |
+| `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA` | Yes                     | `403` `Imported <source> foods cannot be changed.` | `403` `Imported <source> foods cannot be deleted.` |
+| Soft-deleted `USER`                          | Not found               | Not found                                          | Not found                                          |
 
 Imported rows stay in place until that source's translator replaces them. The API does not soft-delete them and does not hard-delete them.
 
@@ -74,15 +74,15 @@ Shared HTTP types are `FoodRecord`, `FoodSearchQuery`, `FoodSearchPage`, `Create
 
 ## Search
 
-`GET /foods?q=` searches foods the signed-in household can read: its `USER` rows, plus instance-wide `USDA_FDC` and `VITA` rows. Another household's custom foods are left out. Soft-deleted foods are left out. The query does not read nutrition staging and does not call USDA.
+`GET /foods?q=` searches foods the signed-in household can read: its `USER` rows, plus instance-wide imported rows. Another household's custom foods are left out. Soft-deleted foods are left out. The query does not read nutrition staging and does not call USDA. Open Food Facts products are not imported yet.
 
-`q` is required, trimmed, and at most 200 characters. `source` is optional: `USDA_FDC`, `VITA`, or `USER`. `limit` defaults to 20 and cannot be higher than 50. `offset` defaults to 0 and cannot be higher than 10000. A `householdId` query is only a claim. A different household is `403`.
+`q` is required, trimmed, and at most 200 characters. `source` is optional: `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, or `USER`. `limit` defaults to 20 and cannot be higher than 50. `offset` defaults to 0 and cannot be higher than 10000. A `householdId` query is only a claim. A different household is `403`.
 
 The body is `{ query, source, limit, offset, total, foods }`. `source` is null when the request did not filter. `foods` is that page of `FoodRecord` values, including nutrients and portions. A page past the end has `foods: []` and the real `total`.
 
 Matching uses PostgreSQL full-text search and trigram search. The text config is `simple`, over `name`, `description`, `brand`, and `category`. The `food_search_vector` trigger stores that document on `Food.searchVector`. A GIN index covers the document. A GIN trigram index on `name` (`pg_trgm`) covers substrings and typos. Migration `20261221233000_add_food_search` creates the extension, the column, the indexes, and the trigger. The API does not write `searchVector`.
 
-A higher text score sorts first. When the text score ties, `USER` and `VITA` sort before `USDA_FDC`, then by name, then by id. A closer text match still beats a custom food. The weights are `FOOD_SOURCE_SEARCH_RANK` and `FOOD_SEARCH_WEIGHT` in `apps/api/src/catalog/food-search-rank.ts`.
+A higher text score sorts first. When the text score ties, `USER` and `VITA` sort before imported reference rows such as `USDA_FDC`, `CNF`, and `OPEN_FOOD_FACTS`, then by name, then by id. A closer text match still beats a custom food. The weights are `FOOD_SOURCE_SEARCH_RANK` and `FOOD_SEARCH_WEIGHT` in `apps/api/src/catalog/food-search-rank.ts`.
 
 A missing session is `401`. A signed-in user with no household is `403`. When recipes, pantry, and the food log are all disabled, search returns `404` `The food catalog is not available.` The rows stay.
 

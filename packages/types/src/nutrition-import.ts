@@ -1,3 +1,17 @@
+export const NUTRITION_IMPORT_SOURCES = [
+  'USDA_FDC',
+  'CNF',
+  'OPEN_FOOD_FACTS',
+] as const;
+
+export type NutritionImportSource = (typeof NUTRITION_IMPORT_SOURCES)[number];
+
+export function isNutritionImportSource(
+  value: string,
+): value is NutritionImportSource {
+  return (NUTRITION_IMPORT_SOURCES as readonly string[]).includes(value);
+}
+
 export const USDA_DATASET_IDS = ['foundation', 'sr_legacy'] as const;
 
 export type UsdaDatasetId = (typeof USDA_DATASET_IDS)[number];
@@ -22,7 +36,7 @@ export interface UsdaOfficialDatasetSummary {
 
 export interface NutritionImportSummary {
   id: string;
-  source: 'USDA_FDC';
+  source: NutritionImportSource;
   datasetVersion: string;
   loadedAt: string;
   translationStatus: 'LOADING' | 'LOADED' | 'SUCCEEDED' | 'FAILED';

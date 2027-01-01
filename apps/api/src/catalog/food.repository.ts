@@ -16,7 +16,7 @@ import type {
 import { FOOD_SEARCH_WORD_SIMILARITY_THRESHOLD_TEXT } from './food-search-rank.js';
 import type { ParsedFoodSearch } from './food-search-query.js';
 import { foodSearchPageSql } from './food-search-sql.js';
-import { assertCustomFood } from './food-source.js';
+import { IMPORTED_FOOD_SOURCES, assertCustomFood } from './food-source.js';
 
 export const foodInclude = {
   nutrients: {
@@ -102,7 +102,7 @@ export function visibleFoodWhere(
     OR: [
       { source: 'USER', householdId },
       {
-        source: { in: ['USDA_FDC', 'VITA'] satisfies FoodSource[] },
+        source: { in: [...IMPORTED_FOOD_SOURCES] satisfies FoodSource[] },
         householdId: null,
       },
     ],

@@ -29,7 +29,8 @@ import { FoodService } from './food.service.js';
 
 /**
  * Custom foods, reads, and search of the shared catalog.
- * Imported USDA_FDC and VITA foods can be read and cannot be changed here.
+ * Imported USDA_FDC, CNF, OPEN_FOOD_FACTS, and VITA foods can be read and
+ * cannot be changed here.
  * `AuthGuard` requires a session. `AuthorizationService` allows a read
  * when recipes, pantry, or the food log is enabled for the household.
  */

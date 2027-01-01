@@ -23,6 +23,10 @@ describe('food search rank', () => {
     expect(foodSourceSearchRank('USDA_FDC')).toBeGreaterThan(
       foodSourceSearchRank('USER'),
     );
+    expect(foodSourceSearchRank('CNF')).toBe(foodSourceSearchRank('USDA_FDC'));
+    expect(foodSourceSearchRank('OPEN_FOOD_FACTS')).toBe(
+      foodSourceSearchRank('USDA_FDC'),
+    );
     expect(FOOD_SEARCH_UNKNOWN_SOURCE_RANK).toBeGreaterThan(
       foodSourceSearchRank('USDA_FDC'),
     );
