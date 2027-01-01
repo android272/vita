@@ -39,6 +39,9 @@ export interface UsdaAcquireProgress {
   importId: string | null;
   progressPercent: number;
   stageLabel: string;
+  processedRows?: number;
+  processedBytes?: number;
+  totalBytes?: number | null;
 }
 
 export interface UsdaAcquireRequest {
@@ -280,6 +283,9 @@ function fromImportProgress(
     importId: progress.importId,
     progressPercent: progress.progressPercent,
     stageLabel: progress.stageLabel,
+    processedRows: progress.processedRows,
+    processedBytes: progress.processedBytes,
+    totalBytes: progress.totalBytes,
   };
 }
 

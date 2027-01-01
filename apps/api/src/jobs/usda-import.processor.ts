@@ -39,9 +39,9 @@ export class UsdaImportProcessor {
           requireImportRoot: true,
         },
         {
-          onProgress: async (progress) => {
+          onProgress: throttleJobProgress(async (progress) => {
             await job.updateProgress(progress);
-          },
+          }),
         },
       );
     }
@@ -63,13 +63,13 @@ export class UsdaImportProcessor {
           keepStaging: data.keepStaging,
         },
         {
-          onProgress: async (progress) => {
+          onProgress: throttleJobProgress(async (progress) => {
             await job.updateProgress({
               ...progress,
               datasetIndex: data.datasetIndex,
               datasetCount: data.datasetCount,
             });
-          },
+          }),
         },
       );
     }
@@ -77,4 +77,20 @@ export class UsdaImportProcessor {
       `Unknown job "${job.name}" on the ${USDA_IMPORT_QUEUE_NAME} queue.`,
     );
   }
+}
+
+function throttleJobProgress<T extends { phase: string }>(
+  write: (progress: T) => Promise<void>,
+): (progress: T) => Promise<void> {
+  let lastWrite = 0;
+  let lastPhase = '';
+  return async (progress: T) => {
+    const now = Date.now();
+    if (progress.phase === lastPhase && now - lastWrite < 500) {
+      return;
+    }
+    lastPhase = progress.phase;
+    lastWrite = now;
+    await write(progress);
+  };
 }

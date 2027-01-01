@@ -18,6 +18,12 @@ export interface NutritionStageProgress {
   stageLabel: string;
 }
 
+export interface NutritionProgressCounters {
+  processedRows?: number;
+  processedBytes?: number;
+  totalBytes?: number | null;
+}
+
 const INTERNAL_PATH =
   /(?:\/tmp\/|\/var\/|\/home\/|\/opt\/|\/usr\/|\/app\/|[A-Za-z]:\\)[^\s,)]+/;
 const BYTE_COUNT = /\b\d[\d,]*\s*bytes\b/i;
@@ -59,6 +65,86 @@ export function importPhaseProgress(
     return { progressPercent: 90, stageLabel: NUTRITION_STAGE_LABELS.cleaning };
   }
   return { progressPercent: 100, stageLabel: NUTRITION_STAGE_LABELS.completed };
+}
+
+const PHASE_RANGE: Record<
+  NutritionImportProgressPhase,
+  { start: number; end: number }
+> = {
+  discover: { start: 35, end: 40 },
+  read: { start: 40, end: 54 },
+  stage: { start: 55, end: 74 },
+  translate: { start: 75, end: 89 },
+  purge: { start: 90, end: 99 },
+  complete: { start: 100, end: 100 },
+};
+
+/**
+ * Interpolate progress inside a phase from rows or bytes.
+ * The caller keeps the previous percent so a run never moves backward.
+ */
+export function importPhaseProgressWithCounters(
+  phase: NutritionImportProgressPhase,
+  counters: NutritionProgressCounters,
+  previousPercent: number,
+): NutritionStageProgress {
+  const stage = importPhaseProgress(phase);
+  const range = PHASE_RANGE[phase];
+  const ratio = progressRatio(counters);
+  const interpolated =
+    ratio === null
+      ? stage.progressPercent
+      : clampProgressPercent(range.start + ratio * (range.end - range.start));
+  return {
+    progressPercent: Math.max(
+      previousPercent,
+      interpolated,
+      stage.progressPercent,
+    ),
+    stageLabel: stage.stageLabel,
+  };
+}
+
+export function formatNutritionProgressCounters(
+  counters: NutritionProgressCounters,
+): string | null {
+  const parts: string[] = [];
+  if (
+    typeof counters.processedRows === 'number' &&
+    Number.isFinite(counters.processedRows)
+  ) {
+    parts.push(`${Math.max(0, Math.round(counters.processedRows))} rows`);
+  }
+  if (
+    typeof counters.processedBytes === 'number' &&
+    Number.isFinite(counters.processedBytes)
+  ) {
+    const processed = Math.max(0, Math.round(counters.processedBytes));
+    if (
+      typeof counters.totalBytes === 'number' &&
+      Number.isFinite(counters.totalBytes) &&
+      counters.totalBytes > 0
+    ) {
+      parts.push(`${processed} of ${Math.round(counters.totalBytes)} bytes`);
+    } else {
+      parts.push(`${processed} bytes`);
+    }
+  }
+  return parts.length === 0 ? null : parts.join(', ');
+}
+
+function progressRatio(counters: NutritionProgressCounters): number | null {
+  if (
+    typeof counters.totalBytes === 'number' &&
+    counters.totalBytes > 0 &&
+    typeof counters.processedBytes === 'number'
+  ) {
+    return Math.min(
+      1,
+      Math.max(0, counters.processedBytes / counters.totalBytes),
+    );
+  }
+  return null;
 }
 
 export function containsInternalNutritionDetail(value: string): boolean {

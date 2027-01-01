@@ -218,10 +218,12 @@ export interface UsdaStagingRows {
   brandedFoods: UsdaBrandedFoodRow[];
 }
 
-interface ColumnIndex {
+export interface UsdaColumnIndex {
   readonly indexByName: ReadonlyMap<string, number>;
   readonly width: number;
 }
+
+type ColumnIndex = UsdaColumnIndex;
 
 /**
  * Read USDA CSV text in the source's own columns.
@@ -299,6 +301,13 @@ function readFile(
     columns: columnIndex(fileName, parsed.headers),
     rows: parsed.rows,
   };
+}
+
+export function indexUsdaColumns(
+  fileName: string,
+  headers: readonly string[],
+): UsdaColumnIndex {
+  return columnIndex(fileName, headers);
 }
 
 function columnIndex(
@@ -899,4 +908,365 @@ function parseBrandedFoods(file: {
       ),
     };
   });
+}
+
+export function usdaCsvCell(
+  fileName: string,
+  columns: UsdaColumnIndex,
+  row: readonly string[],
+  rowNumber: number,
+  column: string,
+): string | null {
+  return cell(fileName, columns, row, rowNumber, column);
+}
+
+export function parseUsdaFoodRow(
+  columns: UsdaColumnIndex,
+  row: readonly string[],
+  rowNumber: number,
+): UsdaFoodRow {
+  return {
+    fdcId: requireInteger(
+      'food.csv',
+      rowNumber,
+      'fdc_id',
+      requireCell('food.csv', columns, row, rowNumber, 'fdc_id'),
+    ),
+    dataType: requireCell('food.csv', columns, row, rowNumber, 'data_type'),
+    description: requireCell(
+      'food.csv',
+      columns,
+      row,
+      rowNumber,
+      'description',
+    ),
+    foodCategoryId: optionalInteger(
+      'food.csv',
+      rowNumber,
+      'food_category_id',
+      cell('food.csv', columns, row, rowNumber, 'food_category_id'),
+    ),
+    publicationDate: cell(
+      'food.csv',
+      columns,
+      row,
+      rowNumber,
+      'publication_date',
+    ),
+    marketCountry: cell('food.csv', columns, row, rowNumber, 'market_country'),
+    tradeChannel: cell('food.csv', columns, row, rowNumber, 'trade_channel'),
+    microbeData: cell('food.csv', columns, row, rowNumber, 'microbe_data'),
+  };
+}
+
+export function parseUsdaNutrientRow(
+  columns: UsdaColumnIndex,
+  row: readonly string[],
+  rowNumber: number,
+): UsdaNutrientRow {
+  return {
+    usdaId: requireInteger(
+      'nutrient.csv',
+      rowNumber,
+      'id',
+      requireCell('nutrient.csv', columns, row, rowNumber, 'id'),
+    ),
+    name: requireCell('nutrient.csv', columns, row, rowNumber, 'name'),
+    unitName: requireCell('nutrient.csv', columns, row, rowNumber, 'unit_name'),
+    nutrientNbr: cell('nutrient.csv', columns, row, rowNumber, 'nutrient_nbr'),
+    rank: cell('nutrient.csv', columns, row, rowNumber, 'rank'),
+  };
+}
+
+export function parseUsdaFoodNutrientRow(
+  columns: UsdaColumnIndex,
+  row: readonly string[],
+  rowNumber: number,
+): UsdaFoodNutrientRow {
+  return {
+    usdaId: requireInteger(
+      'food_nutrient.csv',
+      rowNumber,
+      'id',
+      requireCell('food_nutrient.csv', columns, row, rowNumber, 'id'),
+    ),
+    fdcId: requireInteger(
+      'food_nutrient.csv',
+      rowNumber,
+      'fdc_id',
+      requireCell('food_nutrient.csv', columns, row, rowNumber, 'fdc_id'),
+    ),
+    nutrientId: requireInteger(
+      'food_nutrient.csv',
+      rowNumber,
+      'nutrient_id',
+      requireCell('food_nutrient.csv', columns, row, rowNumber, 'nutrient_id'),
+    ),
+    amount: cell('food_nutrient.csv', columns, row, rowNumber, 'amount'),
+    dataPoints: cell(
+      'food_nutrient.csv',
+      columns,
+      row,
+      rowNumber,
+      'data_points',
+    ),
+    derivationId: optionalInteger(
+      'food_nutrient.csv',
+      rowNumber,
+      'derivation_id',
+      cell('food_nutrient.csv', columns, row, rowNumber, 'derivation_id'),
+    ),
+    min: cell('food_nutrient.csv', columns, row, rowNumber, 'min'),
+    max: cell('food_nutrient.csv', columns, row, rowNumber, 'max'),
+    median: cell('food_nutrient.csv', columns, row, rowNumber, 'median'),
+    footnote: cell('food_nutrient.csv', columns, row, rowNumber, 'footnote'),
+    minYearAcquired: cell(
+      'food_nutrient.csv',
+      columns,
+      row,
+      rowNumber,
+      'min_year_acquired',
+    ),
+  };
+}
+
+export function parseUsdaFoodPortionRow(
+  columns: UsdaColumnIndex,
+  row: readonly string[],
+  rowNumber: number,
+): UsdaFoodPortionRow {
+  return {
+    usdaId: requireInteger(
+      'food_portion.csv',
+      rowNumber,
+      'id',
+      requireCell('food_portion.csv', columns, row, rowNumber, 'id'),
+    ),
+    fdcId: requireInteger(
+      'food_portion.csv',
+      rowNumber,
+      'fdc_id',
+      requireCell('food_portion.csv', columns, row, rowNumber, 'fdc_id'),
+    ),
+    seqNum: cell('food_portion.csv', columns, row, rowNumber, 'seq_num'),
+    amount: cell('food_portion.csv', columns, row, rowNumber, 'amount'),
+    measureUnitId: optionalInteger(
+      'food_portion.csv',
+      rowNumber,
+      'measure_unit_id',
+      cell('food_portion.csv', columns, row, rowNumber, 'measure_unit_id'),
+    ),
+    portionDescription: cell(
+      'food_portion.csv',
+      columns,
+      row,
+      rowNumber,
+      'portion_description',
+    ),
+    modifier: cell('food_portion.csv', columns, row, rowNumber, 'modifier'),
+    gramWeight: cell(
+      'food_portion.csv',
+      columns,
+      row,
+      rowNumber,
+      'gram_weight',
+    ),
+    dataPoints: cell(
+      'food_portion.csv',
+      columns,
+      row,
+      rowNumber,
+      'data_points',
+    ),
+    footnote: cell('food_portion.csv', columns, row, rowNumber, 'footnote'),
+    minYearAcquired: cell(
+      'food_portion.csv',
+      columns,
+      row,
+      rowNumber,
+      'min_year_acquired',
+    ),
+  };
+}
+
+export function parseUsdaMeasureUnitRow(
+  columns: UsdaColumnIndex,
+  row: readonly string[],
+  rowNumber: number,
+): UsdaMeasureUnitRow {
+  return {
+    usdaId: requireInteger(
+      'measure_unit.csv',
+      rowNumber,
+      'id',
+      requireCell('measure_unit.csv', columns, row, rowNumber, 'id'),
+    ),
+    name: requireCell('measure_unit.csv', columns, row, rowNumber, 'name'),
+  };
+}
+
+export function parseUsdaFoodCategoryRow(
+  columns: UsdaColumnIndex,
+  row: readonly string[],
+  rowNumber: number,
+): UsdaFoodCategoryRow {
+  return {
+    usdaId: requireInteger(
+      'food_category.csv',
+      rowNumber,
+      'id',
+      requireCell('food_category.csv', columns, row, rowNumber, 'id'),
+    ),
+    code: cell('food_category.csv', columns, row, rowNumber, 'code'),
+    description: requireCell(
+      'food_category.csv',
+      columns,
+      row,
+      rowNumber,
+      'description',
+    ),
+  };
+}
+
+export function parseUsdaBrandedFoodRow(
+  columns: UsdaColumnIndex,
+  row: readonly string[],
+  rowNumber: number,
+): UsdaBrandedFoodRow {
+  return {
+    fdcId: requireInteger(
+      'branded_food.csv',
+      rowNumber,
+      'fdc_id',
+      requireCell('branded_food.csv', columns, row, rowNumber, 'fdc_id'),
+    ),
+    brandOwner: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'brand_owner',
+    ),
+    brandName: cell('branded_food.csv', columns, row, rowNumber, 'brand_name'),
+    subbrandName: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'subbrand_name',
+    ),
+    gtinUpc: cell('branded_food.csv', columns, row, rowNumber, 'gtin_upc'),
+    ingredients: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'ingredients',
+    ),
+    notASignificantSourceOf: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'not_a_significant_source_of',
+    ),
+    servingSize: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'serving_size',
+    ),
+    servingSizeUnit: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'serving_size_unit',
+    ),
+    householdServingFulltext: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'household_serving_fulltext',
+    ),
+    brandedFoodCategory: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'branded_food_category',
+    ),
+    dataSource: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'data_source',
+    ),
+    packageWeight: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'package_weight',
+    ),
+    modifiedDate: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'modified_date',
+    ),
+    availableDate: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'available_date',
+    ),
+    marketCountry: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'market_country',
+    ),
+    discontinuedDate: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'discontinued_date',
+    ),
+    preparationStateCode: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'preparation_state_code',
+    ),
+    tradeChannel: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'trade_channel',
+    ),
+    shortDescription: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'short_description',
+    ),
+    materialCode: cell(
+      'branded_food.csv',
+      columns,
+      row,
+      rowNumber,
+      'material_code',
+    ),
+  };
 }

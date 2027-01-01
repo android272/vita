@@ -159,6 +159,9 @@ export interface UsdaBatchItemStatus {
   foodCount: number | null;
   nutrientCount: number | null;
   portionCount: number | null;
+  processedRows?: number | null;
+  processedBytes?: number | null;
+  totalBytes?: number | null;
 }
 
 export interface UsdaActiveBatchStatus {

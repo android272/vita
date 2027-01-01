@@ -1,8 +1,10 @@
+import type { PlannedNutrient } from './catalog-plan.js';
 import type {
   NutritionPrepareResult,
   NutritionSourceAdapter,
   NutritionSourceOptions,
   NutritionSqlClient,
+  NutritionStreamHooks,
 } from './pipeline/nutrition-source-adapter.js';
 import {
   discoverUsdaDatasetDirectories,
@@ -21,6 +23,19 @@ import {
 import { buildUsdaTranslationPlan } from './usda-plan.js';
 import { deleteUsdaStagingRows, insertUsdaStaging } from './nutrition-write.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import {
+  countUsdaDirectoryRows,
+  countUsdaStagingFoods,
+  countUsdaStoredStagingRows,
+  finishUsdaNutrients,
+  inspectUsdaDirectory,
+  inspectUsdaStoredStaging,
+  loadUsdaLookups,
+  readUsdaStagingGroup,
+  stageUsdaDirectory,
+  translateUsdaGroup,
+  validateUsdaStaging,
+} from './usda-stream.js';
 
 export interface UsdaSourceOptions extends NutritionSourceOptions {
   includeBranded: boolean;
@@ -37,6 +52,7 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
   readonly importSource = 'USDA_FDC' as const;
   readonly catalogSource = 'USDA_FDC' as const;
   readonly displayName = 'USDA';
+  readonly importMode = 'relational' as const;
 
   discoverDirectories(path: string): Promise<string[]> {
     return discoverUsdaDatasetDirectories(path);
@@ -146,6 +162,106 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
 
   classifyFailure(error: unknown) {
     return classifyUsdaFailure(error);
+  }
+
+  async inspectDirectory(
+    directory: string,
+    options: NutritionSourceOptions,
+  ): Promise<NutritionPrepareResult> {
+    const { includeBranded } = usdaSourceOptions(options);
+    try {
+      const inspected = await inspectUsdaDirectory(directory, includeBranded);
+      return {
+        files: { directory },
+        meta: {
+          skippedBrandedFoods: inspected.skippedBrandedFoods,
+          totalBytes: inspected.totalBytes,
+        },
+      };
+    } catch (error: unknown) {
+      if (error instanceof UsdaBrandedOnlyDatasetError) {
+        return {
+          skipped: true,
+          reason: `USDA directory ${directory} contains only Branded Foods. Set includeBranded to import it.`,
+        };
+      }
+      throw error;
+    }
+  }
+
+  stageFromDirectory(
+    db: NutritionSqlClient,
+    importId: string,
+    directory: string,
+    options: NutritionSourceOptions,
+    hooks: NutritionStreamHooks,
+  ) {
+    return stageUsdaDirectory(
+      db,
+      importId,
+      directory,
+      usdaSourceOptions(options).includeBranded,
+      hooks,
+    );
+  }
+
+  loadLookups(db: NutritionSqlClient, importId: string) {
+    return loadUsdaLookups(db, importId);
+  }
+
+  countStagingFoods(db: NutritionSqlClient, importId: string) {
+    return countUsdaStagingFoods(db, importId);
+  }
+
+  readStagingGroup(
+    db: NutritionSqlClient,
+    importId: string,
+    offset: number,
+    limit: number,
+  ) {
+    return readUsdaStagingGroup(db, importId, offset, limit);
+  }
+
+  translateGroup(
+    group: unknown,
+    lookups: unknown,
+    options: NutritionSourceOptions,
+    nutrientPlans: Map<string, PlannedNutrient>,
+  ) {
+    return translateUsdaGroup(
+      group,
+      lookups,
+      usdaSourceOptions(options).includeBranded,
+      nutrientPlans,
+    );
+  }
+
+  validateStaging(db: NutritionSqlClient, importId: string) {
+    return validateUsdaStaging(db, importId);
+  }
+
+  finishNutrients(nutrientPlans: Map<string, PlannedNutrient>) {
+    return finishUsdaNutrients(nutrientPlans);
+  }
+
+  countDirectoryRows(directory: string) {
+    return countUsdaDirectoryRows(directory);
+  }
+
+  countStoredStagingRows(db: NutritionSqlClient, importId: string) {
+    return countUsdaStoredStagingRows(db, importId);
+  }
+
+  inspectStoredStaging(
+    db: NutritionSqlClient,
+    importId: string,
+    options: NutritionSourceOptions,
+  ) {
+    return inspectUsdaStoredStaging(
+      db,
+      importId,
+      usdaSourceOptions(options).includeBranded,
+    );
   }
 }
 

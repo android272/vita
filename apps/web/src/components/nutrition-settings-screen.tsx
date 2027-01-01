@@ -584,11 +584,31 @@ function DatasetImportProgress({
         <span className="sr-only">Status: </span>
         {stage}
       </p>
+      {progressCounters(item) === null ? null : (
+        <p className="text-sm text-muted">{progressCounters(item)}</p>
+      )}
       {item.error === null ? null : (
         <p className="text-sm text-danger">{item.error}</p>
       )}
     </div>
   );
+}
+
+function progressCounters(
+  item: NonNullable<UsdaNutritionOverview['batch']>['items'][number],
+): string | null {
+  const parts: string[] = [];
+  if (typeof item.processedRows === 'number') {
+    parts.push(`${item.processedRows} rows`);
+  }
+  if (typeof item.processedBytes === 'number') {
+    if (typeof item.totalBytes === 'number' && item.totalBytes > 0) {
+      parts.push(`${item.processedBytes} of ${item.totalBytes} bytes`);
+    } else {
+      parts.push(`${item.processedBytes} bytes`);
+    }
+  }
+  return parts.length === 0 ? null : parts.join(', ');
 }
 
 function StatusItem({

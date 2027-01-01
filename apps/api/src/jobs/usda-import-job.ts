@@ -71,6 +71,9 @@ export interface UsdaAcquireProgress {
   importId: string | null;
   progressPercent: number;
   stageLabel: string;
+  processedRows?: number;
+  processedBytes?: number;
+  totalBytes?: number | null;
 }
 
 export class UsdaImportJobNotFoundError extends Error {
@@ -227,6 +230,12 @@ export function parseUsdaImportProgress(
       progressPercent:
         readProgressPercent(record.progressPercent) ?? stage.progressPercent,
       stageLabel: readStageLabel(record.stageLabel) ?? stage.stageLabel,
+      processedRows: readOptionalCount(record.processedRows),
+      processedBytes: readOptionalCount(record.processedBytes),
+      totalBytes:
+        record.totalBytes === null
+          ? null
+          : readOptionalCount(record.totalBytes),
     };
   }
   if (
@@ -249,9 +258,22 @@ export function parseUsdaImportProgress(
         readProgressPercent(record.progressPercent) ??
         (acquirePhase === 'failed' ? 0 : stage.progressPercent),
       stageLabel,
+      processedRows: readOptionalCount(record.processedRows),
+      processedBytes: readOptionalCount(record.processedBytes),
+      totalBytes:
+        record.totalBytes === null
+          ? null
+          : readOptionalCount(record.totalBytes),
     };
   }
   return null;
+}
+
+function readOptionalCount(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    return undefined;
+  }
+  return value;
 }
 
 export function parseUsdaBulkImportResult(

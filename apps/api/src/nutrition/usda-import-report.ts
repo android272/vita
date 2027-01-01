@@ -104,7 +104,7 @@ export function inspectUsdaPreparedFiles(
       continue;
     }
     const reason = skipReason(dataType, includeBranded);
-    addSkip(inspection, 'foods', reason, fdcId, 'food.csv', index + 2);
+    addUsdaSkip(inspection, 'foods', reason, fdcId, 'food.csv', index + 2);
   }
 
   skipDroppedRows(
@@ -158,7 +158,7 @@ export function inspectUsdaTranslation(
     if (published.has(food.fdcId)) {
       continue;
     }
-    addSkip(
+    addUsdaSkip(
       inspection,
       'foods',
       skipReason(food.dataType, includeBranded),
@@ -171,7 +171,7 @@ export function inspectUsdaTranslation(
   const unmapped = new Map<string, number>();
   for (const row of staging.foodNutrients) {
     if (!published.has(row.fdcId)) {
-      addSkip(
+      addUsdaSkip(
         inspection,
         'foodNutrients',
         'unpublished_food',
@@ -182,7 +182,7 @@ export function inspectUsdaTranslation(
       continue;
     }
     if (row.amount === null) {
-      addSkip(
+      addUsdaSkip(
         inspection,
         'foodNutrients',
         'missing_value',
@@ -194,7 +194,7 @@ export function inspectUsdaTranslation(
     }
     try {
       if (normalizeNutrientAmount(row.amount) === null) {
-        addSkip(
+        addUsdaSkip(
           inspection,
           'foodNutrients',
           'negative_amount',
@@ -223,7 +223,7 @@ export function inspectUsdaTranslation(
   }
   for (const row of staging.foodPortions) {
     if (!published.has(row.fdcId)) {
-      addSkip(
+      addUsdaSkip(
         inspection,
         'portions',
         'unpublished_food',
@@ -312,11 +312,11 @@ function skipDroppedRows(
       dropEmptyFdcId && fdcId === ''
         ? 'empty_food_id'
         : skipReason(foodTypes.get(fdcId) ?? '', includeBranded);
-    addSkip(inspection, entityType, reason, id, fileName, index + 2);
+    addUsdaSkip(inspection, entityType, reason, id, fileName, index + 2);
   }
 }
 
-function addSkip(
+export function addUsdaSkip(
   inspection: NutritionAdapterInspection,
   entityType: 'foods' | 'foodNutrients' | 'portions' | 'referenceData',
   reason: string,
@@ -347,6 +347,13 @@ function addSkip(
   if (existing.samples.length < 5) {
     existing.samples.push(sample);
   }
+}
+
+export function usdaSkipReason(
+  dataType: string,
+  includeBranded: boolean,
+): string {
+  return skipReason(dataType, includeBranded);
 }
 
 function skipReason(dataType: string, includeBranded: boolean): string {
