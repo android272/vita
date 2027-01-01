@@ -4,14 +4,21 @@ import { CatalogAuthorizer } from './catalog-authorizer.js';
 import { FoodRepository } from './food.repository.js';
 import { FoodService } from './food.service.js';
 import { FoodsController } from './foods.controller.js';
+import { NutritionDataSourcesController } from './nutrition-data-sources.controller.js';
+import { NutritionDataSourcesService } from './nutrition-data-sources.service.js';
 
 /**
  * Core catalog. Other modules call FoodService. They do not write Food rows.
  */
 @Module({
   imports: [AuthorizationModule],
-  controllers: [FoodsController],
-  providers: [FoodRepository, FoodService, CatalogAuthorizer],
+  controllers: [FoodsController, NutritionDataSourcesController],
+  providers: [
+    FoodRepository,
+    FoodService,
+    CatalogAuthorizer,
+    NutritionDataSourcesService,
+  ],
   exports: [FoodService],
 })
 export class CatalogModule {}

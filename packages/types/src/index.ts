@@ -542,3 +542,10 @@ export {
   type UsdaQueuedBatch,
   type UsdaUiStatus,
 } from './nutrition-import.js';
+export {
+  NUTRITION_DATA_SOURCES,
+  isNutritionDataSource,
+  type NutritionDataSource,
+  type NutritionDataSourceStatus,
+  type NutritionDataSourcesResponse,
+} from './nutrition-data-sources.js';

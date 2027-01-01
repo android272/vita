@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { useSession } from './vita-context';
 
-export type SettingsSection = 'modules' | 'units' | 'privacy' | 'nutrition';
+export type SettingsSection =
+  'modules' | 'units' | 'privacy' | 'nutrition' | 'data-sources';
 
 export interface SettingsFrameProps {
   section: SettingsSection;
@@ -23,7 +24,8 @@ interface SettingsTab {
 
 /**
  * Settings chrome shared by Modules and Units.
- * Units stays available to every signed-in member. Module enablement does not.
+ * Units, Privacy, and Data sources stay available to every signed-in member.
+ * Module enablement and nutrition import controls do not.
  */
 export function SettingsFrame({
   section,
@@ -67,6 +69,13 @@ export function SettingsFrame({
     label: 'Privacy',
     section: 'privacy',
   });
+  tabs.push({
+    id: 'settings-tab-data-sources',
+    panelId: 'settings-data-sources',
+    href: '/settings/data-sources',
+    label: 'Data sources',
+    section: 'data-sources',
+  });
   const selected = tabs.find((tab) => tab.section === section) ?? tabs[0];
   if (selected === undefined) {
     return null;
@@ -102,7 +111,7 @@ export function SettingsFrame({
       <div
         role="tablist"
         aria-label="Settings"
-        className="flex border-b border-line"
+        className="flex flex-wrap border-b border-line"
       >
         {tabs.map((tab, index) => {
           const isSelected = tab.section === selected.section;
@@ -154,6 +163,9 @@ function frameDescription(section: SettingsSection, admin: boolean): string {
   }
   if (section === 'nutrition') {
     return 'Import USDA Foundation Foods and SR Legacy for this Vita server. Catalog searches never call USDA.';
+  }
+  if (section === 'data-sources') {
+    return 'Nutrition data credits and a lookup of foods stored on this Vita server.';
   }
   return 'Instance settings for this Vita server.';
 }

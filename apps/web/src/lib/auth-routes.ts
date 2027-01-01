@@ -7,12 +7,14 @@ export const SETTINGS_PATH = '/settings';
 export const UNITS_SETTINGS_PATH = '/settings/units';
 export const PRIVACY_SETTINGS_PATH = '/settings/privacy';
 export const NUTRITION_SETTINGS_PATH = '/settings/nutrition';
+export const DATA_SOURCES_PATH = '/settings/data-sources';
 
 export type GateKind = 'needs-setup' | 'anonymous' | 'member' | 'admin';
 
 /**
  * Instance admin pages. Household role does not grant these.
- * `/settings/units` is open to every signed-in member.
+ * `/settings/units`, `/settings/privacy`, and `/settings/data-sources` are
+ * open to every signed-in member. Import controls stay admin-only.
  */
 export function isAdminPath(pathname: string): boolean {
   const path = normalizeNavPath(pathname);
@@ -20,7 +22,9 @@ export function isAdminPath(pathname: string): boolean {
     path === UNITS_SETTINGS_PATH ||
     path.startsWith(`${UNITS_SETTINGS_PATH}/`) ||
     path === PRIVACY_SETTINGS_PATH ||
-    path.startsWith(`${PRIVACY_SETTINGS_PATH}/`)
+    path.startsWith(`${PRIVACY_SETTINGS_PATH}/`) ||
+    path === DATA_SOURCES_PATH ||
+    path.startsWith(`${DATA_SOURCES_PATH}/`)
   ) {
     return false;
   }

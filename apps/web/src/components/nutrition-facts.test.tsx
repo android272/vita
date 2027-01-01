@@ -242,6 +242,21 @@ describe('NutritionFacts', () => {
     ).toBe(false);
   });
 
+  it('does not show nutrition data source credits', () => {
+    render(
+      <NutritionFacts
+        nutrients={sample}
+        amountLabel="Per serving"
+        secondaryAmountLabel="Total"
+      />,
+    );
+    expect(screen.queryByText(/USDA/)).toBeNull();
+    expect(screen.queryByText(/FoodData Central/)).toBeNull();
+    expect(screen.queryByText(/Canadian Nutrient File/)).toBeNull();
+    expect(screen.queryByText(/Open Food Facts/)).toBeNull();
+    expect(screen.queryByText(/Open Database License/)).toBeNull();
+  });
+
   it('expands vitamins with compound children and detailed nutrients', async () => {
     const user = userEvent.setup();
     render(

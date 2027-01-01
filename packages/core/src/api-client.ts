@@ -62,6 +62,7 @@ import type {
   FoodLogTotalsResponse,
   FoodLogUpdateInput,
   FoodLogWriteInput,
+  NutritionDataSourcesResponse,
   UsdaDatasetId,
   UsdaNutritionOverview,
   UsdaPruneSummary,
@@ -83,6 +84,7 @@ import {
   parseUsdaPrune,
   parseUsdaQueuedBatch,
 } from './nutrition-import-response.js';
+import { parseNutritionDataSources } from './nutrition-data-sources-response.js';
 import { parseAuthProfile } from './auth-profile.js';
 import { parseFoodRecord, parseFoodSearchPage } from './food-response.js';
 import {
@@ -532,6 +534,13 @@ export interface ApiClient {
     eventId: string,
     signal?: AbortSignal,
   ): Promise<AuditNavigationDescriptor>;
+  /**
+   * `GET /nutrition/sources`. Catalog status for Data sources and About.
+   * Available to a signed-in household member. Omits import errors and paths.
+   */
+  getNutritionDataSources(
+    signal?: AbortSignal,
+  ): Promise<NutritionDataSourcesResponse>;
   /** `GET /nutrition/imports/usda/overview`. Instance admin only. */
   getUsdaNutritionOverview(
     signal?: AbortSignal,
@@ -1333,6 +1342,20 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
         },
       );
       return parseAuditNavigation(loaded.body, url, loaded.status);
+    },
+
+    async getNutritionDataSources(
+      signal?: AbortSignal,
+    ): Promise<NutritionDataSourcesResponse> {
+      const url = `${baseUrl}/nutrition/sources`;
+      const loaded = await readJson(fetchImpl, url, 'GET /nutrition/sources', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+      });
+      return parseNutritionDataSources(loaded.body, url, loaded.status);
     },
 
     async getUsdaNutritionOverview(

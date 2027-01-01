@@ -122,6 +122,7 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
       }),
     listAuditHistory: async () => ({ hidden: false, events: [] }),
     resolveAuditResource: unimplemented('resolveAuditResource'),
+    getNutritionDataSources: unimplemented('getNutritionDataSources'),
     getUsdaNutritionOverview: unimplemented('getUsdaNutritionOverview'),
     startUsdaDownload: unimplemented('startUsdaDownload'),
     uploadUsdaZip: unimplemented('uploadUsdaZip'),

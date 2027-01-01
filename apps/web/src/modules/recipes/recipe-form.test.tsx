@@ -271,6 +271,10 @@ describe('recipe form', () => {
       await screen.findByRole('option', { name: 'All-purpose flour' }),
     );
     expect(screen.getByText('Linked to the food catalog.')).toBeTruthy();
+    expect(screen.queryByText(/FoodData Central/)).toBeNull();
+    expect(screen.queryByText(/Canadian Nutrient File/)).toBeNull();
+    expect(screen.queryByText(/Open Food Facts/)).toBeNull();
+    expect(screen.queryByText(/Open Database License/)).toBeNull();
 
     expect(screen.queryByRole('button', { name: 'Add ingredient' })).toBeNull();
     await user.type(
