@@ -20,6 +20,32 @@ describe('nutrition import CLI', () => {
       datasetVersion: 'FoodData Central December 2025',
       includeBranded: false,
       keepStaging: false,
+      encoding: null,
+    });
+  });
+
+  it('parses a CNF import with a lowercase source and an encoding', () => {
+    expect(
+      parseNutritionImportCli([
+        'import',
+        '--source',
+        'cnf',
+        '--path',
+        '/data/cnf.zip',
+        '--dataset-version',
+        'Canadian Nutrient File 2026',
+        '--encoding',
+        'windows-1252',
+        '--keep-staging',
+      ]),
+    ).toEqual({
+      command: 'import',
+      source: 'CNF',
+      path: '/data/cnf.zip',
+      datasetVersion: 'Canadian Nutrient File 2026',
+      includeBranded: false,
+      keepStaging: true,
+      encoding: 'windows-1252',
     });
   });
 

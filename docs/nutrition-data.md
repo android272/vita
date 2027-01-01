@@ -37,7 +37,7 @@ All four models live in `apps/api/prisma/schema/core.prisma`. The catalog is Cor
 
 ## Source
 
-`USDA_FDC` is FoodData Central after a translator writes it. `CNF` is Health Canada's Canadian Nutrient File, and `OPEN_FOOD_FACTS` is Open Food Facts. Those two values can be stored now; their importers are later work. `VITA` is Vita's own reference data, written the same way. Imported sources are instance-wide: `householdId` is null, and every household can read them. The pair `(source, sourceId)` is unique, so two sources may share a `sourceId` and still be different foods.
+`USDA_FDC` is FoodData Central after a translator writes it. `CNF` is Health Canada's Canadian Nutrient File after the CNF translator writes it. `OPEN_FOOD_FACTS` is Open Food Facts. That value can be stored now; its importer is later work. `VITA` is Vita's own reference data, written the same way. Imported sources are instance-wide: `householdId` is null, and every household can read them. The pair `(source, sourceId)` is unique, so two sources may share a `sourceId` and still be different foods.
 
 `USER` is a custom item owned by the active household. It may omit nutrients and portions. Creating one does not require a nutrition source to be loaded first. When a nutrient `code` is new, the request includes `name` and `unit` and the catalog adds that reference row. When the code already exists, a different name or unit is rejected. Codes are stored uppercase.
 

@@ -14,7 +14,7 @@ import {
   sampleFromSourceId,
 } from '../src/nutrition/pipeline/nutrition-import-report.js';
 
-export const TEST_ADAPTER_SOURCE = 'CNF' as const;
+export const TEST_ADAPTER_SOURCE = 'OPEN_FOOD_FACTS' as const;
 export const TEST_STAGING_TABLE = 'NutritionTestStaging';
 
 interface TestFoodFile {
