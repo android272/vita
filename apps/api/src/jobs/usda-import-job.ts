@@ -16,6 +16,8 @@ import {
 export const USDA_IMPORT_QUEUE_NAME = 'nutrition-import';
 export const USDA_IMPORT_JOB_NAME = 'usda-fdc';
 export const USDA_ACQUIRE_JOB_NAME = 'usda-fdc-acquire';
+export const CNF_IMPORT_JOB_NAME = 'cnf';
+export const CNF_ACQUIRE_JOB_NAME = 'cnf-acquire';
 
 const PHASES: readonly UsdaImportPhase[] = [
   'discover',
@@ -62,7 +64,31 @@ export interface UsdaAcquireJobData {
   resumeImportId?: string | null;
 }
 
-export type UsdaQueueJobData = UsdaImportJobData | UsdaAcquireJobData;
+export interface CnfImportJobData {
+  path: string;
+  datasetVersion: string;
+  keepStaging: boolean;
+  requestedByUserId: string;
+  activeHouseholdId: string | null;
+}
+
+export interface CnfAcquireJobData {
+  source: 'download' | 'upload';
+  datasetId: string;
+  datasetVersion: string;
+  downloadUrl: string | null;
+  zipPath: string | null;
+  workDir: string;
+  keepStaging: boolean;
+  requestedByUserId: string;
+  activeHouseholdId: string | null;
+  batchId: string;
+  datasetIndex: number;
+  datasetCount: number;
+}
+
+export type UsdaQueueJobData =
+  UsdaImportJobData | UsdaAcquireJobData | CnfImportJobData | CnfAcquireJobData;
 
 export interface UsdaAcquireProgress {
   phase: (typeof ACQUIRE_PHASES)[number];
@@ -136,6 +162,105 @@ export function parseUsdaImportJobData(value: unknown): UsdaImportJobData {
             'resumeImportId',
             'USDA import job resumeImportId must be a string.',
           ),
+  };
+}
+
+export function parseCnfImportJobData(value: unknown): CnfImportJobData {
+  const record = requireRecord(
+    value,
+    'CNF import job payload must be an object.',
+  );
+  return {
+    path: requireString(
+      record,
+      'path',
+      'CNF import job path must be a string.',
+    ),
+    datasetVersion: requireString(
+      record,
+      'datasetVersion',
+      'CNF import job datasetVersion must be a string.',
+    ),
+    keepStaging: requireBoolean(
+      record,
+      'keepStaging',
+      'CNF import job keepStaging must be true or false.',
+    ),
+    requestedByUserId: requireString(
+      record,
+      'requestedByUserId',
+      'CNF import job requestedByUserId must be a string.',
+    ),
+    activeHouseholdId: requireNullableString(
+      record,
+      'activeHouseholdId',
+      'CNF import job activeHouseholdId must be a string or null.',
+    ),
+  };
+}
+
+export function parseCnfAcquireJobData(value: unknown): CnfAcquireJobData {
+  const record = requireRecord(
+    value,
+    'CNF acquire job payload must be an object.',
+  );
+  const source = requireString(
+    record,
+    'source',
+    'CNF acquire job source must be a string.',
+  );
+  if (source !== 'download' && source !== 'upload') {
+    throw new Error('CNF acquire job source must be download or upload.');
+  }
+  return {
+    source,
+    datasetId: requireString(
+      record,
+      'datasetId',
+      'CNF acquire job datasetId must be a string.',
+    ),
+    datasetVersion: requireString(
+      record,
+      'datasetVersion',
+      'CNF acquire job datasetVersion must be a string.',
+    ),
+    downloadUrl: requireNullableString(
+      record,
+      'downloadUrl',
+      'CNF acquire job downloadUrl must be a string or null.',
+    ),
+    zipPath: requireNullableString(
+      record,
+      'zipPath',
+      'CNF acquire job zipPath must be a string or null.',
+    ),
+    workDir: requireString(
+      record,
+      'workDir',
+      'CNF acquire job workDir must be a string.',
+    ),
+    keepStaging: requireBoolean(
+      record,
+      'keepStaging',
+      'CNF acquire job keepStaging must be true or false.',
+    ),
+    requestedByUserId: requireString(
+      record,
+      'requestedByUserId',
+      'CNF acquire job requestedByUserId must be a string.',
+    ),
+    activeHouseholdId: requireNullableString(
+      record,
+      'activeHouseholdId',
+      'CNF acquire job activeHouseholdId must be a string or null.',
+    ),
+    batchId: requireString(
+      record,
+      'batchId',
+      'CNF acquire job batchId must be a string.',
+    ),
+    datasetIndex: requireCount(record, 'datasetIndex'),
+    datasetCount: requireCount(record, 'datasetCount'),
   };
 }
 
@@ -310,6 +435,80 @@ export function parseUsdaBulkImportResult(
   return {
     datasets: record.datasets.map(parseDatasetResult),
     skippedDirectories: record.skippedDirectories.map(parseSkipped),
+  };
+}
+
+export interface NutritionQueueDatasetResult {
+  directory: string;
+  importId: string;
+  datasetVersion: string;
+  foodCount: number;
+  nutrientCount: number;
+  portionCount: number;
+  stagingPurgedAt: string | null;
+  stagingRowCount: number | null;
+  keepStaging: boolean;
+}
+
+export interface NutritionQueueImportResult {
+  datasets: NutritionQueueDatasetResult[];
+  skippedDirectories: Array<{ directory: string; reason: string }>;
+}
+
+export function parseNutritionQueueImportResult(
+  value: unknown,
+): NutritionQueueImportResult {
+  const record = requireRecord(
+    value,
+    'Nutrition import job returned an unexpected result.',
+  );
+  if (
+    !Array.isArray(record.datasets) ||
+    !Array.isArray(record.skippedDirectories)
+  ) {
+    throw new Error('Nutrition import job returned an unexpected result.');
+  }
+  return {
+    datasets: record.datasets.map(parseQueueDatasetResult),
+    skippedDirectories: record.skippedDirectories.map(parseSkipped),
+  };
+}
+
+function parseQueueDatasetResult(value: unknown): NutritionQueueDatasetResult {
+  const record = requireRecord(
+    value,
+    'Nutrition import job returned an unexpected dataset result.',
+  );
+  return {
+    directory: requireString(
+      record,
+      'directory',
+      'Nutrition import dataset directory must be a string.',
+    ),
+    importId: requireString(
+      record,
+      'importId',
+      'Nutrition import dataset importId must be a string.',
+    ),
+    datasetVersion: requireString(
+      record,
+      'datasetVersion',
+      'Nutrition import dataset version must be a string.',
+    ),
+    foodCount: requireCount(record, 'foodCount'),
+    nutrientCount: requireCount(record, 'nutrientCount'),
+    portionCount: requireCount(record, 'portionCount'),
+    stagingPurgedAt: requireNullableString(
+      record,
+      'stagingPurgedAt',
+      'Nutrition import stagingPurgedAt must be a string or null.',
+    ),
+    stagingRowCount: requireNullableCount(record, 'stagingRowCount'),
+    keepStaging: requireBoolean(
+      record,
+      'keepStaging',
+      'Nutrition import keepStaging must be true or false.',
+    ),
   };
 }
 

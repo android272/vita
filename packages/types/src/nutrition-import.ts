@@ -195,3 +195,23 @@ export interface UsdaPruneSummary {
   purgedImportCount: number;
   purgedRowCount: number;
 }
+
+export const CNF_DATASET_IDS = ['cnf_2026'] as const;
+
+export type CnfDatasetId = (typeof CNF_DATASET_IDS)[number];
+
+export interface CnfOfficialDatasetSummary {
+  id: CnfDatasetId;
+  label: string;
+  datasetVersion: string;
+  description: string;
+}
+
+export interface CnfNutritionOverview {
+  catalog: UsdaCatalogStatus;
+  history: NutritionImportSummary[];
+  retainedStaging: NutritionImportSummary[];
+  datasets: CnfOfficialDatasetSummary[];
+  batch: UsdaActiveBatchStatus | null;
+  queueBusy: boolean;
+}

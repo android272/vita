@@ -15,6 +15,8 @@ import { hasControlCharacter } from '../repository/plain-text.js';
 import { NutritionImportForbiddenError } from './nutrition-import.authorizer.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
 import { NutritionImportNotFoundError } from './usda-bulk-import.service.js';
+import { parseCnfDatasetId, type CnfDatasetId } from './cnf/cnf-datasets.js';
+import { userFacingCnfError } from './cnf/cnf-progress.js';
 import { parseUsdaDatasetIds, type UsdaDatasetId } from './usda-datasets.js';
 import { userFacingUsdaError } from './usda-progress.js';
 
@@ -51,6 +53,15 @@ export class UsdaImportBusyError extends Error {
 
 const SHAPE =
   'USDA import request must set path and datasetVersion. includeBranded and keepStaging are optional booleans and default to false.';
+
+const CNF_SHAPE =
+  'CNF import request must set path and datasetVersion. keepStaging is an optional boolean and defaults to false.';
+
+export interface CnfImportHttpRequest {
+  path: string;
+  datasetVersion: string;
+  keepStaging: boolean;
+}
 
 export function parseUsdaImportRequest(body: unknown): UsdaImportHttpRequest {
   const record = requireRecord(body, SHAPE);
@@ -151,6 +162,73 @@ export function parseUsdaPruneRequest(body: unknown): { importId?: string } {
   };
 }
 
+export function parseCnfImportRequest(body: unknown): CnfImportHttpRequest {
+  const record = requireRecord(body, CNF_SHAPE);
+  for (const key of Object.keys(record)) {
+    if (key !== 'path' && key !== 'datasetVersion' && key !== 'keepStaging') {
+      throw new InvalidUsdaImportRequestError(CNF_SHAPE);
+    }
+  }
+  return {
+    path: requireText(record, 'path', 'CNF import path must be a string.'),
+    datasetVersion: requireText(
+      record,
+      'datasetVersion',
+      'Dataset version must be a string.',
+    ),
+    keepStaging: optionalBoolean(record, 'keepStaging'),
+  };
+}
+
+export function parseCnfDownloadRequest(body: unknown): {
+  dataset: CnfDatasetId;
+} {
+  if (body === undefined || body === null || body === '') {
+    return { dataset: 'cnf_2026' };
+  }
+  const record = requireRecord(
+    body,
+    'CNF download request must set dataset to cnf_2026.',
+  );
+  for (const key of Object.keys(record)) {
+    if (key !== 'dataset') {
+      throw new InvalidUsdaImportRequestError(
+        'CNF download request only accepts dataset.',
+      );
+    }
+  }
+  try {
+    return { dataset: parseCnfDatasetId(record.dataset) };
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'CNF download request must set dataset.';
+    throw new InvalidUsdaImportRequestError(message);
+  }
+}
+
+export function parseCnfUploadVersion(value: unknown): string {
+  if (value === undefined || value === null || value === '') {
+    return 'Canadian Nutrient File uploaded zip';
+  }
+  if (typeof value !== 'string') {
+    throw new InvalidUsdaImportRequestError(
+      'Dataset version must be a string.',
+    );
+  }
+  if (value.trim() === '' || hasControlCharacter(value)) {
+    throw new InvalidUsdaImportRequestError(
+      'Dataset version must be a string.',
+    );
+  }
+  return value.trim();
+}
+
+export function parseCnfPruneRequest(body: unknown): { importId?: string } {
+  return parseUsdaPruneRequest(body);
+}
+
 export function parseUsdaJobId(value: string): string {
   if (!JOB_ID.test(value)) {
     throw new InvalidUsdaImportRequestError(
@@ -186,9 +264,11 @@ export function rethrowNutritionImport(error: unknown): never {
     throw new ConflictException(error.message);
   }
   if (error instanceof NutritionIngestionError) {
-    throw new BadRequestException(
-      userFacingUsdaError(error.message) ?? 'USDA import failed.',
-    );
+    const message = error.message;
+    const facing = /CNF|Canadian Nutrient File|Health Canada/i.test(message)
+      ? (userFacingCnfError(message) ?? 'CNF import failed.')
+      : (userFacingUsdaError(message) ?? 'USDA import failed.');
+    throw new BadRequestException(facing);
   }
   if (error instanceof InvalidUsdaImportRequestError) {
     throw new BadRequestException(error.message);

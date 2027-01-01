@@ -15,14 +15,21 @@ export interface ResolvedCnfImportPath {
  * Resolve a CNF ZIP or extracted directory.
  * When USDA_IMPORT_ROOT is set, the real path must stay inside it, including
  * symlinks. The CLI may import an absolute path when that root is unset.
+ * The admin HTTP route requires the root.
  */
 export async function resolveCnfImportPath(input: {
   requestedPath: string;
   root?: string | null;
   cwd: string;
+  requireRoot?: boolean;
 }): Promise<ResolvedCnfImportPath> {
   const requested = validatePathText(input.requestedPath);
   const root = input.root === undefined ? readUsdaImportRoot() : input.root;
+  if (input.requireRoot === true && root === null) {
+    throw new NutritionIngestionError(
+      'USDA_IMPORT_ROOT is not set. Set it to the directory that contains extracted nutrition files before starting an import from the API.',
+    );
+  }
   const rootReal =
     root === null
       ? null

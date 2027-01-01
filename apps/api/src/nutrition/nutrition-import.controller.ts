@@ -21,6 +21,10 @@ import { UsdaImportQueueService } from '../jobs/usda-import-queue.service.js';
 import { NutritionImportAuthorizer } from './nutrition-import.authorizer.js';
 import {
   UsdaImportBusyError,
+  parseCnfDownloadRequest,
+  parseCnfImportRequest,
+  parseCnfPruneRequest,
+  parseCnfUploadVersion,
   parseUsdaDownloadRequest,
   parseUsdaImportRequest,
   parseUsdaJobId,
@@ -42,6 +46,17 @@ import { createUsdaTempDir, removeUsdaTempDir } from './usda-temp.js';
 import { UsdaZipUploadInterceptor, readUsdaZipUpload } from './usda-upload.js';
 import { extractUsdaZip } from './usda-zip.js';
 import { discoverUsdaDatasetDirectories } from './usda-files.js';
+import { CnfBulkImportService } from './cnf/cnf-bulk-import.service.js';
+import type { CnfPruneResult } from './cnf/cnf-bulk-import.service.js';
+import { officialCnfDataset } from './cnf/cnf-datasets.js';
+import {
+  CnfOverviewService,
+  type CnfNutritionOverview,
+} from './cnf/cnf-overview.service.js';
+import { CnfZipUploadInterceptor, readCnfZipUpload } from './cnf/cnf-upload.js';
+import { extractCnfZip, missingCnfRequiredCsvFiles } from './cnf/cnf-zip.js';
+import { discoverCnfDatasetDirectories } from './cnf/cnf-files.js';
+import { NutritionIngestionError } from './nutrition-ingestion.error.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -71,6 +86,8 @@ export class NutritionImportController {
     private readonly queue: UsdaImportQueueService,
     private readonly imports: UsdaBulkImportService,
     private readonly overviewService: UsdaOverviewService,
+    private readonly cnfImports: CnfBulkImportService,
+    private readonly cnfOverviewService: CnfOverviewService,
     @Optional() private readonly audit?: AuditService,
   ) {}
 
@@ -443,6 +460,211 @@ export class NutritionImportController {
       await Promise.all(
         workDirs.map((directory) => removeUsdaTempDir(directory)),
       );
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Get('cnf/overview')
+  async cnfOverview(
+    @Req() request: { user?: unknown },
+  ): Promise<CnfNutritionOverview> {
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      return await this.cnfOverviewService.overview();
+    } catch (error: unknown) {
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Post('cnf/download')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async cnfDownload(
+    @Req() request: { user?: unknown },
+    @Body() body: unknown,
+  ): Promise<QueuedUsdaBatch> {
+    let workDir: string | null = null;
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      await this.assertIdle();
+      const parsed = parseCnfDownloadRequest(body);
+      const dataset = officialCnfDataset(parsed.dataset);
+      workDir = await createUsdaTempDir();
+      const batchId = crypto.randomUUID();
+      const jobId = await this.queue.enqueueCnfAcquire({
+        source: 'download',
+        datasetId: dataset.id,
+        datasetVersion: dataset.datasetVersion,
+        downloadUrl: dataset.downloadUrl,
+        zipPath: null,
+        workDir,
+        keepStaging: false,
+        requestedByUserId: user.id,
+        activeHouseholdId: user.activeHousehold?.id ?? null,
+        batchId,
+        datasetIndex: 1,
+        datasetCount: 1,
+      });
+      workDir = null;
+      await this.recordAdmin(user.id, 'cnf_download', batchId, {
+        variant: dataset.id,
+      });
+      return {
+        batchId,
+        state: 'queued',
+        jobs: [{ datasetId: dataset.id, jobId, state: 'queued' }],
+      };
+    } catch (error: unknown) {
+      await removeUsdaTempDir(workDir);
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Post('cnf/upload')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @UseInterceptors(CnfZipUploadInterceptor)
+  async cnfUpload(
+    @Req() request: { user?: unknown },
+    @UploadedFile() file: unknown,
+    @Body() body: unknown,
+  ): Promise<QueuedUsdaBatch> {
+    let workDir: string | null = null;
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      await this.assertIdle();
+      const uploaded = readCnfZipUpload(file);
+      workDir = uploaded.workDir;
+      const version = parseCnfUploadVersion(
+        typeof body === 'object' && body !== null && 'datasetVersion' in body
+          ? (body as { datasetVersion?: unknown }).datasetVersion
+          : undefined,
+      );
+      const zipBytes = await readFile(uploaded.path);
+      const missing = missingCnfRequiredCsvFiles(zipBytes);
+      if (missing.length > 0) {
+        throw new NutritionIngestionError(
+          `CNF zip is missing required files: ${missing.join(', ')}.`,
+        );
+      }
+      const extractDir = join(workDir, 'extracted');
+      await extractCnfZip(zipBytes, extractDir);
+      await discoverCnfDatasetDirectories(extractDir);
+      const batchId = crypto.randomUUID();
+      const jobId = await this.queue.enqueueCnfAcquire({
+        source: 'upload',
+        datasetId: 'upload',
+        datasetVersion: version,
+        downloadUrl: null,
+        zipPath: uploaded.path,
+        workDir,
+        keepStaging: false,
+        requestedByUserId: user.id,
+        activeHouseholdId: user.activeHousehold?.id ?? null,
+        batchId,
+        datasetIndex: 1,
+        datasetCount: 1,
+      });
+      workDir = null;
+      await this.recordAdmin(user.id, 'cnf_upload', batchId, {
+        variant: 'upload',
+      });
+      return {
+        batchId,
+        state: 'queued',
+        jobs: [{ datasetId: 'upload', jobId, state: 'queued' }],
+      };
+    } catch (error: unknown) {
+      if (workDir === null && isUploadedWorkDir(file)) {
+        workDir = file.destination;
+      }
+      await removeUsdaTempDir(workDir);
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Post('cnf')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async cnfStart(
+    @Req() request: { user?: unknown },
+    @Body() body: unknown,
+  ): Promise<QueuedUsdaImport> {
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      await this.assertIdle();
+      const parsed = parseCnfImportRequest(body);
+      await this.cnfImports.validateRequest({
+        path: parsed.path,
+        datasetVersion: parsed.datasetVersion,
+        keepStaging: parsed.keepStaging,
+        requireImportRoot: true,
+      });
+      const jobId = await this.queue.enqueueCnf({
+        path: parsed.path,
+        datasetVersion: parsed.datasetVersion,
+        keepStaging: parsed.keepStaging,
+        requestedByUserId: user.id,
+        activeHouseholdId: user.activeHousehold?.id ?? null,
+      });
+      await this.recordAdmin(user.id, 'cnf_path_import', jobId, {
+        variant: 'path',
+      });
+      return { jobId, state: 'queued' };
+    } catch (error: unknown) {
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Get('cnf/jobs/:jobId')
+  async cnfStatus(
+    @Req() request: { user?: unknown },
+    @Param('jobId') jobId: string,
+  ): Promise<UsdaImportJobStatus> {
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      return await this.queue.getStatus(parseUsdaJobId(jobId));
+    } catch (error: unknown) {
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Post('cnf/prune')
+  @HttpCode(HttpStatus.OK)
+  async cnfPrune(
+    @Req() request: { user?: unknown },
+    @Body() body: unknown,
+  ): Promise<CnfPruneResult> {
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      const parsed = parseCnfPruneRequest(body);
+      const result = await this.cnfImports.pruneStaging(parsed.importId);
+      await this.recordAdmin(user.id, 'cnf_prune', parsed.importId ?? 'all', {
+        variant: 'prune',
+      });
+      return result;
+    } catch (error: unknown) {
       rethrowNutritionImport(error);
     }
   }
