@@ -27,6 +27,11 @@ describe('redirectFor', () => {
     expect(redirectFor('admin', '/settings')).toBeNull();
     expect(redirectFor('member', '/settings/nutrition')).toBe('/');
     expect(redirectFor('admin', '/settings/nutrition')).toBeNull();
+    expect(redirectFor('member', '/settings/data-sources')).toBeNull();
+    expect(redirectFor('admin', '/settings/data-sources')).toBeNull();
+    expect(
+      redirectFor('member', '/foods/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+    ).toBeNull();
     expect(redirectFor('admin', '/login')).toBe('/');
     expect(redirectFor('member', '/setup')).toBe('/');
   });

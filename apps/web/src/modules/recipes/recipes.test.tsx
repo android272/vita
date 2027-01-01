@@ -354,6 +354,39 @@ describe('recipe list', () => {
 });
 
 describe('recipe detail', () => {
+  it('shows the recipe source and no ingredient data source', async () => {
+    renderWithModules(
+      <RecipeDetailScreen recipeId={RECIPE_ID} />,
+      stubApiClient({
+        getRecipe: async () => recipe(),
+        getRecipeNutrition: async () => nutrition(),
+        getModuleUnitSystem: async () => metricSettings(),
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Weeknight chili' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Source' }).getAttribute('href'),
+    ).toBe('https://example.com/chili');
+    expect(screen.queryByText(/USDA/)).toBeNull();
+    expect(screen.queryByText(/FoodData Central/)).toBeNull();
+    expect(screen.queryByText(/Canadian Nutrient File/)).toBeNull();
+    expect(screen.queryByText(/Open Food Facts/)).toBeNull();
+    expect(screen.queryByText(/Open Database License/)).toBeNull();
+    expect(screen.queryByText(/ingredient data source/i)).toBeNull();
+    expect(screen.getByText('flour')).toBeTruthy();
+    expect(
+      await screen.findByRole('region', { name: 'Nutrition Facts' }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/USDA/)).toBeNull();
+    expect(screen.queryByText(/FoodData Central/)).toBeNull();
+    expect(screen.queryByText(/Canadian Nutrient File/)).toBeNull();
+    expect(screen.queryByText(/Open Food Facts/)).toBeNull();
+    expect(screen.queryByText(/Open Database License/)).toBeNull();
+  });
+
   it('shows extra times alongside prep and cook and includes them in the total', async () => {
     renderWithModules(
       <RecipeDetailScreen recipeId={RECIPE_ID} />,

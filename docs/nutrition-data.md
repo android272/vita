@@ -58,15 +58,22 @@ The household id on a `USER` row is the session's active household. A `household
 
 The catalog is not a module. `AuthorizationService` is still the check. A read is allowed when `recipes:read`, `pantry:read`, or `food_log:read` is allowed for the session. A write uses the matching `:write` permission. If recipes, pantry, and the food log are all disabled, the routes return `404` `The food catalog is not available.` The rows stay.
 
+## Attribution
+
+Credit nutrition data sources only on Settings → Data sources and About, and on a standalone food’s details (`/foods/:id`). Those pages list USDA FoodData Central, Health Canada’s Canadian Nutrient File, and Open Food Facts, with the license, the required credit, and a statement that Vita transformed the data into its own format. `GET /nutrition/sources` tells a signed-in household member whether each of those sources has imported foods, the food count, and the latest successful dataset version. A source with no foods is shown as not imported. That response omits import errors, file paths, and other admin-only details. Import controls stay on Settings → Nutrition.
+
+A recipe’s source is `Recipe.sourceUrl`: where the household got that recipe. Do not show ingredient data sources on recipe pages, recipe ingredient lists, recipe food search, or the shared nutrition facts used by recipes and the food log.
+
 ## HTTP
 
-| Method   | Path         | Effect                                                                                                       |
-| -------- | ------------ | ------------------------------------------------------------------------------------------------------------ |
-| `POST`   | `/foods`     | Create a `USER` food. `201` and the food, including nutrients and portions.                                  |
-| `GET`    | `/foods?q=`  | Search foods this household can read. See Search below.                                                      |
-| `GET`    | `/foods/:id` | That food, or `404`.                                                                                         |
-| `PATCH`  | `/foods/:id` | Update a `USER` food. A present `nutrients` or `portions` array replaces that set. An empty array clears it. |
-| `DELETE` | `/foods/:id` | Soft-delete a `USER` food. `200` and the food as it was.                                                     |
+| Method   | Path                 | Effect                                                                                                                                                 |
+| -------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST`   | `/foods`             | Create a `USER` food. `201` and the food, including nutrients and portions.                                                                            |
+| `GET`    | `/foods?q=`          | Search foods this household can read. See Search below.                                                                                                |
+| `GET`    | `/foods/:id`         | That food, or `404`.                                                                                                                                   |
+| `GET`    | `/nutrition/sources` | Imported status, food count, and latest successful dataset version for USDA, CNF, and Open Food Facts. Member-readable. Omits import errors and paths. |
+| `PATCH`  | `/foods/:id`         | Update a `USER` food. A present `nutrients` or `portions` array replaces that set. An empty array clears it.                                           |
+| `DELETE` | `/foods/:id`         | Soft-delete a `USER` food. `200` and the food as it was.                                                                                               |
 
 `POST /foods` with `{ "name": "White vinegar", "category": "cleaning supplies" }` is a valid custom food. `category` can be any short text, including values that are not USDA food groups. `source` other than `USER`, `sourceId`, and domain fields (`tags`, `domain`, `edible`) are rejected rather than stored.
 
@@ -74,7 +81,7 @@ Shared HTTP types are `FoodRecord`, `FoodSearchQuery`, `FoodSearchPage`, `Create
 
 ## Search
 
-`GET /foods?q=` searches foods the signed-in household can read: its `USER` rows, plus instance-wide imported rows. Another household's custom foods are left out. Soft-deleted foods are left out. The query does not read nutrition staging and does not call USDA. Open Food Facts products are not imported yet.
+`GET /foods?q=` searches foods the signed-in household can read: its `USER` rows, plus instance-wide imported rows. Another household's custom foods are left out. Soft-deleted foods are left out. The query does not read nutrition staging and does not call USDA. Catalog lookup on Data sources and About uses this search, including Open Food Facts products when they are stored.
 
 `q` is required, trimmed, and at most 200 characters. `source` is optional: `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, or `USER`. `limit` defaults to 20 and cannot be higher than 50. `offset` defaults to 0 and cannot be higher than 10000. A `householdId` query is only a claim. A different household is `403`.
 

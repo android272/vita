@@ -34,6 +34,7 @@ export default defineConfig({
       'test/files.e2e-spec.ts',
       'test/nutrition-ingestion.e2e-spec.ts',
       'test/nutrition-catalog-sources.e2e-spec.ts',
+      'test/nutrition-data-sources.e2e-spec.ts',
       'test/usda-import.e2e-spec.ts',
       'test/nutrition-import-core.e2e-spec.ts',
       'test/usda-import-http.e2e-spec.ts',
