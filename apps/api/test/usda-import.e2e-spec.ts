@@ -6,7 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { NutritionIngestionService } from '../src/nutrition/nutrition-ingestion.service.js';
 import { UsdaBulkImportService } from '../src/nutrition/usda-bulk-import.service.js';
-import { usdaWriteChunkSize } from '../src/nutrition/nutrition-write.js';
+import {
+  USDA_CATALOG_FOOD_GROUP,
+  usdaWriteChunkSize,
+} from '../src/nutrition/nutrition-write.js';
 import { withUsdaStagingLoadLock } from '../src/nutrition/usda-staging-lock.js';
 import {
   usdaFixtureBadAmount,
@@ -35,6 +38,9 @@ const LOADING_VERSION = 'FoodData Central fixture abandoned loading';
 const RUNNING_VERSION = 'FoodData Central fixture running loading';
 const BATCH_VERSION = 'FoodData Central fixture batched bulk';
 const BATCH_FOOD_COUNT = usdaWriteChunkSize(12) + 1;
+const GROUP_FAIL_VERSION = 'FoodData Central fixture failed catalog group bulk';
+const GROUP_FOOD_COUNT = USDA_CATALOG_FOOD_GROUP + 1;
+const PROGRESS_VERSION = 'FoodData Central fixture progress stage';
 const SOURCE_IDS = [
   '321358',
   '167512',
@@ -477,6 +483,106 @@ describe('USDA bulk import', () => {
     }
   });
 
+  it('reports the importing stage before the catalog write finishes', async () => {
+    const phases: string[] = [];
+    const original = ingestion.translateUsdaImport.bind(ingestion);
+    ingestion.translateUsdaImport = (async (...args) => {
+      expect(phases).toContain('translate');
+      return original(...args);
+    }) as typeof ingestion.translateUsdaImport;
+    try {
+      await imports.importFromPath(
+        {
+          path: sampleDir,
+          datasetVersion: PROGRESS_VERSION,
+          includeBranded: false,
+          keepStaging: false,
+          requireImportRoot: false,
+        },
+        {
+          onProgress: (progress) => {
+            phases.push(progress.phase);
+          },
+        },
+      );
+    } finally {
+      ingestion.translateUsdaImport = original;
+    }
+    expect(phases.indexOf('stage')).toBeGreaterThanOrEqual(0);
+    expect(phases.indexOf('translate')).toBeGreaterThan(
+      phases.indexOf('stage'),
+    );
+    expect(phases.indexOf('purge')).toBeGreaterThan(
+      phases.indexOf('translate'),
+    );
+  });
+
+  it('purges staging after a later catalog group fails and keeps earlier foods', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'usda-group-fail-'));
+    temps.push(directory);
+    const files = usdaFixtureManyFoods(GROUP_FOOD_COUNT);
+    for (const [name, text] of Object.entries(files)) {
+      await writeFile(join(directory, name), text);
+    }
+    const lastId = String(9_100_001 + GROUP_FOOD_COUNT - 1);
+    await prisma.food.deleteMany({
+      where: {
+        source: 'USDA_FDC',
+        sourceId: { gte: '9100001', lte: lastId },
+      },
+    });
+    const transactions = await failOnCatalogFoodGroup(prisma, 2, async () => {
+      await expect(
+        imports.importFromPath({
+          path: directory,
+          datasetVersion: GROUP_FAIL_VERSION,
+          includeBranded: false,
+          keepStaging: false,
+          requireImportRoot: false,
+        }),
+      ).rejects.toThrow(/simulated catalog group failure/);
+    });
+    expect(transactions).toBeGreaterThan(2);
+    const failed = await prisma.nutritionImport.findFirstOrThrow({
+      where: { datasetVersion: GROUP_FAIL_VERSION },
+    });
+    expect(failed.translationStatus).toBe('FAILED');
+    expect(failed.stagingPurgedAt).toBeInstanceOf(Date);
+    expect(await stagingCount(prisma, failed.id)).toBe(0);
+    const kept = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9100001' } },
+      include: { nutrients: true, portions: true },
+    });
+    expect(kept.nutrients).toHaveLength(1);
+    expect(kept.portions).toHaveLength(1);
+    expect(
+      await prisma.food.findUnique({
+        where: { source_sourceId: { source: 'USDA_FDC', sourceId: lastId } },
+      }),
+    ).toBeNull();
+
+    const retried = await imports.importFromPath({
+      path: directory,
+      datasetVersion: GROUP_FAIL_VERSION,
+      includeBranded: false,
+      keepStaging: false,
+      requireImportRoot: false,
+    });
+    expect(retried.datasets[0]?.foodCount).toBe(GROUP_FOOD_COUNT);
+    const again = await prisma.food.findUniqueOrThrow({
+      where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9100001' } },
+    });
+    expect(again.id).toBe(kept.id);
+    expect(
+      await prisma.food.count({
+        where: {
+          source: 'USDA_FDC',
+          sourceId: { gte: '9100001', lte: lastId },
+        },
+      }),
+    ).toBe(GROUP_FOOD_COUNT);
+  });
+
   it('imports and purges more staging rows than one write batch', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'usda-batch-'));
     temps.push(directory);
@@ -543,6 +649,39 @@ async function writeBadAmountFixture(temps: string[]): Promise<string> {
     await writeFile(join(directory, name), text);
   }
   return directory;
+}
+
+async function failOnCatalogFoodGroup(
+  prisma: PrismaService,
+  foodGroup: number,
+  run: () => Promise<void>,
+): Promise<number> {
+  const original = prisma.$transaction.bind(prisma);
+  let transactions = 0;
+  prisma.$transaction = ((
+    arg: unknown,
+    options?: unknown,
+  ): Promise<unknown> => {
+    if (typeof arg !== 'function') {
+      return original(arg as never, options as never);
+    }
+    transactions += 1;
+    const current = transactions;
+    return original(async (tx) => {
+      if (current === foodGroup + 1) {
+        tx.foodNutrient.createMany = (async () => {
+          throw new Error('simulated catalog group failure');
+        }) as typeof tx.foodNutrient.createMany;
+      }
+      return (arg as (client: typeof tx) => Promise<unknown>)(tx);
+    }, options as never);
+  }) as typeof prisma.$transaction;
+  try {
+    await run();
+  } finally {
+    prisma.$transaction = original;
+  }
+  return transactions;
 }
 
 async function catalogIds(prisma: PrismaService): Promise<string[]> {

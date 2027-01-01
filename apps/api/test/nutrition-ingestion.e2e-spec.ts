@@ -2,7 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { NutritionIngestionError } from '../src/nutrition/nutrition-ingestion.error.js';
 import { NutritionIngestionService } from '../src/nutrition/nutrition-ingestion.service.js';
-import { usdaWriteChunkSize } from '../src/nutrition/nutrition-write.js';
+import {
+  USDA_CATALOG_FOOD_GROUP,
+  usdaWriteChunkSize,
+} from '../src/nutrition/nutrition-write.js';
 import {
   usdaFixtureBadAmount,
   usdaFixtureFiles,
@@ -45,6 +48,9 @@ const NUTRIENT_CODES = [
 const DATASET = 'FoodData Central fixture 2025-12';
 const BATCH_DATASET = 'FoodData Central fixture batched writes';
 const BATCH_FOOD_COUNT = usdaWriteChunkSize(12) + 1;
+const GROUP_DATASET = 'FoodData Central fixture catalog groups';
+const GROUP_FOOD_COUNT = USDA_CATALOG_FOOD_GROUP + 1;
+const FAILED_GROUP_DATASET = 'FoodData Central fixture failed catalog group';
 const LOADING_DATASET = 'FoodData Central fixture loading';
 const FAILED_LOAD_DATASET = 'FoodData Central fixture failed staging batch';
 
@@ -421,6 +427,179 @@ describe('nutrition staging and USDA translation', () => {
     ).toBe(0);
   });
 
+  it('writes foods across catalog groups, then re-imports without duplicating foods', async () => {
+    const files = usdaFixtureManyFoods(GROUP_FOOD_COUNT);
+    const imported = await ingestion.loadUsdaStaging({
+      datasetVersion: GROUP_DATASET,
+      files,
+    });
+    const first = await ingestion.translateUsdaImport(imported.id);
+    expect(first.import.translationStatus).toBe('SUCCEEDED');
+    expect(first.foodCount).toBe(GROUP_FOOD_COUNT);
+
+    const firstId = '9100001';
+    const groupBoundaryId = String(9_100_001 + USDA_CATALOG_FOOD_GROUP - 1);
+    const lastId = String(9_100_001 + GROUP_FOOD_COUNT - 1);
+    const firstFood = await catalogFood(prisma, firstId);
+    const boundaryFood = await catalogFood(prisma, groupBoundaryId);
+    const lastFood = await catalogFood(prisma, lastId);
+    expect(firstFood.nutrients).toHaveLength(1);
+    expect(firstFood.portions).toHaveLength(1);
+    expect(boundaryFood.nutrients).toHaveLength(1);
+    expect(boundaryFood.portions).toHaveLength(1);
+    expect(lastFood.nutrients).toHaveLength(1);
+    expect(lastFood.portions).toHaveLength(1);
+
+    await prisma.usdaFood.update({
+      where: { importId_fdcId: { importId: imported.id, fdcId: lastId } },
+      data: { description: 'Later group food revised' },
+    });
+    await prisma.usdaFoodNutrient.updateMany({
+      where: { importId: imported.id, fdcId: lastId },
+      data: { amount: '222' },
+    });
+    const second = await ingestion.translateUsdaImport(imported.id);
+    expect(second.foodCount).toBe(GROUP_FOOD_COUNT);
+    const revised = await catalogFood(prisma, lastId);
+    expect(revised.id).toBe(lastFood.id);
+    expect(revised.name).toBe('Later group food revised');
+    expect(revised.nutrients).toHaveLength(1);
+    expect(revised.nutrients[0]?.amountPer100g.toString()).toBe('222');
+    expect(revised.portions).toHaveLength(1);
+    expect((await catalogFood(prisma, firstId)).id).toBe(firstFood.id);
+    expect(
+      await prisma.food.count({
+        where: {
+          source: 'USDA_FDC',
+          sourceId: { gte: '9100001', lte: lastId },
+        },
+      }),
+    ).toBe(GROUP_FOOD_COUNT);
+  });
+
+  it('rolls back a failed catalog group, keeps earlier groups, and retries without duplicates', async () => {
+    const lastId = String(9_100_001 + GROUP_FOOD_COUNT - 1);
+    await prisma.food.deleteMany({
+      where: {
+        source: 'USDA_FDC',
+        sourceId: { gte: '9100001', lte: lastId },
+      },
+    });
+    const files = usdaFixtureManyFoods(GROUP_FOOD_COUNT);
+    const imported = await ingestion.loadUsdaStaging({
+      datasetVersion: FAILED_GROUP_DATASET,
+      files,
+    });
+    const keptId = '9100001';
+    const transactions = await failOnCatalogFoodGroup(prisma, 2, async () => {
+      await expect(ingestion.translateUsdaImport(imported.id)).rejects.toThrow(
+        /simulated catalog group failure/,
+      );
+    });
+    expect(transactions).toBeGreaterThan(2);
+
+    const failed = await prisma.nutritionImport.findUniqueOrThrow({
+      where: { id: imported.id },
+    });
+    expect(failed.translationStatus).toBe('FAILED');
+    expect(failed.errorMessage).toMatch(/simulated catalog group failure/);
+    const kept = await catalogFood(prisma, keptId);
+    expect(kept.nutrients).toHaveLength(1);
+    expect(kept.portions).toHaveLength(1);
+    expect(
+      await prisma.food.findUnique({
+        where: { source_sourceId: { source: 'USDA_FDC', sourceId: lastId } },
+      }),
+    ).toBeNull();
+    expect(
+      await prisma.food.count({
+        where: {
+          source: 'USDA_FDC',
+          sourceId: { gte: '9100001', lte: lastId },
+        },
+      }),
+    ).toBe(USDA_CATALOG_FOOD_GROUP);
+
+    const retried = await ingestion.translateUsdaImport(imported.id);
+    expect(retried.import.translationStatus).toBe('SUCCEEDED');
+    expect(retried.foodCount).toBe(GROUP_FOOD_COUNT);
+    const again = await catalogFood(prisma, keptId);
+    expect(again.id).toBe(kept.id);
+    expect(again.nutrients).toHaveLength(1);
+    expect(again.portions).toHaveLength(1);
+    const finished = await catalogFood(prisma, lastId);
+    expect(finished.nutrients).toHaveLength(1);
+    expect(finished.portions).toHaveLength(1);
+    expect(
+      await prisma.food.count({
+        where: {
+          source: 'USDA_FDC',
+          sourceId: { gte: '9100001', lte: lastId },
+        },
+      }),
+    ).toBe(GROUP_FOOD_COUNT);
+    expect(
+      await prisma.foodNutrient.count({
+        where: {
+          food: {
+            source: 'USDA_FDC',
+            sourceId: { gte: '9100001', lte: lastId },
+          },
+        },
+      }),
+    ).toBe(GROUP_FOOD_COUNT);
+    expect(
+      await prisma.foodPortion.count({
+        where: {
+          food: {
+            source: 'USDA_FDC',
+            sourceId: { gte: '9100001', lte: lastId },
+          },
+        },
+      }),
+    ).toBe(GROUP_FOOD_COUNT);
+
+    await prisma.usdaFood.update({
+      where: { importId_fdcId: { importId: imported.id, fdcId: keptId } },
+      data: { description: 'First group revised' },
+    });
+    await prisma.usdaFood.update({
+      where: { importId_fdcId: { importId: imported.id, fdcId: lastId } },
+      data: { description: 'Later group revised' },
+    });
+    await prisma.usdaFoodNutrient.updateMany({
+      where: { importId: imported.id, fdcId: { in: [keptId, lastId] } },
+      data: { amount: '333' },
+    });
+    const beforeLast = await catalogFood(prisma, lastId);
+    await failOnCatalogFoodGroup(prisma, 2, async () => {
+      await expect(ingestion.translateUsdaImport(imported.id)).rejects.toThrow(
+        /simulated catalog group failure/,
+      );
+    });
+    const revisedFirst = await catalogFood(prisma, keptId);
+    expect(revisedFirst.id).toBe(kept.id);
+    expect(revisedFirst.name).toBe('First group revised');
+    expect(revisedFirst.nutrients[0]?.amountPer100g.toString()).toBe('333');
+    expect(revisedFirst.portions).toHaveLength(1);
+    const unchangedLast = await catalogFood(prisma, lastId);
+    expect(unchangedLast.id).toBe(beforeLast.id);
+    expect(unchangedLast.name).toBe(beforeLast.name);
+    expect(unchangedLast.nutrients).toHaveLength(1);
+    expect(unchangedLast.nutrients[0]?.amountPer100g.toString()).toBe(
+      beforeLast.nutrients[0]?.amountPer100g.toString(),
+    );
+    expect(unchangedLast.portions).toHaveLength(1);
+
+    const finishedRetry = await ingestion.translateUsdaImport(imported.id);
+    expect(finishedRetry.import.translationStatus).toBe('SUCCEEDED');
+    const finishedLast = await catalogFood(prisma, lastId);
+    expect(finishedLast.id).toBe(beforeLast.id);
+    expect(finishedLast.name).toBe('Later group revised');
+    expect(finishedLast.nutrients[0]?.amountPer100g.toString()).toBe('333');
+    expect(finishedLast.portions).toHaveLength(1);
+  });
+
   it('loads and translates more rows than one write batch, then re-imports without duplicating foods', async () => {
     const files = usdaFixtureManyFoods(BATCH_FOOD_COUNT);
     const imported = await ingestion.loadUsdaStaging({
@@ -561,5 +740,53 @@ async function removeFixtureRows(prisma: PrismaService): Promise<void> {
         { datasetVersion: { endsWith: 'fixture' } },
       ],
     },
+  });
+}
+
+async function failOnCatalogFoodGroup(
+  prisma: PrismaService,
+  foodGroup: number,
+  run: () => Promise<void>,
+): Promise<number> {
+  const original = prisma.$transaction.bind(prisma);
+  let transactions = 0;
+  prisma.$transaction = ((
+    arg: unknown,
+    options?: unknown,
+  ): Promise<unknown> => {
+    if (typeof arg !== 'function') {
+      return original(arg as never, options as never);
+    }
+    transactions += 1;
+    const current = transactions;
+    return original(async (tx) => {
+      if (current === foodGroup + 1) {
+        tx.foodNutrient.createMany = (async () => {
+          throw new Error('simulated catalog group failure');
+        }) as typeof tx.foodNutrient.createMany;
+      }
+      return (arg as (client: typeof tx) => Promise<unknown>)(tx);
+    }, options as never);
+  }) as typeof prisma.$transaction;
+  try {
+    await run();
+  } finally {
+    prisma.$transaction = original;
+  }
+  return transactions;
+}
+
+async function catalogFood(
+  prisma: PrismaService,
+  sourceId: string,
+): Promise<{
+  id: string;
+  name: string;
+  nutrients: { amountPer100g: { toString(): string } }[];
+  portions: unknown[];
+}> {
+  return prisma.food.findUniqueOrThrow({
+    where: { source_sourceId: { source: 'USDA_FDC', sourceId } },
+    include: { nutrients: true, portions: true },
   });
 }

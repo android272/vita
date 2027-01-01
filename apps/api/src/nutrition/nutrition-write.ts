@@ -20,6 +20,13 @@ export const USDA_WRITE_PARAM_BUDGET = 60_000;
 /** Staging purge deletes this many rows per statement. */
 export const USDA_PURGE_BATCH = 5_000;
 
+/**
+ * Foods written in one catalog transaction, with their nutrients and portions.
+ * Sized so a group stays well under the translation timeout, including a
+ * re-import that deletes the previous nutrients and portions first.
+ */
+export const USDA_CATALOG_FOOD_GROUP = 250;
+
 /** `in` lists stay well below the PostgreSQL parameter limit. */
 const ID_CHUNK = 5_000;
 
@@ -96,15 +103,42 @@ export async function deleteUsdaStagingRows(
   return deleted;
 }
 
-export async function writeUsdaPlan(
+/** Split planned foods into bounded catalog-write groups. */
+export function usdaCatalogFoodGroups(
+  foods: readonly PlannedFood[],
+): PlannedFood[][] {
+  const groups: PlannedFood[][] = [];
+  for (let index = 0; index < foods.length; index += USDA_CATALOG_FOOD_GROUP) {
+    groups.push(foods.slice(index, index + USDA_CATALOG_FOOD_GROUP));
+  }
+  return groups;
+}
+
+/**
+ * Write and merge catalog nutrient definitions.
+ * Call this in its own transaction before any food group is written.
+ */
+export async function writeUsdaNutrientDefinitions(
   tx: PrismaTypes.TransactionClient,
-  plan: UsdaTranslationPlan,
+  nutrients: UsdaTranslationPlan['nutrients'],
+): Promise<Map<string, string>> {
+  return upsertNutrients(tx, nutrients);
+}
+
+/**
+ * Write one group of foods with all of their nutrients and portions.
+ * The caller runs this inside one transaction so a food is never committed
+ * without those rows, or with a mix of old and new values.
+ */
+export async function writeUsdaFoodGroup(
+  tx: PrismaTypes.TransactionClient,
+  foods: readonly PlannedFood[],
+  nutrientIds: ReadonlyMap<string, string>,
 ): Promise<void> {
-  const nutrientIds = await upsertNutrients(tx, plan.nutrients);
-  const foodIds = await upsertFoods(tx, plan.foods);
+  const foodIds = await upsertFoods(tx, foods);
   const nutrientRows: PrismaTypes.FoodNutrientCreateManyInput[] = [];
   const portionRows: PrismaTypes.FoodPortionCreateManyInput[] = [];
-  for (const food of plan.foods) {
+  for (const food of foods) {
     const foodId = foodIds.get(food.sourceId);
     if (foodId === undefined) {
       throw new NutritionIngestionError(
