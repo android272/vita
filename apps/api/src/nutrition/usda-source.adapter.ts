@@ -11,6 +11,13 @@ import {
   UsdaBrandedOnlyDatasetError,
 } from './usda-files.js';
 import { parseUsdaFiles, type UsdaStagingRows } from './usda-layout.js';
+import {
+  classifyUsdaFailure,
+  countUsdaSourceRows,
+  countUsdaStagingRows,
+  inspectUsdaPreparedFiles,
+  inspectUsdaTranslation,
+} from './usda-import-report.js';
 import { buildUsdaTranslationPlan } from './usda-plan.js';
 import { deleteUsdaStagingRows, insertUsdaStaging } from './nutrition-write.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
@@ -115,6 +122,30 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
     return buildUsdaTranslationPlan(asUsdaStagingRows(staging), {
       includeBranded: usdaSourceOptions(options).includeBranded,
     });
+  }
+
+  countSourceRows(files: unknown) {
+    return countUsdaSourceRows(files);
+  }
+
+  countStagingRows(rows: unknown) {
+    return countUsdaStagingRows(asUsdaStagingRows(rows));
+  }
+
+  inspectPrepared(
+    originalFiles: unknown,
+    preparedFiles: unknown,
+    options: NutritionSourceOptions,
+  ) {
+    return inspectUsdaPreparedFiles(originalFiles, preparedFiles, options);
+  }
+
+  inspectTranslation(staging: unknown, options: NutritionSourceOptions) {
+    return inspectUsdaTranslation(asUsdaStagingRows(staging), options);
+  }
+
+  classifyFailure(error: unknown) {
+    return classifyUsdaFailure(error);
   }
 }
 

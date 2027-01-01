@@ -1,9 +1,16 @@
-import type { NutritionImportSource } from '@vita/types';
+import type {
+  NutritionImportEntityType,
+  NutritionImportSource,
+} from '@vita/types';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import type {
   CatalogImportFoodSource,
   CatalogTranslationPlan,
 } from '../catalog-plan.js';
+import type {
+  NutritionAdapterFailure,
+  NutritionAdapterInspection,
+} from './nutrition-import-report.js';
 
 export type NutritionSqlClient = PrismaClient | Prisma.TransactionClient;
 
@@ -61,4 +68,16 @@ export interface NutritionSourceAdapter {
     staging: unknown,
     options: NutritionSourceOptions,
   ): CatalogTranslationPlan;
+  countSourceRows(files: unknown): Record<NutritionImportEntityType, number>;
+  countStagingRows(rows: unknown): Record<NutritionImportEntityType, number>;
+  inspectPrepared(
+    originalFiles: unknown,
+    preparedFiles: unknown,
+    options: NutritionSourceOptions,
+  ): NutritionAdapterInspection;
+  inspectTranslation(
+    staging: unknown,
+    options: NutritionSourceOptions,
+  ): NutritionAdapterInspection;
+  classifyFailure(error: unknown): NutritionAdapterFailure | null;
 }

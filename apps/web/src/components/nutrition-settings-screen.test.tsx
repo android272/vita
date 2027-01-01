@@ -68,6 +68,7 @@ function overview(
         nutrientCount: 4,
         portionCount: 8,
         stagingRowCount: 20,
+        report: null,
       },
     ],
     retainedStaging: [],
@@ -127,6 +128,12 @@ describe('NutritionSettingsScreen', () => {
         .getByRole('tab', { name: 'Nutrition' })
         .getAttribute('aria-selected'),
     ).toBe('true');
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: /FoodData Central Foundation Foods October 2026/,
+      }),
+    );
+    expect(screen.getByText('No report available')).toBeTruthy();
   });
 
   it('locks import controls and shows live progress while a batch is active', async () => {

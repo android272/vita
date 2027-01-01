@@ -609,6 +609,8 @@ model NutritionImport {
   /// True when the importer was asked to keep raw staging rows for inspection.
   /// A later bulk import leaves those rows in place until a manual prune.
   keepStaging        Boolean               @default(false)
+  /// Versioned import summary. Survives staging purge. Null on older runs.
+  report             Json?                 @db.JsonB
   createdAt          DateTime              @default(now()) @db.Timestamptz(6)
   updatedAt          DateTime              @updatedAt @db.Timestamptz(6)
   usdaFoods          UsdaFood[]

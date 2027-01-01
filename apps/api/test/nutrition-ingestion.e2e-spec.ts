@@ -683,7 +683,7 @@ describe('nutrition staging and USDA translation', () => {
     ).toBeNull();
   });
 
-  it('deletes a staging load that fails after the first batch', async () => {
+  it('keeps a failed staging load as FAILED and purges its staging', async () => {
     const files = usdaFixtureManyFoods(BATCH_FOOD_COUNT);
     const original = prisma.usdaFoodNutrient.createMany.bind(
       prisma.usdaFoodNutrient,
@@ -707,11 +707,12 @@ describe('nutrition staging and USDA translation', () => {
       prisma.usdaFoodNutrient.createMany = original;
     }
     expect(calls).toBeGreaterThan(1);
-    expect(
-      await prisma.nutritionImport.count({
-        where: { datasetVersion: FAILED_LOAD_DATASET },
-      }),
-    ).toBe(0);
+    const failed = await prisma.nutritionImport.findFirstOrThrow({
+      where: { datasetVersion: FAILED_LOAD_DATASET },
+    });
+    expect(failed.translationStatus).toBe('FAILED');
+    expect(failed.stagingPurgedAt).toBeInstanceOf(Date);
+    expect(failed.report).not.toBeNull();
     expect(
       await prisma.usdaFood.count({
         where: { import: { datasetVersion: FAILED_LOAD_DATASET } },

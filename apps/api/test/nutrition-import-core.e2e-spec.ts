@@ -101,7 +101,7 @@ describe('shared nutrition import core', () => {
     expect(second.datasets[0]?.importId).not.toBe(importId);
   });
 
-  it('deletes a failed test-adapter load and writes nothing to the catalog', async () => {
+  it('keeps a failed test-adapter load as FAILED and writes nothing to the catalog', async () => {
     const directory = await writeFoods(temps, [
       {
         sourceId: 'cnf-fail-load',
@@ -118,11 +118,12 @@ describe('shared nutrition import core', () => {
         keepStaging: false,
       }),
     ).rejects.toThrow(/staging load failed/);
-    expect(
-      await prisma.nutritionImport.count({
-        where: { datasetVersion: 'Test CNF fixture failed load' },
-      }),
-    ).toBe(0);
+    const failed = await prisma.nutritionImport.findFirstOrThrow({
+      where: { datasetVersion: 'Test CNF fixture failed load' },
+    });
+    expect(failed.translationStatus).toBe('FAILED');
+    expect(failed.report).not.toBeNull();
+    expect(failed.stagingPurgedAt).toBeInstanceOf(Date);
     expect(
       await prisma.food.findUnique({
         where: {

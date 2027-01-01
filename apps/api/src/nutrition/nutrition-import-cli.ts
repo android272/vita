@@ -4,7 +4,10 @@ import { isNutritionImportSource } from '@vita/types';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaModule } from '../prisma/prisma.module.js';
-import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import {
+  NutritionImportRunError,
+  NutritionIngestionError,
+} from './nutrition-ingestion.error.js';
 import { NutritionModule } from './nutrition.module.js';
 import { NutritionImportCoreService } from './pipeline/nutrition-import-core.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
@@ -12,6 +15,7 @@ import { UsdaBulkImportService } from './usda-bulk-import.service.js';
 const USAGE = `Usage:
   nutrition-import import --source <source> --path <directory> --dataset-version <label> [--include-branded] [--keep-staging]
   nutrition-import prune [--source <source>] [--import <uuid>]
+  nutrition-import report --import <uuid>
 
 Reads a local nutrition dataset and runs the shared import core.
 --source is a NutritionImportSource value such as USDA_FDC.
@@ -34,6 +38,10 @@ export type NutritionImportCli =
       command: 'prune';
       source: string | null;
       importId: string | null;
+    }
+  | {
+      command: 'report';
+      importId: string;
     };
 
 export class NutritionImportCliError extends Error {
@@ -51,12 +59,21 @@ export function parseNutritionImportCli(
     throw new NutritionImportCliError(USAGE.trimEnd());
   }
   const command = args[0];
-  if (command !== 'import' && command !== 'prune') {
+  if (command !== 'import' && command !== 'prune' && command !== 'report') {
     throw new NutritionImportCliError(
       `Unknown nutrition import command "${command}".\n${USAGE.trimEnd()}`,
     );
   }
   const flags = readFlags(args.slice(1));
+  if (command === 'report') {
+    rejectUnexpected(flags, ['import']);
+    if (flags.import === undefined || flags.import.trim() === '') {
+      throw new NutritionImportCliError(
+        'Nutrition import report requires --import <uuid>.',
+      );
+    }
+    return { command: 'report', importId: flags.import };
+  }
   if (command === 'prune') {
     rejectUnexpected(flags, ['import', 'source']);
     const source = flags.source ?? null;
@@ -149,6 +166,13 @@ async function main(): Promise<void> {
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       return;
     }
+    if (command.command === 'report') {
+      const stored = await core.getImport(command.importId);
+      process.stdout.write(
+        `${JSON.stringify({ importId: stored.id, report: stored.report }, null, 2)}\n`,
+      );
+      return;
+    }
     if (command.source === 'USDA_FDC') {
       const imports = app.get(UsdaBulkImportService);
       const result = await imports.importFromPath({
@@ -178,6 +202,9 @@ async function main(): Promise<void> {
     const logger = new Logger('NutritionImportCli');
     logger.error(`Nutrition import failed: ${message}`);
     process.stderr.write(`Nutrition import failed: ${message}\n`);
+    if (error instanceof NutritionImportRunError && error.report !== null) {
+      process.stderr.write(`${JSON.stringify(error.report, null, 2)}\n`);
+    }
     process.exitCode = 1;
   } finally {
     await app?.close();

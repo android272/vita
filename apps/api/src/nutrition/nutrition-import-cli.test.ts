@@ -36,6 +36,19 @@ describe('nutrition import CLI', () => {
     });
   });
 
+  it('parses a stored report command', () => {
+    expect(
+      parseNutritionImportCli([
+        'report',
+        '--import',
+        '11111111-1111-4111-8111-111111111111',
+      ]),
+    ).toEqual({
+      command: 'report',
+      importId: '11111111-1111-4111-8111-111111111111',
+    });
+  });
+
   it('rejects a missing source and an unknown source', () => {
     expect(() =>
       parseNutritionImportCli([

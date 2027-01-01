@@ -1,3 +1,4 @@
+import { parseNutritionImportReport } from '@vita/core';
 import type {
   UsdaBulkImportResult,
   UsdaDatasetImportResult,
@@ -313,6 +314,10 @@ function parseDatasetResult(value: unknown): UsdaDatasetImportResult {
       'USDA import keepStaging must be true or false.',
     ),
     skippedBrandedFoods: requireCount(record, 'skippedBrandedFoods'),
+    report:
+      record.report === null || record.report === undefined
+        ? null
+        : parseNutritionImportReport(record.report, 'usda-import-job', 200),
   };
 }
 

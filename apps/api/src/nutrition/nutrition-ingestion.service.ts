@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { NutritionImportSource } from '@vita/types';
+import type { NutritionImportReport, NutritionImportSource } from '@vita/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { createNutritionImportCore } from './create-nutrition-import-core.js';
 import {
@@ -47,6 +47,7 @@ export interface NutritionImportRecord {
   portionCount: number | null;
   /** Staging rows removed when `stagingPurgedAt` was set. Null until a purge. */
   stagingRowCount: number | null;
+  report: NutritionImportReport | null;
 }
 
 export interface UsdaTranslationResult {

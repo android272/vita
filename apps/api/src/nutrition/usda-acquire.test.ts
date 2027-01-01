@@ -362,6 +362,7 @@ function successResult(): UsdaBulkImportResult {
         includeBranded: false,
         keepStaging: false,
         skippedBrandedFoods: 1,
+        report: null,
       },
     ],
     skippedDirectories: [],

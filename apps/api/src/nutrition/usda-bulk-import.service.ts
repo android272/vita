@@ -1,10 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import {
+  NutritionImportRunError,
+  NutritionIngestionError,
+} from './nutrition-ingestion.error.js';
+import { NutritionImportReportBuilder } from './pipeline/nutrition-import-report.js';
 import { createNutritionImportCore } from './create-nutrition-import-core.js';
 import {
   NutritionImportCoreService,
   NutritionImportNotFoundError,
+  type NutritionAcquireDurations,
+  type NutritionDatasetImportResult,
   type NutritionImportProgress,
 } from './pipeline/nutrition-import-core.service.js';
 import {
@@ -37,6 +43,7 @@ export interface UsdaBulkImportRequest {
    * Used by admin download and zip upload. USDA_IMPORT_ROOT is not required.
    */
   managedRoot?: string;
+  acquireDurations?: NutritionAcquireDurations;
 }
 
 export type UsdaImportPhase = NutritionImportProgress['phase'];
@@ -55,6 +62,7 @@ export interface UsdaDatasetImportResult {
   includeBranded: boolean;
   keepStaging: boolean;
   skippedBrandedFoods: number;
+  report: NutritionDatasetImportResult['report'];
 }
 
 export interface UsdaSkippedDataset {
@@ -145,6 +153,7 @@ export class UsdaBulkImportService {
         datasetVersion,
         keepStaging,
         options: { includeBranded },
+        acquireDurations: request.acquireDurations,
       },
       hooks,
     );
@@ -161,6 +170,7 @@ export class UsdaBulkImportService {
         includeBranded,
         keepStaging: dataset.keepStaging,
         skippedBrandedFoods: numberMeta(dataset.meta.skippedBrandedFoods),
+        report: dataset.report,
       }),
     );
     if (datasets.length === 0) {
@@ -180,16 +190,15 @@ export class UsdaBulkImportService {
     };
   }
 
-  async listImports(limit = 20): Promise<NutritionImportRecord[]> {
+  async listImports(limit = 10): Promise<NutritionImportRecord[]> {
     const take = Math.min(Math.max(limit, 1), 50);
     const rows = await this.prisma.nutritionImport.findMany({
-      where: { source: 'USDA_FDC' },
       orderBy: { loadedAt: 'desc' },
       take,
     });
     const records: NutritionImportRecord[] = [];
     for (const row of rows) {
-      records.push(await this.ingestion.getUsdaImport(row.id));
+      records.push(await this.core.getImport(row.id));
     }
     return records;
   }
@@ -234,6 +243,59 @@ export class UsdaBulkImportService {
       records.push(await this.ingestion.getUsdaImport(row.id));
     }
     return records;
+  }
+
+  async recordAcquireFailure(input: {
+    datasetVersion: string;
+    keepStaging: boolean;
+    importId: string | null;
+    error: unknown;
+    downloadingMs: number | null;
+    extractingMs: number | null;
+  }): Promise<void> {
+    if (input.importId !== null) {
+      await this.core.saveAcquireDurations(input.importId, {
+        downloadingMs: input.downloadingMs,
+        extractingMs: input.extractingMs,
+      });
+      return;
+    }
+    if (
+      input.error instanceof NutritionImportRunError &&
+      input.error.importId
+    ) {
+      await this.core.saveAcquireDurations(input.error.importId, {
+        downloadingMs: input.downloadingMs,
+        extractingMs: input.extractingMs,
+      });
+      return;
+    }
+    const builder = new NutritionImportReportBuilder();
+    builder.setAcquireDurations({
+      downloadingMs: input.downloadingMs,
+      extractingMs: input.extractingMs,
+    });
+    builder.markFailed(
+      input.extractingMs === null ? 'downloading' : 'extracting',
+    );
+    const message =
+      input.error instanceof Error
+        ? input.error.message
+        : 'USDA import failed.';
+    await this.prisma.nutritionImport.create({
+      data: {
+        source: 'USDA_FDC',
+        datasetVersion: readUsdaDatasetVersion(input.datasetVersion),
+        loadedAt: new Date(),
+        translationStatus: 'FAILED',
+        errorMessage: message.slice(0, 4000),
+        errorDetails: message.slice(0, 8000),
+        keepStaging: input.keepStaging,
+        stagingPurgedAt: new Date(),
+        stagingRowCount: 0,
+        report: builder.snapshot() as never,
+      },
+    });
   }
 
   async getImport(importId: string): Promise<NutritionImportRecord> {

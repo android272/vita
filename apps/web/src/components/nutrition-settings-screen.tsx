@@ -2,6 +2,8 @@
 
 import {
   isAbortError,
+  type NutritionImportReport,
+  type NutritionImportSummary,
   type UsdaDatasetId,
   type UsdaNutritionOverview,
   type UsdaUiStatus,
@@ -47,6 +49,7 @@ export function NutritionSettingsScreen(): ReactElement {
   const [pending, setPending] = useState(false);
   const [uploadName, setUploadName] = useState<string | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const reload = useCallback(async (): Promise<void> => {
     try {
@@ -369,25 +372,19 @@ export function NutritionSettingsScreen(): ReactElement {
             ) : (
               <ul
                 className="flex flex-col gap-3"
-                aria-label="USDA import history"
+                aria-label="Nutrition import history"
               >
-                {overview.history.map((row) => (
-                  <li
+                {overview.history.slice(0, 10).map((row) => (
+                  <ImportHistoryItem
                     key={row.id}
-                    className="rounded-lg border border-line p-3 text-sm"
-                  >
-                    <p className="font-medium">{row.datasetVersion}</p>
-                    <p className="text-muted">
-                      {row.translationStatus} · {formatTimestamp(row.loadedAt)}
-                    </p>
-                    <p>
-                      {row.foodCount ?? 0} foods, {row.nutrientCount ?? 0}{' '}
-                      nutrients, {row.portionCount ?? 0} portions
-                    </p>
-                    {row.errorMessage === null ? null : (
-                      <p className="text-danger">{row.errorMessage}</p>
-                    )}
-                  </li>
+                    row={row}
+                    expanded={expandedId === row.id}
+                    onToggle={() => {
+                      setExpandedId((current) =>
+                        current === row.id ? null : row.id,
+                      );
+                    }}
+                  />
                 ))}
               </ul>
             )}
@@ -427,6 +424,147 @@ export function NutritionSettingsScreen(): ReactElement {
         dataset.
       </p>
     </SettingsFrame>
+  );
+}
+
+function ImportHistoryItem({
+  row,
+  expanded,
+  onToggle,
+}: {
+  row: NutritionImportSummary;
+  expanded: boolean;
+  onToggle: () => void;
+}): ReactElement {
+  const duration =
+    row.report?.durations.totalMs === null ||
+    row.report?.durations.totalMs === undefined
+      ? 'Duration unavailable'
+      : formatDuration(row.report.durations.totalMs);
+  return (
+    <li className="rounded-lg border border-line p-3 text-sm">
+      <button
+        type="button"
+        className="flex min-h-11 w-full flex-col items-start gap-1 text-left"
+        aria-expanded={expanded}
+        onClick={onToggle}
+      >
+        <span className="font-medium">{row.datasetVersion}</span>
+        <span className="text-muted">
+          {sourceLabel(row.source)} · {row.translationStatus} · {duration}
+        </span>
+      </button>
+      <p>
+        {row.foodCount ?? 0} foods, {row.nutrientCount ?? 0} nutrients,{' '}
+        {row.portionCount ?? 0} portions
+      </p>
+      {row.errorMessage === null ? null : (
+        <p className="text-danger">{row.errorMessage}</p>
+      )}
+      {expanded ? <ImportReportDetails report={row.report} /> : null}
+    </li>
+  );
+}
+
+function ImportReportDetails({
+  report,
+}: {
+  report: NutritionImportReport | null;
+}): ReactElement {
+  if (report === null) {
+    return <p className="mt-3 text-muted">No report available</p>;
+  }
+  return (
+    <div className="mt-3 flex flex-col gap-3">
+      {report.complete ? null : (
+        <p className="text-warning">This report is incomplete.</p>
+      )}
+      <dl className="grid gap-2 sm:grid-cols-2">
+        {Object.entries(report.entities).map(([entity, counts]) => (
+          <div key={entity}>
+            <dt className="text-muted">{entityLabel(entity)}</dt>
+            <dd>
+              Read {counts.read}, staged {counts.staged}, imported{' '}
+              {counts.imported}, updated {counts.updated}, skipped{' '}
+              {counts.skipped}, rejected {counts.rejected}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <ReasonList
+        title="Skipped"
+        groups={report.skipped}
+        other={report.skippedOtherCount}
+      />
+      <ReasonList
+        title="Rejected"
+        groups={report.rejected}
+        other={report.rejectedOtherCount}
+      />
+      {report.unmappedNutrients.length === 0 ? null : (
+        <div>
+          <p className="font-medium">Unmapped nutrients</p>
+          <ul className="mt-1 flex flex-col gap-1">
+            {report.unmappedNutrients.map((nutrient) => (
+              <li key={nutrient.sourceCode}>
+                {nutrient.sourceCode}: {nutrient.count}
+              </li>
+            ))}
+          </ul>
+          {report.unmappedNutrientsOtherCount > 0 ? (
+            <p className="text-muted">
+              Other unmapped nutrients: {report.unmappedNutrientsOtherCount}
+            </p>
+          ) : null}
+        </div>
+      )}
+      <div>
+        <p className="font-medium">Phase durations</p>
+        <ul className="mt-1 flex flex-col gap-1 text-muted">
+          {durationRows(report).map((entry) => (
+            <li key={entry.label}>
+              {entry.label}: {entry.value}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function ReasonList({
+  title,
+  groups,
+  other,
+}: {
+  title: string;
+  groups: NutritionImportReport['skipped'];
+  other: number;
+}): ReactElement | null {
+  if (groups.length === 0 && other === 0) {
+    return null;
+  }
+  return (
+    <div>
+      <p className="font-medium">{title}</p>
+      <ul className="mt-1 flex flex-col gap-1">
+        {groups.map((group) => (
+          <li key={`${group.entityType}:${group.reason}`}>
+            {entityLabel(group.entityType)} · {group.reason} · {group.count}
+            {group.samples.length === 0
+              ? ''
+              : ` · ${group.samples
+                  .map(
+                    (sample) =>
+                      sample.sourceId ??
+                      `${sample.fileName ?? 'file'} row ${sample.rowNumber ?? '?'}`,
+                  )
+                  .join(', ')}`}
+          </li>
+        ))}
+      </ul>
+      {other > 0 ? <p className="text-muted">Other: {other}</p> : null}
+    </div>
   );
 }
 
@@ -509,4 +647,63 @@ function formatTimestamp(value: string | null): string {
     return value;
   }
   return date.toLocaleString();
+}
+
+function formatDuration(milliseconds: number): string {
+  if (milliseconds < 1000) {
+    return `${milliseconds} ms`;
+  }
+  return `${(milliseconds / 1000).toFixed(1)} s`;
+}
+
+function sourceLabel(source: NutritionImportSummary['source']): string {
+  if (source === 'USDA_FDC') {
+    return 'USDA FoodData Central';
+  }
+  if (source === 'CNF') {
+    return 'Canadian Nutrient File';
+  }
+  return 'Open Food Facts';
+}
+
+function entityLabel(entity: string): string {
+  if (entity === 'nutrientDefinitions') {
+    return 'Nutrient definitions';
+  }
+  if (entity === 'foodNutrients') {
+    return 'Food nutrients';
+  }
+  if (entity === 'referenceData') {
+    return 'Reference data';
+  }
+  if (entity === 'foods') {
+    return 'Foods';
+  }
+  if (entity === 'portions') {
+    return 'Portions';
+  }
+  return entity;
+}
+
+function durationRows(
+  report: NutritionImportReport,
+): Array<{ label: string; value: string }> {
+  const rows: Array<{ label: string; value: string }> = [];
+  const entries: Array<[string, number | null]> = [
+    ['Downloading', report.durations.downloadingMs],
+    ['Extracting', report.durations.extractingMs],
+    ['Reading', report.durations.readingMs],
+    ['Staging', report.durations.stagingMs],
+    ['Validating and translating', report.durations.validatingMs],
+    ['Writing the catalog', report.durations.writingMs],
+    ['Purging staging', report.durations.purgingMs],
+    ['Total', report.durations.totalMs],
+  ];
+  for (const [label, value] of entries) {
+    if (value === null) {
+      continue;
+    }
+    rows.push({ label, value: formatDuration(value) });
+  }
+  return rows;
 }

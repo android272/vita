@@ -1,8 +1,22 @@
 import {
+  NUTRITION_IMPORT_ENTITY_TYPES,
+  NUTRITION_IMPORT_REPORT_PHASES,
+  NUTRITION_IMPORT_REPORT_REASON_LIMIT,
+  NUTRITION_IMPORT_REPORT_SAMPLE_LIMIT,
+  NUTRITION_IMPORT_REPORT_UNMAPPED_LIMIT,
+  NUTRITION_IMPORT_REPORT_VERSION,
   USDA_DATASET_IDS,
   USDA_UI_STATUSES,
   isNutritionImportSource,
+  type NutritionImportEntityCounts,
+  type NutritionImportEntityType,
+  type NutritionImportPhaseDurations,
+  type NutritionImportReasonGroup,
+  type NutritionImportReasonSample,
+  type NutritionImportReport,
+  type NutritionImportReportPhase,
   type NutritionImportSummary,
+  type NutritionImportUnmappedNutrient,
   type UsdaActiveBatchStatus,
   type UsdaBatchItemStatus,
   type UsdaCatalogStatus,
@@ -155,6 +169,282 @@ function parseImport(
     nutrientCount: nullableCount(record.nutrientCount, url, status),
     portionCount: nullableCount(record.portionCount, url, status),
     stagingRowCount: nullableCount(record.stagingRowCount, url, status),
+    report:
+      record.report === null || record.report === undefined
+        ? null
+        : parseNutritionImportReport(record.report, url, status),
+  };
+}
+
+export function parseNutritionImportReport(
+  value: unknown,
+  url: string,
+  status: number,
+): NutritionImportReport {
+  const record = requireRecord(value, 'Nutrition import report', url, status);
+  if (record.version !== NUTRITION_IMPORT_REPORT_VERSION) {
+    throw fail('Nutrition import report version is invalid.', url, status);
+  }
+  if (typeof record.complete !== 'boolean') {
+    throw fail(
+      'Nutrition import report complete must be a boolean.',
+      url,
+      status,
+    );
+  }
+  const failedPhase = parseFailedPhase(record.failedPhase, url, status);
+  return {
+    version: NUTRITION_IMPORT_REPORT_VERSION,
+    complete: record.complete,
+    failedPhase,
+    entities: parseEntities(record.entities, url, status),
+    skipped: parseReasonGroups(record.skipped, 'skipped', url, status),
+    skippedOtherCount: requireCount(
+      record.skippedOtherCount,
+      'skippedOtherCount',
+      url,
+      status,
+    ),
+    rejected: parseReasonGroups(record.rejected, 'rejected', url, status),
+    rejectedOtherCount: requireCount(
+      record.rejectedOtherCount,
+      'rejectedOtherCount',
+      url,
+      status,
+    ),
+    unmappedNutrients: parseUnmapped(record.unmappedNutrients, url, status),
+    unmappedNutrientsOtherCount: requireCount(
+      record.unmappedNutrientsOtherCount,
+      'unmappedNutrientsOtherCount',
+      url,
+      status,
+    ),
+    durations: parseDurations(record.durations, url, status),
+  };
+}
+
+function parseFailedPhase(
+  value: unknown,
+  url: string,
+  status: number,
+): NutritionImportReportPhase | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (
+    typeof value !== 'string' ||
+    !(NUTRITION_IMPORT_REPORT_PHASES as readonly string[]).includes(value)
+  ) {
+    throw fail('Nutrition import report failedPhase is invalid.', url, status);
+  }
+  return value as NutritionImportReportPhase;
+}
+
+function parseEntities(
+  value: unknown,
+  url: string,
+  status: number,
+): Record<NutritionImportEntityType, NutritionImportEntityCounts> {
+  const record = requireRecord(
+    value,
+    'Nutrition import report entities',
+    url,
+    status,
+  );
+  const entities = {} as Record<
+    NutritionImportEntityType,
+    NutritionImportEntityCounts
+  >;
+  for (const entityType of NUTRITION_IMPORT_ENTITY_TYPES) {
+    entities[entityType] = parseEntityCounts(
+      record[entityType],
+      entityType,
+      url,
+      status,
+    );
+  }
+  return entities;
+}
+
+function parseEntityCounts(
+  value: unknown,
+  entityType: string,
+  url: string,
+  status: number,
+): NutritionImportEntityCounts {
+  const record = requireRecord(
+    value,
+    `Nutrition import report ${entityType}`,
+    url,
+    status,
+  );
+  return {
+    read: requireCount(record.read, `${entityType}.read`, url, status),
+    staged: requireCount(record.staged, `${entityType}.staged`, url, status),
+    imported: requireCount(
+      record.imported,
+      `${entityType}.imported`,
+      url,
+      status,
+    ),
+    updated: requireCount(record.updated, `${entityType}.updated`, url, status),
+    skipped: requireCount(record.skipped, `${entityType}.skipped`, url, status),
+    rejected: requireCount(
+      record.rejected,
+      `${entityType}.rejected`,
+      url,
+      status,
+    ),
+  };
+}
+
+function parseReasonGroups(
+  value: unknown,
+  label: string,
+  url: string,
+  status: number,
+): NutritionImportReasonGroup[] {
+  if (!Array.isArray(value)) {
+    throw fail(
+      `Nutrition import report ${label} must be an array.`,
+      url,
+      status,
+    );
+  }
+  if (value.length > NUTRITION_IMPORT_REPORT_REASON_LIMIT) {
+    throw fail(
+      `Nutrition import report ${label} exceeds ${NUTRITION_IMPORT_REPORT_REASON_LIMIT} groups.`,
+      url,
+      status,
+    );
+  }
+  return value.map((entry) => parseReasonGroup(entry, url, status));
+}
+
+function parseReasonGroup(
+  value: unknown,
+  url: string,
+  status: number,
+): NutritionImportReasonGroup {
+  const record = requireRecord(value, 'Nutrition import reason', url, status);
+  if (
+    typeof record.entityType !== 'string' ||
+    !(NUTRITION_IMPORT_ENTITY_TYPES as readonly string[]).includes(
+      record.entityType,
+    )
+  ) {
+    throw fail('Nutrition import reason entityType is invalid.', url, status);
+  }
+  if (typeof record.reason !== 'string' || record.reason.trim() === '') {
+    throw fail('Nutrition import reason code is invalid.', url, status);
+  }
+  if (!Array.isArray(record.samples)) {
+    throw fail(
+      'Nutrition import reason samples must be an array.',
+      url,
+      status,
+    );
+  }
+  if (record.samples.length > NUTRITION_IMPORT_REPORT_SAMPLE_LIMIT) {
+    throw fail(
+      `Nutrition import reason samples exceed ${NUTRITION_IMPORT_REPORT_SAMPLE_LIMIT}.`,
+      url,
+      status,
+    );
+  }
+  return {
+    entityType: record.entityType as NutritionImportEntityType,
+    reason: record.reason,
+    count: requireCount(record.count, 'reason.count', url, status),
+    samples: record.samples.map((sample) => parseSample(sample, url, status)),
+  };
+}
+
+function parseSample(
+  value: unknown,
+  url: string,
+  status: number,
+): NutritionImportReasonSample {
+  const record = requireRecord(value, 'Nutrition import sample', url, status);
+  const sourceId = nullableString(record.sourceId, url, status);
+  const fileName = nullableString(record.fileName, url, status);
+  const rowNumber =
+    record.rowNumber === null || record.rowNumber === undefined
+      ? null
+      : requireCount(record.rowNumber, 'sample.rowNumber', url, status);
+  if (sourceId === null && (fileName === null || rowNumber === null)) {
+    throw fail(
+      'Nutrition import sample needs a source id or a file name and row number.',
+      url,
+      status,
+    );
+  }
+  return { sourceId, fileName, rowNumber };
+}
+
+function parseUnmapped(
+  value: unknown,
+  url: string,
+  status: number,
+): NutritionImportUnmappedNutrient[] {
+  if (!Array.isArray(value)) {
+    throw fail(
+      'Nutrition import report unmappedNutrients must be an array.',
+      url,
+      status,
+    );
+  }
+  if (value.length > NUTRITION_IMPORT_REPORT_UNMAPPED_LIMIT) {
+    throw fail(
+      `Nutrition import report unmappedNutrients exceeds ${NUTRITION_IMPORT_REPORT_UNMAPPED_LIMIT} groups.`,
+      url,
+      status,
+    );
+  }
+  return value.map((entry) => {
+    const record = requireRecord(
+      entry,
+      'Nutrition import unmapped nutrient',
+      url,
+      status,
+    );
+    if (
+      typeof record.sourceCode !== 'string' ||
+      record.sourceCode.trim() === ''
+    ) {
+      throw fail(
+        'Nutrition import unmapped nutrient sourceCode is invalid.',
+        url,
+        status,
+      );
+    }
+    return {
+      sourceCode: record.sourceCode,
+      count: requireCount(record.count, 'unmapped.count', url, status),
+    };
+  });
+}
+
+function parseDurations(
+  value: unknown,
+  url: string,
+  status: number,
+): NutritionImportPhaseDurations {
+  const record = requireRecord(
+    value,
+    'Nutrition import report durations',
+    url,
+    status,
+  );
+  return {
+    readingMs: nullableCount(record.readingMs, url, status),
+    stagingMs: nullableCount(record.stagingMs, url, status),
+    validatingMs: nullableCount(record.validatingMs, url, status),
+    writingMs: nullableCount(record.writingMs, url, status),
+    purgingMs: nullableCount(record.purgingMs, url, status),
+    downloadingMs: nullableCount(record.downloadingMs, url, status),
+    extractingMs: nullableCount(record.extractingMs, url, status),
+    totalMs: nullableCount(record.totalMs, url, status),
   };
 }
 
