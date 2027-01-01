@@ -202,6 +202,12 @@ export class NutritionImportCoreService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly registry: NutritionSourceRegistry,
+    private readonly linkedFoods?: {
+      rebuildAfterImport: (
+        source: string,
+        options: { lockAlreadyHeld: boolean },
+      ) => Promise<unknown>;
+    },
   ) {}
 
   adapter(source: string): NutritionSourceAdapter {
@@ -238,27 +244,66 @@ export class NutritionImportCoreService {
     importId: string,
     options: NutritionSourceOptions = {},
   ): Promise<NutritionTranslationResult> {
-    return withNutritionImportRunLock(() =>
-      this.translateImportUnlocked(importId, options),
-    );
+    return withNutritionImportRunLock(async () => {
+      try {
+        const result = await this.translateImportUnlocked(importId, options);
+        await this.rebuildLinkedFoodsAfterImport(result.import.source);
+        return result;
+      } catch (error: unknown) {
+        const existing = await this.prisma.nutritionImport.findUnique({
+          where: { id: readNutritionImportId(importId) },
+          select: { source: true },
+        });
+        if (existing !== null) {
+          await this.rebuildLinkedFoodsAfterImport(existing.source);
+        }
+        throw error;
+      }
+    });
   }
 
   async importFromPath(
     request: NutritionImportRequest,
     hooks: ImportHooks = {},
   ): Promise<NutritionBulkImportResult> {
-    return withNutritionImportRunLock(() =>
-      this.importFromPathUnlocked(request, hooks),
-    );
+    return withNutritionImportRunLock(async () => {
+      try {
+        const result = await this.importFromPathUnlocked(request, hooks);
+        await this.rebuildLinkedFoodsAfterImport(request.source);
+        return result;
+      } catch (error: unknown) {
+        await this.rebuildLinkedFoodsAfterImport(request.source);
+        throw error;
+      }
+    });
   }
 
   async resumeFromPath(
     request: NutritionImportResumeRequest,
     hooks: ImportHooks = {},
   ): Promise<NutritionBulkImportResult> {
-    return withNutritionImportRunLock(() =>
-      this.resumeFromPathUnlocked(request, hooks),
-    );
+    return withNutritionImportRunLock(async () => {
+      try {
+        const result = await this.resumeFromPathUnlocked(request, hooks);
+        const existing = await this.prisma.nutritionImport.findUnique({
+          where: { id: readNutritionImportId(request.importId) },
+          select: { source: true },
+        });
+        if (existing !== null) {
+          await this.rebuildLinkedFoodsAfterImport(existing.source);
+        }
+        return result;
+      } catch (error: unknown) {
+        const existing = await this.prisma.nutritionImport.findUnique({
+          where: { id: readNutritionImportId(request.importId) },
+          select: { source: true },
+        });
+        if (existing !== null) {
+          await this.rebuildLinkedFoodsAfterImport(existing.source);
+        }
+        throw error;
+      }
+    });
   }
 
   /**
@@ -2404,6 +2449,25 @@ export class NutritionImportCoreService {
       skipFoods: 0,
       counts: emptyCheckpointCounts(),
     };
+  }
+
+  private async rebuildLinkedFoodsAfterImport(source: string): Promise<void> {
+    if (this.linkedFoods === undefined) {
+      return;
+    }
+    try {
+      await this.linkedFoods.rebuildAfterImport(source, {
+        lockAlreadyHeld: true,
+      });
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Linked food rebuild after import failed.';
+      this.logger.error(
+        `Linked food rebuild after ${source} import failed: ${message}`,
+      );
+    }
   }
 
   private async report(

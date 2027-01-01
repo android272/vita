@@ -102,6 +102,20 @@ export async function withNutritionImportRunLock<T>(
 }
 
 /**
+ * Same shared lock as imports. When the caller already holds it, run the
+ * work without opening a second session that would wait on itself.
+ */
+export async function withNutritionImportRunLockHeld<T>(
+  alreadyHeld: boolean,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (alreadyHeld) {
+    return work();
+  }
+  return withNutritionImportRunLock(work);
+}
+
+/**
  * Run work only when the shared import-run lock is free.
  * Returns undefined when another CLI or worker is still importing.
  */

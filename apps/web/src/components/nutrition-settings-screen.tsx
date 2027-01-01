@@ -30,6 +30,7 @@ import { apiErrorMessage } from '../lib/api-error-message';
 import { usePageTitle } from '../lib/page-title';
 import { CnfNutritionSettings } from './cnf-nutrition-settings';
 import { FormAlert } from './form-controls';
+import { LinkedFoodsSettings } from './linked-foods-settings';
 import { SettingsFrame } from './settings-frame';
 import { useSession } from './vita-context';
 
@@ -497,6 +498,7 @@ export function NutritionSettingsScreen(): ReactElement {
         </>
       )}
       <CnfNutritionSettings />
+      <LinkedFoodsSettings />
       <p className="flex items-center gap-2 text-sm text-muted">
         <Database aria-hidden className="size-4" />
         Branded Foods stay off. Use the server CLI if you need that larger

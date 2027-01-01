@@ -154,6 +154,17 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     startCnfDownload: unimplemented('startCnfDownload'),
     uploadCnfZip: unimplemented('uploadCnfZip'),
     pruneCnfStaging: unimplemented('pruneCnfStaging'),
+    getLinkedFoodStatus: async () => ({
+      priority: ['USDA_FDC', 'CNF', 'OPEN_FOOD_FACTS'],
+      withdrawnSources: [],
+      linkedFoodCount: 0,
+      lastRebuild: null,
+    }),
+    rebuildLinkedFoods: unimplemented('rebuildLinkedFoods'),
+    getLinkedFoodRebuildJob: unimplemented('getLinkedFoodRebuildJob'),
+    setLinkedFoodPriority: unimplemented('setLinkedFoodPriority'),
+    removeLinkedFoodSource: unimplemented('removeLinkedFoodSource'),
+    restoreLinkedFoodSource: unimplemented('restoreLinkedFoodSource'),
     setSetting: (key, value: JsonValue) =>
       Promise.resolve({
         key,

@@ -72,6 +72,9 @@ export class CnfBulkImportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly core: NutritionImportCoreService,
+    private readonly linkedFoods?: ConstructorParameters<
+      typeof NutritionImportCoreService
+    >[2],
   ) {}
 
   async validateRequest(request: CnfBulkImportRequest): Promise<void> {
@@ -270,7 +273,11 @@ export class CnfBulkImportService {
     const registry = new NutritionSourceRegistry();
     registry.register(new UsdaSourceAdapter());
     registry.register(new EncodedCnfSourceAdapter(encoding));
-    return new NutritionImportCoreService(this.prisma, registry);
+    return new NutritionImportCoreService(
+      this.prisma,
+      registry,
+      this.linkedFoods,
+    );
   }
 }
 

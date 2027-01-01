@@ -56,6 +56,8 @@ export interface PlannedFood {
   description?: string | null;
   category: string | null;
   brand: string | null;
+  /** Optional source-neutral dataset, such as USDA `foundation_food`. */
+  sourceDataset?: string | null;
   nutrients: PlannedFoodNutrient[];
   portions: PlannedPortion[];
 }

@@ -348,6 +348,8 @@ Do not build a general-purpose mapping engine or a configuration language for tr
 
 All nutrition sources use the shared import core. USDA FoodData Central remains the first nutrition source, imported from the bulk download. The running app does not call USDA or any other nutrition service except for a bulk download an admin explicitly starts.
 
+Imported foods from different sources stay separate rows. An admin can link equivalent imported foods into one combined food. Source records are never merged, overwritten, or averaged. The combined profile takes each nutrient from the highest-priority member that has it and records which source food supplied it. Unlinked foods continue to be read as before. Rebuilds run from the CLI, from admin Settings, and automatically after an import.
+
 Credit nutrition data sources only on the Data sources and About page and on a standalone food’s details. A recipe’s source (`Recipe.sourceUrl`) is where that recipe came from. Do not show ingredient data sources inside recipes, recipe ingredient lists, recipe food search, or nutrition breakdowns embedded in recipes.
 
 Issue #52 tracks building the staging area and the USDA translation. Issue #22 is the USDA bulk importer. It currently describes mapping USDA files straight into the food tables. The importer loads staging, and the USDA translator writes Vita’s food tables.

@@ -76,6 +76,18 @@ Redis must use `maxmemory-policy noeviction`, or it can delete queue data. That 
 
 Completed and failed nutrition import jobs are kept up to 100 each. A failure is logged with the job id and the processor error. The import does not retry and does not resume on its own. A failed translation stays on `NutritionImport`. An operator can resume that same import id with `nutrition:import resume`, `usda:import resume`, or the Resume action on Settings → Nutrition. Resume is a new job with `attempts: 1`.
 
+## Linked food rebuild
+
+|          |                                                                                              |
+| -------- | -------------------------------------------------------------------------------------------- |
+| Queue    | `linked-food-rebuild`                                                                        |
+| Prefix   | `vita`                                                                                       |
+| Job name | `rebuild`                                                                                    |
+| Payload  | `linkedFoodId` (null rebuilds every combined food), `requestedByUserId`, `activeHouseholdId` |
+| Attempts | 1                                                                                            |
+
+The worker rechecks that `requestedByUserId` is still an active instance admin, then calls the same Core service as `nutrition:linked rebuild`. Settings → Nutrition starts this job. CLI rebuilds and the automatic rebuild after an import run in-process and do not need Redis.
+
 ## Event delivery
 
 Versioned events use this same Redis connection. The queue name is `events`, the prefix is `vita`, and the job name is `deliver`. PostgreSQL stays the source of truth. Redis only holds the queue.

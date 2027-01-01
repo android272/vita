@@ -9,6 +9,8 @@ import {
   type FoodSearchParams,
 } from './food-search-query.js';
 import { FoodNotFoundError, FoodRepository } from './food.repository.js';
+import { LinkedFoodService } from './linked-food.service.js';
+import { LinkedFoodError } from './linked-food.errors.js';
 
 export interface CatalogActor {
   userId: string;
@@ -19,6 +21,7 @@ export interface CatalogActor {
 export class FoodService {
   constructor(
     private readonly foods: FoodRepository,
+    private readonly linkedFoods: LinkedFoodService,
     @Optional() private readonly audit?: AuditService,
   ) {}
 
@@ -61,10 +64,14 @@ export class FoodService {
 
   async get(householdId: string, id: string): Promise<FoodRecord> {
     const food = await this.foods.findVisible(id, householdId);
-    if (food === null) {
+    if (food !== null) {
+      return toFoodRecord(food);
+    }
+    const linked = await this.linkedFoods.getFoodRecord(id);
+    if (linked === null) {
       throw new FoodNotFoundError(id);
     }
-    return toFoodRecord(food);
+    return linked;
   }
 
   async update(
@@ -73,6 +80,7 @@ export class FoodService {
     input: UpdateFoodDraft,
     updatedById: string,
   ): Promise<FoodRecord> {
+    await this.rejectLinkedFoodWrite(id);
     const food = await this.foods.update(id, householdId, input, updatedById);
     await recordChange(this.audit, {
       actorUserId: updatedById,
@@ -90,6 +98,7 @@ export class FoodService {
     id: string,
     updatedById: string,
   ): Promise<FoodRecord> {
+    await this.rejectLinkedFoodWrite(id);
     const food = await this.foods.softDelete(id, householdId, updatedById);
     await recordChange(this.audit, {
       actorUserId: updatedById,
@@ -100,5 +109,11 @@ export class FoodService {
       householdId,
     });
     return toFoodRecord(food);
+  }
+
+  private async rejectLinkedFoodWrite(id: string): Promise<void> {
+    if (await this.linkedFoods.isLinkedFoodId(id)) {
+      throw new LinkedFoodError('Combined foods cannot be changed.');
+    }
   }
 }

@@ -153,6 +153,7 @@ export function buildUsdaTranslationPlan(
       ),
       category,
       brand,
+      sourceDataset: food.dataType,
       nutrients: foodNutrients,
       portions,
     });
@@ -212,6 +213,7 @@ export function translateUsdaFoodGroup(
       ),
       category,
       brand,
+      sourceDataset: food.dataType,
       nutrients: nutrientsForFood(
         food.fdcId,
         nutrientsByFood.get(food.fdcId) ?? [],

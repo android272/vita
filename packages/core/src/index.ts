@@ -110,6 +110,7 @@ export type {
   CreateFoodInput,
   CreatedUserResult,
   FoodRecord,
+  FoodRecordSource,
   FoodSearchPage,
   FoodSource,
   HealthStatus,
@@ -210,5 +211,9 @@ export type {
   UsdaNutritionOverview,
   UsdaQueuedBatch,
   UsdaUiStatus,
+  LinkedFoodAdminStatus,
+  LinkedFoodQueuedRebuild,
+  LinkedFoodRebuildJobStatus,
+  LinkedFoodSource,
 } from '@vita/types';
 export { parseNutritionImportReport } from './nutrition-import-response.js';

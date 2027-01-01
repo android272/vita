@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { FOOD_SOURCES, isFoodSource, type FoodRecord } from './food.js';
+import {
+  FOOD_SOURCES,
+  isFoodRecordSource,
+  isFoodSource,
+  type FoodRecord,
+} from './food.js';
 
 describe('FoodRecord', () => {
   it('keeps category free-form and allows a food with no nutrition', () => {
@@ -14,6 +19,8 @@ describe('FoodRecord', () => {
     expect(isFoodSource('CNF')).toBe(true);
     expect(isFoodSource('OPEN_FOOD_FACTS')).toBe(true);
     expect(isFoodSource('edible')).toBe(false);
+    expect(isFoodSource('LINKED')).toBe(false);
+    expect(isFoodRecordSource('LINKED')).toBe(true);
 
     const vinegar: FoodRecord = {
       id: '00000000-0000-4000-8000-000000000010',

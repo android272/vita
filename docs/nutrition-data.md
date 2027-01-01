@@ -6,14 +6,18 @@ Imports use the three layers in [DESIGN.md](../DESIGN.md) section 7.1: staging i
 
 ## Tables
 
-All four models live in `apps/api/prisma/schema/core.prisma`. The catalog is Core data. A module does not get its own food table. The migration is in `apps/api/prisma/migrations`, applied by the single Core runner.
+Catalog models live in `apps/api/prisma/schema/core.prisma`. Linked-food models live in `apps/api/prisma/schema/core.prisma`. The catalog is Core data. A module does not get its own food table. The migration is in `apps/api/prisma/migrations`, applied by the single Core runner.
 
-| Model          | Scope                                                     | Role                                                                                                                                                                         |
-| -------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Food`         | Household for `USER`. Instance-wide for imported sources. | One catalog item. Not every row is edible, and a row does not need nutrition.                                                                                                |
-| `Nutrient`     | Instance                                                  | Reference row: `code`, `name`, unit of the amount (`g`, `kcal`, `mg`, `mcg`), `displayTier`, optional `parentCode`, and `displayOrder`. No `householdId` and no `deletedAt`. |
-| `FoodNutrient` | Follows the food                                          | Links one food to one nutrient with `amountPer100g` (`DECIMAL(16, 6)`).                                                                                                      |
-| `FoodPortion`  | Follows the food                                          | `description`, `gramWeight` in grams, and optional `volumeAmount` plus `volumeUnit`.                                                                                         |
+| Model                | Scope                                                     | Role                                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Food`               | Household for `USER`. Instance-wide for imported sources. | One catalog item. Not every row is edible, and a row does not need nutrition.                                                                                                |
+| `Nutrient`           | Instance                                                  | Reference row: `code`, `name`, unit of the amount (`g`, `kcal`, `mg`, `mcg`), `displayTier`, optional `parentCode`, and `displayOrder`. No `householdId` and no `deletedAt`. |
+| `FoodNutrient`       | Follows the food                                          | Links one food to one nutrient with `amountPer100g` (`DECIMAL(16, 6)`).                                                                                                      |
+| `FoodPortion`        | Follows the food                                          | `description`, `gramWeight` in grams, and optional `volumeAmount` plus `volumeUnit`.                                                                                         |
+| `LinkedFood`         | Instance                                                  | Combined food built from linked imported foods. Unlinked foods stay separate.                                                                                                |
+| `LinkedFoodMember`   | Instance                                                  | One imported food inside a linked food.                                                                                                                                      |
+| `LinkedFoodNutrient` | Follows the linked food                                   | Combined `amountPer100g` and the source food that supplied it.                                                                                                               |
+| `LinkedFoodPortion`  | Follows the linked food                                   | Combined portion and the source food that supplied it.                                                                                                                       |
 
 `Food` columns:
 
@@ -27,6 +31,7 @@ All four models live in `apps/api/prisma/schema/core.prisma`. The catalog is Cor
 | `sourceId`               | Stable id within `source`. The pair `(source, sourceId)` is unique. The API generates a UUID for `USER`. Translators set the source's own id.  |
 | `category`               | Free-form text, nullable. It is not a closed enum. A household can file herbs, vinegar, baking soda, or cleaning supplies in the same catalog. |
 | `brand`                  | Optional.                                                                                                                                      |
+| `sourceDataset`          | Optional source dataset, such as USDA `foundation_food`. Other adapters may leave it null.                                                     |
 | `deletedAt`              | Set when a household soft-deletes a `USER` food. Imported rows cannot have `deletedAt`.                                                        |
 | `createdById`            | The member who created a `USER` food. Null for imports.                                                                                        |
 | `createdAt`, `updatedAt` | `timestamptz`.                                                                                                                                 |
@@ -70,7 +75,7 @@ A recipe’s source is `Recipe.sourceUrl`: where the household got that recipe. 
 | -------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST`   | `/foods`             | Create a `USER` food. `201` and the food, including nutrients and portions.                                                                            |
 | `GET`    | `/foods?q=`          | Search foods this household can read. See Search below.                                                                                                |
-| `GET`    | `/foods/:id`         | That food, or `404`.                                                                                                                                   |
+| `GET`    | `/foods/:id`         | That food, a combined linked food (`source` `LINKED`), or `404`.                                                                                       |
 | `GET`    | `/nutrition/sources` | Imported status, food count, and latest successful dataset version for USDA, CNF, and Open Food Facts. Member-readable. Omits import errors and paths. |
 | `PATCH`  | `/foods/:id`         | Update a `USER` food. A present `nutrients` or `portions` array replaces that set. An empty array clears it.                                           |
 | `DELETE` | `/foods/:id`         | Soft-delete a `USER` food. `200` and the food as it was.                                                                                               |

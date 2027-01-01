@@ -1,7 +1,9 @@
 import {
+  isFoodRecordSource,
   isFoodSource,
   isNutrientDisplayTier,
   type FoodRecord,
+  type FoodRecordSource,
   type FoodSearchPage,
   type FoodSource,
 } from '@vita/types';
@@ -20,7 +22,7 @@ export function parseFoodRecord(
     });
   }
   const source = value.source;
-  if (typeof source !== 'string' || !isFoodSource(source)) {
+  if (typeof source !== 'string' || !isFoodRecordSource(source)) {
     throw new ApiClientError(`${label} returned an unknown food source.`, {
       status,
       url,
@@ -167,6 +169,7 @@ function readNutrients(
         status,
       ),
       ...readOptionalNutrientDisplay(entry),
+      ...readOptionalProvenance(entry),
     };
   });
 }
@@ -254,8 +257,32 @@ function readPortions(
         url,
         status,
       ),
+      ...readOptionalProvenance(entry),
     };
   });
+}
+
+function readOptionalProvenance(entry: Record<string, unknown>): {
+  suppliedBySource?: FoodRecordSource;
+  suppliedByFoodId?: string;
+} {
+  const provenance: {
+    suppliedBySource?: FoodRecordSource;
+    suppliedByFoodId?: string;
+  } = {};
+  if (
+    typeof entry.suppliedBySource === 'string' &&
+    isFoodRecordSource(entry.suppliedBySource)
+  ) {
+    provenance.suppliedBySource = entry.suppliedBySource;
+  }
+  if (
+    typeof entry.suppliedByFoodId === 'string' &&
+    entry.suppliedByFoodId !== ''
+  ) {
+    provenance.suppliedByFoodId = entry.suppliedByFoodId;
+  }
+  return provenance;
 }
 
 function readString(

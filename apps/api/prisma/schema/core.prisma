@@ -471,6 +471,10 @@ model Food {
   /// Free-form label such as "herbs" or "cleaning supplies". Not an enum.
   category     String?
   brand        String?
+  /// Source dataset within `source`, such as USDA `foundation_food`.
+  /// Null when the translator does not record one. Staging is purged, so
+  /// this catalog column is what linked-food priority reads.
+  sourceDataset String?
   /// Full-text document for food search. `simple` config over name,
   /// description, brand, and category. The food_search_vector trigger
   /// writes it. The API does not.
@@ -485,6 +489,9 @@ model Food {
   updatedBy    User?                    @relation("FoodUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
   nutrients    FoodNutrient[]
   portions     FoodPortion[]
+  linkedMember LinkedFoodMember?
+  suppliedLinkedNutrients LinkedFoodNutrient[] @relation("LinkedFoodNutrientSupplier")
+  suppliedLinkedPortions  LinkedFoodPortion[]  @relation("LinkedFoodPortionSupplier")
 
   @@unique([source, sourceId])
   @@index([householdId])
@@ -518,6 +525,7 @@ model Nutrient {
   createdAt    DateTime            @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime            @updatedAt @db.Timestamptz(6)
   foods        FoodNutrient[]
+  linkedFoods  LinkedFoodNutrient[]
 
   @@index([displayOrder])
   @@index([parentCode])
@@ -1240,4 +1248,81 @@ model CnfMeasureName {
   import         NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, measureCode])
+}
+
+// Linked foods are instance-wide catalog data.
+// Source Food, FoodNutrient, and FoodPortion rows stay intact.
+
+/// One combined catalog food built from linked source foods.
+/// Name, description, and category come from the current primary member.
+/// The row stays if every member is later removed, so saved references
+/// keep the same id and read as unavailable.
+model LinkedFood {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String
+  description String?
+  category    String?
+  createdAt   DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime             @updatedAt @db.Timestamptz(6)
+  members     LinkedFoodMember[]
+  nutrients   LinkedFoodNutrient[]
+  portions    LinkedFoodPortion[]
+}
+
+/// One source food inside a linked food. Each Food belongs to at most one
+/// LinkedFood. CNF and Open Food Facts contribute at most one food. USDA
+/// may contribute one food per dataset so Foundation can outrank SR Legacy.
+model LinkedFoodMember {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  linkedFoodId String     @db.Uuid
+  foodId       String     @unique @db.Uuid
+  source       FoodSource
+  createdAt    DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(6)
+  linkedFood   LinkedFood @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
+  food         Food       @relation(fields: [foodId], references: [id], onDelete: Restrict)
+
+  @@index([linkedFoodId])
+  @@index([linkedFoodId, source])
+}
+
+/// Combined nutrient amount for one linked food.
+/// The value is copied from the highest-priority member that has that nutrient.
+model LinkedFoodNutrient {
+  id              String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  linkedFoodId    String     @db.Uuid
+  nutrientId      String     @db.Uuid
+  amountPer100g   Decimal    @db.Decimal(16, 6)
+  suppliedSource  FoodSource
+  suppliedFoodId  String     @db.Uuid
+  createdAt       DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(6)
+  linkedFood      LinkedFood @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
+  nutrient        Nutrient   @relation(fields: [nutrientId], references: [id], onDelete: Restrict)
+  suppliedFood    Food       @relation("LinkedFoodNutrientSupplier", fields: [suppliedFoodId], references: [id], onDelete: Restrict)
+
+  @@unique([linkedFoodId, nutrientId])
+  @@index([nutrientId])
+  @@index([suppliedFoodId])
+}
+
+/// Combined portion for one linked food, with the source food that supplied it.
+model LinkedFoodPortion {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  linkedFoodId   String     @db.Uuid
+  position       Int
+  description    String
+  gramWeight     Decimal    @db.Decimal(16, 6)
+  volumeAmount   Decimal?   @db.Decimal(16, 6)
+  volumeUnit     String?
+  suppliedSource FoodSource
+  suppliedFoodId String     @db.Uuid
+  createdAt      DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime   @updatedAt @db.Timestamptz(6)
+  linkedFood     LinkedFood @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
+  suppliedFood   Food       @relation("LinkedFoodPortionSupplier", fields: [suppliedFoodId], references: [id], onDelete: Restrict)
+
+  @@unique([linkedFoodId, position])
+  @@index([linkedFoodId])
+  @@index([suppliedFoodId])
 }
