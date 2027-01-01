@@ -36,6 +36,23 @@ describe('nutrition import CLI', () => {
     });
   });
 
+  it('parses a resume command', () => {
+    expect(
+      parseNutritionImportCli([
+        'resume',
+        '--import',
+        '11111111-1111-4111-8111-111111111111',
+        '--path',
+        '/data/fdc',
+      ]),
+    ).toEqual({
+      command: 'resume',
+      source: null,
+      path: '/data/fdc',
+      importId: '11111111-1111-4111-8111-111111111111',
+    });
+  });
+
   it('parses a stored report command', () => {
     expect(
       parseNutritionImportCli([

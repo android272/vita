@@ -44,6 +44,7 @@ export interface UsdaBulkImportRequest {
    */
   managedRoot?: string;
   acquireDurations?: NutritionAcquireDurations;
+  acquireDatasetId?: string;
 }
 
 export type UsdaImportPhase = NutritionImportProgress['phase'];
@@ -152,7 +153,12 @@ export class UsdaBulkImportService {
         path: resolved,
         datasetVersion,
         keepStaging,
-        options: { includeBranded },
+        options: {
+          includeBranded,
+          ...(request.acquireDatasetId === undefined
+            ? {}
+            : { acquireDatasetId: request.acquireDatasetId }),
+        },
         acquireDurations: request.acquireDurations,
       },
       hooks,
@@ -186,6 +192,56 @@ export class UsdaBulkImportService {
     );
     return {
       datasets,
+      skippedDirectories: imported.skippedDirectories,
+    };
+  }
+
+  async resumeFromPath(
+    request: {
+      importId: string;
+      path: string;
+      requireImportRoot: boolean;
+      managedRoot?: string;
+    },
+    hooks: ImportHooks = {},
+  ): Promise<UsdaBulkImportResult> {
+    const resolved = await resolveUsdaImportDirectory({
+      requestedPath: request.path,
+      root: importRoot({
+        path: request.path,
+        datasetVersion: 'resume',
+        includeBranded: false,
+        keepStaging: false,
+        requireImportRoot: request.requireImportRoot,
+        managedRoot: request.managedRoot,
+      }),
+      cwd: process.cwd(),
+      requireRoot:
+        request.managedRoot !== undefined || request.requireImportRoot,
+    });
+    const imported = await this.core.resumeFromPath(
+      {
+        importId: request.importId,
+        path: resolved,
+        source: 'USDA_FDC',
+      },
+      hooks,
+    );
+    return {
+      datasets: imported.datasets.map((dataset) => ({
+        directory: dataset.directory,
+        importId: dataset.importId,
+        datasetVersion: dataset.datasetVersion,
+        foodCount: dataset.foodCount,
+        nutrientCount: dataset.nutrientCount,
+        portionCount: dataset.portionCount,
+        stagingPurgedAt: dataset.stagingPurgedAt,
+        stagingRowCount: dataset.stagingRowCount,
+        includeBranded: false,
+        keepStaging: dataset.keepStaging,
+        skippedBrandedFoods: numberMeta(dataset.meta.skippedBrandedFoods),
+        report: dataset.report,
+      })),
       skippedDirectories: imported.skippedDirectories,
     };
   }
@@ -296,6 +352,10 @@ export class UsdaBulkImportService {
         report: builder.snapshot() as never,
       },
     });
+  }
+
+  async resumeAcquireDatasetId(importId: string): Promise<string | null> {
+    return this.core.resumeAcquireDatasetId(importId);
   }
 
   async getImport(importId: string): Promise<NutritionImportRecord> {

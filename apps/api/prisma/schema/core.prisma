@@ -611,6 +611,24 @@ model NutritionImport {
   keepStaging        Boolean               @default(false)
   /// Versioned import summary. Survives staging purge. Null on older runs.
   report             Json?                 @db.JsonB
+  /// Import phase stored with the last committed checkpoint. Null when the run is not resumable.
+  checkpointPhase    String?
+  /// Source file named by the last committed checkpoint. Null when the phase has no current file.
+  checkpointFile     String?
+  /// Last committed record ordinal or ordered food cursor. Null until the first checkpoint.
+  checkpointOrdinal  Int?
+  /// Accumulated catalog and progress counts. Summary only; no raw source rows.
+  checkpointCounts   Json?                 @db.JsonB
+  /// Source options used by this run, such as includeBranded. Needed to resume with the same plan.
+  checkpointOptions  Json?                 @db.JsonB
+  /// SHA-256 fingerprint of each input file. Used to reject a changed or missing file on resume.
+  checkpointFiles    Json?                 @db.JsonB
+  /// When the last checkpoint was written.
+  checkpointUpdatedAt DateTime?            @db.Timestamptz(6)
+  /// Resume is refused after this time. Checkpoints stay on the audit row.
+  resumeExpiresAt    DateTime?             @db.Timestamptz(6)
+  /// Set when a newer import of the same source started. An old resume cannot overwrite newer data.
+  resumeSupersededAt DateTime?             @db.Timestamptz(6)
   createdAt          DateTime              @default(now()) @db.Timestamptz(6)
   updatedAt          DateTime              @updatedAt @db.Timestamptz(6)
   usdaFoods          UsdaFood[]

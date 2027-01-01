@@ -53,6 +53,7 @@ export interface UsdaAcquireRequest {
   workDir: string;
   includeBranded: boolean;
   keepStaging: boolean;
+  resumeImportId?: string | null;
 }
 
 interface AcquireHooks {
@@ -121,22 +122,38 @@ export class UsdaAcquireService {
           importId: null,
         }),
       );
-      const result = await this.imports.importFromPath(
-        {
-          path: extractDir,
-          datasetVersion: request.datasetVersion,
-          includeBranded: request.includeBranded,
-          keepStaging: request.keepStaging,
-          requireImportRoot: true,
-          managedRoot: workDir,
-          acquireDurations: { downloadingMs, extractingMs },
-        },
-        {
-          onProgress: async (progress) => {
-            await report(fromImportProgress(request.datasetId, progress));
-          },
-        },
-      );
+      const result =
+        request.resumeImportId !== undefined && request.resumeImportId !== null
+          ? await this.imports.resumeFromPath(
+              {
+                importId: request.resumeImportId,
+                path: extractDir,
+                requireImportRoot: true,
+                managedRoot: workDir,
+              },
+              {
+                onProgress: async (progress) => {
+                  await report(fromImportProgress(request.datasetId, progress));
+                },
+              },
+            )
+          : await this.imports.importFromPath(
+              {
+                path: extractDir,
+                datasetVersion: request.datasetVersion,
+                includeBranded: request.includeBranded,
+                keepStaging: request.keepStaging,
+                requireImportRoot: true,
+                managedRoot: workDir,
+                acquireDurations: { downloadingMs, extractingMs },
+                acquireDatasetId: request.datasetId,
+              },
+              {
+                onProgress: async (progress) => {
+                  await report(fromImportProgress(request.datasetId, progress));
+                },
+              },
+            );
       this.logger.log(`USDA dataset ${request.datasetId} imported.`);
       await report(
         acquireProgress({

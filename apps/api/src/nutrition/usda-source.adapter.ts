@@ -1,3 +1,5 @@
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { PlannedNutrient } from './catalog-plan.js';
 import type {
   NutritionPrepareResult,
@@ -12,7 +14,12 @@ import {
   readUsdaDatasetFiles,
   UsdaBrandedOnlyDatasetError,
 } from './usda-files.js';
-import { parseUsdaFiles, type UsdaStagingRows } from './usda-layout.js';
+import {
+  parseUsdaFiles,
+  USDA_OPTIONAL_FILES,
+  USDA_REQUIRED_FILES,
+  type UsdaStagingRows,
+} from './usda-layout.js';
 import {
   classifyUsdaFailure,
   countUsdaSourceRows,
@@ -263,6 +270,44 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
       usdaSourceOptions(options).includeBranded,
     );
   }
+
+  async listInputFiles(
+    directory: string,
+    options: NutritionSourceOptions,
+  ): Promise<Array<{ name: string; path: string }>> {
+    const { includeBranded } = usdaSourceOptions(options);
+    const names = [
+      ...USDA_REQUIRED_FILES,
+      'foundation_food.csv',
+      ...(includeBranded ? USDA_OPTIONAL_FILES : []),
+    ];
+    const files: Array<{ name: string; path: string }> = [];
+    for (const name of names) {
+      const path = await resolveUsdaInputFile(directory, name);
+      if (path !== null) {
+        files.push({ name: path.endsWith('.gz') ? `${name}.gz` : name, path });
+      }
+    }
+    return files;
+  }
+}
+
+async function resolveUsdaInputFile(
+  directory: string,
+  name: string,
+): Promise<string | null> {
+  for (const candidate of [
+    join(directory, name),
+    join(directory, `${name}.gz`),
+  ]) {
+    try {
+      await access(candidate);
+      return candidate;
+    } catch {
+      // Try the gzip sibling next.
+    }
+  }
+  return null;
 }
 
 function asUsdaFiles(files: unknown): Record<string, string> {

@@ -48,6 +48,10 @@ export interface NutritionImportRecord {
   /** Staging rows removed when `stagingPurgedAt` was set. Null until a purge. */
   stagingRowCount: number | null;
   report: NutritionImportReport | null;
+  resumable: boolean;
+  checkpointPhase: string | null;
+  checkpointOrdinal: number | null;
+  resumeExpiresAt: Date | null;
 }
 
 export interface UsdaTranslationResult {

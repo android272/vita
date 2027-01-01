@@ -25,6 +25,8 @@ import {
   parseUsdaImportRequest,
   parseUsdaJobId,
   parseUsdaPruneRequest,
+  InvalidUsdaImportRequestError,
+  parseUsdaResumeRequest,
   parseUsdaUploadVersion,
   rethrowNutritionImport,
 } from './nutrition-import-http.js';
@@ -277,6 +279,170 @@ export class NutritionImportController {
       });
       return result;
     } catch (error: unknown) {
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Post(':id/resume')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async resume(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<QueuedUsdaImport> {
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      await this.assertIdle();
+      const parsed = parseUsdaResumeRequest(body);
+      const stored = await this.imports.getImport(id);
+      if (!stored.resumable) {
+        throw new InvalidUsdaImportRequestError(
+          `Nutrition import ${stored.id} cannot be resumed.`,
+        );
+      }
+      const jobId = await this.queue.enqueue({
+        path: parsed.path,
+        datasetVersion: stored.datasetVersion,
+        includeBranded: false,
+        keepStaging: false,
+        requestedByUserId: user.id,
+        activeHouseholdId: user.activeHousehold?.id ?? null,
+        resumeImportId: stored.id,
+      });
+      await this.recordAdmin(user.id, 'usda_resume', stored.id, {
+        variant: 'path',
+      });
+      return { jobId, state: 'queued' };
+    } catch (error: unknown) {
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Post(':id/resume/upload')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @UseInterceptors(UsdaZipUploadInterceptor)
+  async resumeUpload(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+    @UploadedFile() file: unknown,
+  ): Promise<QueuedUsdaBatch> {
+    let workDir: string | null = null;
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      await this.assertIdle();
+      const stored = await this.imports.getImport(id);
+      if (!stored.resumable) {
+        throw new InvalidUsdaImportRequestError(
+          `Nutrition import ${stored.id} cannot be resumed.`,
+        );
+      }
+      const uploaded = readUsdaZipUpload(file);
+      workDir = uploaded.workDir;
+      const zipBytes = await readFile(uploaded.path);
+      const extractDir = join(workDir, 'extracted');
+      await extractUsdaZip(zipBytes, extractDir);
+      await discoverUsdaDatasetDirectories(extractDir);
+      const batchId = crypto.randomUUID();
+      const jobId = await this.queue.enqueueAcquire({
+        source: 'upload',
+        datasetId: 'upload',
+        datasetVersion: stored.datasetVersion,
+        downloadUrl: null,
+        zipPath: uploaded.path,
+        workDir,
+        includeBranded: false,
+        keepStaging: false,
+        requestedByUserId: user.id,
+        activeHouseholdId: user.activeHousehold?.id ?? null,
+        batchId,
+        datasetIndex: 1,
+        datasetCount: 1,
+        resumeImportId: stored.id,
+      });
+      workDir = null;
+      await this.recordAdmin(user.id, 'usda_resume', stored.id, {
+        variant: 'upload',
+      });
+      return {
+        batchId,
+        state: 'queued',
+        jobs: [{ datasetId: 'upload', jobId, state: 'queued' }],
+      };
+    } catch (error: unknown) {
+      if (workDir === null && isUploadedWorkDir(file)) {
+        workDir = file.destination;
+      }
+      await removeUsdaTempDir(workDir);
+      rethrowNutritionImport(error);
+    }
+  }
+
+  @Post(':id/resume/download')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async resumeDownload(
+    @Req() request: { user?: unknown },
+    @Param('id') id: string,
+  ): Promise<QueuedUsdaBatch> {
+    const workDirs: string[] = [];
+    try {
+      const user = requireAuthenticatedUser(request);
+      await this.authorizer.assertCanImport(
+        user.id,
+        user.activeHousehold?.id ?? null,
+      );
+      await this.assertIdle();
+      const stored = await this.imports.getImport(id);
+      if (!stored.resumable) {
+        throw new InvalidUsdaImportRequestError(
+          `Nutrition import ${stored.id} cannot be resumed.`,
+        );
+      }
+      const datasetId = await this.imports.resumeAcquireDatasetId(stored.id);
+      if (datasetId !== 'foundation' && datasetId !== 'sr_legacy') {
+        throw new InvalidUsdaImportRequestError(
+          'This import was not started from an official download. Supply the original file again.',
+        );
+      }
+      const dataset = officialUsdaDataset(datasetId);
+      const workDir = await createUsdaTempDir();
+      workDirs.push(workDir);
+      const batchId = crypto.randomUUID();
+      const jobId = await this.queue.enqueueAcquire({
+        source: 'download',
+        datasetId: dataset.id,
+        datasetVersion: dataset.datasetVersion,
+        downloadUrl: dataset.downloadUrl,
+        zipPath: null,
+        workDir,
+        includeBranded: false,
+        keepStaging: false,
+        requestedByUserId: user.id,
+        activeHouseholdId: user.activeHousehold?.id ?? null,
+        batchId,
+        datasetIndex: 1,
+        datasetCount: 1,
+        resumeImportId: stored.id,
+      });
+      await this.recordAdmin(user.id, 'usda_resume', stored.id, {
+        variant: 'download',
+      });
+      return {
+        batchId,
+        state: 'queued',
+        jobs: [{ datasetId: dataset.id, jobId, state: 'queued' }],
+      };
+    } catch (error: unknown) {
+      await Promise.all(
+        workDirs.map((directory) => removeUsdaTempDir(directory)),
+      );
       rethrowNutritionImport(error);
     }
   }

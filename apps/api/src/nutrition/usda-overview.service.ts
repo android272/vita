@@ -8,6 +8,7 @@ import type { UsdaListedJob } from '../jobs/usda-import-queue.service.js';
 import { UsdaImportQueueService } from '../jobs/usda-import-queue.service.js';
 import type { NutritionImportRecord } from './nutrition-ingestion.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
+import { NutritionImportCoreService } from './pipeline/nutrition-import-core.service.js';
 import {
   USDA_OFFICIAL_DATASETS,
   officialUsdaDataset,
@@ -79,9 +80,11 @@ export class UsdaOverviewService {
   constructor(
     private readonly imports: UsdaBulkImportService,
     private readonly queue: UsdaImportQueueService,
+    private readonly core: NutritionImportCoreService,
   ) {}
 
   async overview(): Promise<UsdaNutritionOverview> {
+    await this.core.recoverInterruptedImports();
     const [catalog, history, retainedStaging, jobs] = await Promise.all([
       this.imports.catalogStatus(),
       this.imports.listImports(10),

@@ -50,6 +50,8 @@ export function NutritionSettingsScreen(): ReactElement {
   const [uploadName, setUploadName] = useState<string | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [resumePath, setResumePath] = useState('');
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
 
   const reload = useCallback(async (): Promise<void> => {
     try {
@@ -154,6 +156,67 @@ export function NutritionSettingsScreen(): ReactElement {
       if (!isAbortError(error)) {
         setActionError(
           apiErrorMessage(error, 'Could not upload the USDA zip.'),
+        );
+      }
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function resumeFromPath(importId: string): Promise<void> {
+    if (locked || resumePath.trim() === '') {
+      return;
+    }
+    setPending(true);
+    setActionError(null);
+    try {
+      await client.resumeUsdaImport(importId, resumePath.trim());
+      await reload();
+    } catch (error: unknown) {
+      if (!isAbortError(error)) {
+        setActionError(
+          apiErrorMessage(error, 'Could not resume the USDA import.'),
+        );
+      }
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function resumeFromUpload(importId: string): Promise<void> {
+    if (locked || resumeFile === null) {
+      return;
+    }
+    setPending(true);
+    setActionError(null);
+    try {
+      await client.resumeUsdaUpload(importId, resumeFile);
+      setResumeFile(null);
+      await reload();
+    } catch (error: unknown) {
+      if (!isAbortError(error)) {
+        setActionError(
+          apiErrorMessage(error, 'Could not resume the USDA import.'),
+        );
+      }
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function resumeFromDownload(importId: string): Promise<void> {
+    if (locked) {
+      return;
+    }
+    setPending(true);
+    setActionError(null);
+    try {
+      await client.resumeUsdaDownload(importId);
+      await reload();
+    } catch (error: unknown) {
+      if (!isAbortError(error)) {
+        setActionError(
+          apiErrorMessage(error, 'Could not resume the USDA import.'),
         );
       }
     } finally {
@@ -379,10 +442,24 @@ export function NutritionSettingsScreen(): ReactElement {
                     key={row.id}
                     row={row}
                     expanded={expandedId === row.id}
+                    locked={locked}
+                    resumePath={resumePath}
+                    onResumePath={setResumePath}
+                    onResumeFile={setResumeFile}
+                    resumeFileName={resumeFile?.name ?? null}
                     onToggle={() => {
                       setExpandedId((current) =>
                         current === row.id ? null : row.id,
                       );
+                    }}
+                    onResumePathSubmit={() => {
+                      void resumeFromPath(row.id);
+                    }}
+                    onResumeUpload={() => {
+                      void resumeFromUpload(row.id);
+                    }}
+                    onResumeDownload={() => {
+                      void resumeFromDownload(row.id);
                     }}
                   />
                 ))}
@@ -430,11 +507,27 @@ export function NutritionSettingsScreen(): ReactElement {
 function ImportHistoryItem({
   row,
   expanded,
+  locked,
+  resumePath,
+  resumeFileName,
+  onResumePath,
+  onResumeFile,
   onToggle,
+  onResumePathSubmit,
+  onResumeUpload,
+  onResumeDownload,
 }: {
   row: NutritionImportSummary;
   expanded: boolean;
+  locked: boolean;
+  resumePath: string;
+  resumeFileName: string | null;
+  onResumePath: (value: string) => void;
+  onResumeFile: (file: File | null) => void;
   onToggle: () => void;
+  onResumePathSubmit: () => void;
+  onResumeUpload: () => void;
+  onResumeDownload: () => void;
 }): ReactElement {
   const duration =
     row.report?.durations.totalMs === null ||
@@ -461,6 +554,63 @@ function ImportHistoryItem({
       {row.errorMessage === null ? null : (
         <p className="text-danger">{row.errorMessage}</p>
       )}
+      {row.resumable ? (
+        <div className="mt-3 flex flex-col gap-2">
+          <p className="text-muted">
+            This import stopped before it finished. Resume continues from the
+            last committed batch. Gzip files are read from the beginning, but
+            foods already written are not imported again.
+          </p>
+          <label className="flex flex-col gap-1">
+            <span>Server path of the original files</span>
+            <input
+              className="min-h-11 rounded-md border border-line bg-background px-3"
+              value={resumePath}
+              disabled={locked}
+              onChange={(event) => {
+                onResumePath(event.target.value);
+              }}
+            />
+          </label>
+          <Button
+            onClick={onResumePathSubmit}
+            disabled={locked || resumePath.trim() === ''}
+          >
+            Resume
+          </Button>
+          <label
+            htmlFor={`usda-resume-upload-${row.id}`}
+            className="flex min-h-11 cursor-pointer items-center gap-2"
+          >
+            <Upload aria-hidden className="size-5" />
+            <span>{resumeFileName ?? 'Supply the original zip again'}</span>
+          </label>
+          <input
+            id={`usda-resume-upload-${row.id}`}
+            type="file"
+            accept=".zip,application/zip"
+            className="sr-only"
+            disabled={locked}
+            onChange={(event) => {
+              onResumeFile(event.target.files?.[0] ?? null);
+            }}
+          />
+          <Button
+            variant="secondary"
+            onClick={onResumeUpload}
+            disabled={locked || resumeFileName === null}
+          >
+            Resume with uploaded zip
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={onResumeDownload}
+            disabled={locked}
+          >
+            Download again and resume
+          </Button>
+        </div>
+      ) : null}
       {expanded ? <ImportReportDetails report={row.report} /> : null}
     </li>
   );
