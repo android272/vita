@@ -228,7 +228,7 @@ Version these independently:
 - Event payload version (integer).
 - `WorkspaceState.schemaVersion` and widget config version.
 
-Breaking changes need a migration path. Persisted workspace JSON that fails validation is discarded, not trusted.
+During pre-release, breaking changes do not need a data-preserving migration path; a fresh database must set up cleanly ([Pre-release policy](../AGENTS.md#pre-release-policy)). Persisted workspace JSON that fails validation is discarded, not trusted.
 
 ## 15. Testing
 

@@ -2,6 +2,8 @@
 
 Self-hosted personal kitchen and health platform ([myvita.dev](https://myvita.dev)). Phase 1 is the web app plus an installable PWA. This repository is a Turborepo and pnpm monorepo.
 
+Vita is in early pre-release development. Things may change dramatically, and updates may require wiping the database. Vita is not ready for real-world use yet.
+
 ## Docker Compose
 
 Docker Compose is the primary way to run Vita locally. It starts PostgreSQL, Redis, the API, and the web app, with the repository mounted into the API and web containers so source changes reload.

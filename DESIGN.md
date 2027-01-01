@@ -4,7 +4,8 @@
 **Version:** 0.3 (Draft), Core v2 documentation reconciliation 2026-12-25  
 **Date:** 2026-12-25  
 **Domain:** myvita.dev  
-**Status:** Product vision, kitchen and future-module overview, and roadmap. Platform mechanics live in the specs below.
+**Status:** Product vision, kitchen and future-module overview, and roadmap. Platform mechanics live in the specs below.  
+**Development stage:** Pre-release. Database and API changes do not need to preserve existing data; see the [Pre-release policy](AGENTS.md#pre-release-policy). Security, privacy, authorization, and audit requirements still apply.
 
 This document owns what Vita is for and which phase a product behavior belongs to. When it and a platform spec disagree about a mechanism, the spec wins. When they disagree about product scope, this document wins. They were aligned on 2026-12-21 and reconciled with the locked Core v2 decisions on 2026-12-25.
 

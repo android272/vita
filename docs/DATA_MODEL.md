@@ -13,7 +13,7 @@
 - Widgets, search, commands, jobs, and events use the same access rules as the APIs.
 - One migration history, applied by Vita Core.
 
-Do not drop or rewrite existing tables without an approved migration. The tables below are what `apps/api/prisma/schema/core.prisma` contains today.
+Drop or rewrite existing tables through the single migration history as needed under the [Pre-release policy](../AGENTS.md#pre-release-policy). The tables below are what `apps/api/prisma/schema/core.prisma` contains today.
 
 ## 2. Tenancy
 
