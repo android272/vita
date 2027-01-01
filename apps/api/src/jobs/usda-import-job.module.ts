@@ -1,6 +1,12 @@
 import { Module } from '@nestjs/common';
 import { NutritionImportAuthModule } from '../nutrition/nutrition-import-auth.module.js';
 import { NutritionModule } from '../nutrition/nutrition.module.js';
+import { CnfAcquireService } from '../nutrition/cnf/cnf-acquire.service.js';
+import {
+  CNF_DOWNLOAD_FETCHER,
+  HttpCnfDownloadFetcher,
+} from '../nutrition/cnf/cnf-download.js';
+import { CnfOverviewService } from '../nutrition/cnf/cnf-overview.service.js';
 import { UsdaAcquireService } from '../nutrition/usda-acquire.service.js';
 import {
   HttpUsdaDownloadFetcher,
@@ -22,15 +28,23 @@ import { UsdaImportQueueService } from './usda-import-queue.service.js';
     UsdaImportQueueService,
     UsdaAcquireService,
     UsdaOverviewService,
+    CnfAcquireService,
+    CnfOverviewService,
     HttpUsdaDownloadFetcher,
+    HttpCnfDownloadFetcher,
     {
       provide: USDA_DOWNLOAD_FETCHER,
       useExisting: HttpUsdaDownloadFetcher,
+    },
+    {
+      provide: CNF_DOWNLOAD_FETCHER,
+      useExisting: HttpCnfDownloadFetcher,
     },
   ],
   exports: [
     UsdaImportQueueService,
     UsdaOverviewService,
+    CnfOverviewService,
     NutritionModule,
     NutritionImportAuthModule,
   ],

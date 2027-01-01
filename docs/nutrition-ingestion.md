@@ -2,7 +2,7 @@
 
 Nutrition imports use three layers. Recipes, the pantry, and the food log read only the third. The running app does not call USDA, or any other nutrition service, during search or catalog reads.
 
-Every source uses the shared import core in `apps/api/src/nutrition/pipeline/`. That core owns the `NutritionImport` lifecycle, grouped catalog writes, advisory locks, staging purge, leftover cleanup, and prune. A source adapter supplies file discovery, staging, validation, and translation. USDA FoodData Central is the first adapter. Canadian Nutrient File (CNF) is the second. The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls that core. An instance admin can also start a one-click download or a zip upload from Settings → Nutrition. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer. The generic `nutrition:import` CLI accepts `--source` and can prune across registered sources. CNF download and Settings upload are later work.
+Every source uses the shared import core in `apps/api/src/nutrition/pipeline/`. That core owns the `NutritionImport` lifecycle, grouped catalog writes, advisory locks, staging purge, leftover cleanup, and prune. A source adapter supplies file discovery, staging, validation, and translation. USDA FoodData Central is the first adapter. Canadian Nutrient File (CNF) is the second. The USDA and CNF bulk importers (CLI, BullMQ job, and admin HTTP route) call that core. An instance admin can start a one-click download or a zip upload from Settings → Nutrition for USDA or CNF. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer. The generic `nutrition:import` CLI accepts `--source` and can prune across registered sources.
 
 ## The three layers
 
@@ -243,6 +243,8 @@ A multi-directory import commits each dataset as it succeeds. A later dataset's 
 
 Download the official CNF 2026 ZIP from [open.canada.ca](https://open.canada.ca/data/en/dataset/1b6139bd-ed7e-4043-bc28-ff00e10f3109): [cnf_fcen_all-files-data_2026.zip](https://open.canada.ca/data/dataset/1b6139bd-ed7e-4043-bc28-ff00e10f3109/resource/019f2a90-e3a9-489d-b6e1-f74f4ba1d006/download/cnf_fcen_all-files-data_2026.zip). The CLI never downloads that file. Point `--path` at the ZIP or at an extracted directory. Temporary extracted files are deleted after the import, including on failure.
 
+Settings → Nutrition can download that same official ZIP, or accept a zip upload, when an instance admin starts the job. The worker extracts the zip to a managed temporary directory, runs this importer, and deletes the zip and extracted CSVs when the job finishes, including on failure. Catalog search and `GET /foods` never fetch the official URL.
+
 The published files are UTF-8 with a byte order mark. The loader strips the mark and decodes UTF-8 strictly. Pass `--encoding windows-1252` for a legacy copy. Invalid bytes fail the import. They are not replaced.
 
 CNF 2026 merged refuse, yield, and conversion factors into `Measure_Weight_Conversion.csv`. `Measure_Weight_Conversion` is the weight in grams. The loader stages `Food_Name.csv`, `CNF_Food_Group.csv`, `Nutrient_Name.csv`, `Nutrient_Amount.csv`, `Measure_Weight_Conversion.csv`, `Measure_Type.csv`, and `Measure_Name.csv`. Food source and nutrient source files are provenance lookups and are ignored. Headers are validated against the published files, including `ScientificName` and `Measure_Description_and_Unit_EN`.
@@ -280,3 +282,26 @@ pnpm --filter @vita/api nutrition:import -- prune --source CNF
 ```
 
 When `USDA_IMPORT_ROOT` is set, the CNF path must resolve inside that directory. The same staging purge, `--keep-staging`, and prune rules apply.
+
+### Admin HTTP
+
+The CNF routes use the same `AuthGuard`, `AdminGuard`, and `NutritionImportAuthorizer` checks as USDA. A household member is `403`. No session is `401`.
+
+`USDA_IMPORT_ROOT` must be set for the server-path route. Download and upload do not need `USDA_IMPORT_ROOT`. They write to the same managed temp directory as USDA download and upload.
+
+| Method | Path                                 | Effect                                                                                                            |
+| ------ | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/nutrition/imports/cnf/overview`    | CNF catalog counts, recent CNF `NutritionImport` rows, retained CNF staging, the official dataset, and the batch. |
+| `POST` | `/nutrition/imports/cnf/download`    | Queue the official CNF 2026 download. Body: `{ "dataset": "cnf_2026" }`. The client never supplies a URL.         |
+| `POST` | `/nutrition/imports/cnf/upload`      | Multipart zip upload (`file`, optional `datasetVersion`). Validates size, zip-slip, and CSV layout, then queues.  |
+| `POST` | `/nutrition/imports/cnf`             | Queue an import from a server path. Body: `path`, `datasetVersion`, optional `keepStaging`.                       |
+| `GET`  | `/nutrition/imports/cnf/jobs/:jobId` | Job state, progress, result, and error text.                                                                      |
+| `POST` | `/nutrition/imports/cnf/prune`       | Purge CNF staging. Optional body `{ "importId" }`. Omit it to purge every CNF import that still has staging.      |
+
+The queue name is `nutrition-import`. CNF jobs are `cnf` (server path) and `cnf-acquire` (download or upload). They share the worker concurrency of 1 with USDA. While any nutrition import is waiting or running, a new import returns `409`. The worker checks the user row again, so a demoted or deactivated admin does not finish the import. Admin download, upload, path import, and prune write a Core `ADMIN_ACTION` audit row.
+
+The download worker fetches only this official ZIP, and only after an admin starts the job:
+
+- `https://open.canada.ca/data/dataset/1b6139bd-ed7e-4043-bc28-ff00e10f3109/resource/019f2a90-e3a9-489d-b6e1-f74f4ba1d006/download/cnf_fcen_all-files-data_2026.zip`
+
+That URL redirects to `opencanada.blob.core.windows.net`. The worker follows HTTPS redirects only to `open.canada.ca` or that blob host, and it does not store or log the signed redirect URL. After each download it checks that the zip contains the seven required CSV files. If the archive is incomplete, the worker deletes that file and retries up to 5 times.

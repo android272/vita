@@ -127,6 +127,30 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     startUsdaDownload: unimplemented('startUsdaDownload'),
     uploadUsdaZip: unimplemented('uploadUsdaZip'),
     pruneUsdaStaging: unimplemented('pruneUsdaStaging'),
+    getCnfNutritionOverview: async () => ({
+      catalog: {
+        lastDatasetVersion: null,
+        lastImportedAt: null,
+        foodCount: 0,
+        nutrientCount: 0,
+        portionCount: 0,
+      },
+      history: [],
+      retainedStaging: [],
+      datasets: [
+        {
+          id: 'cnf_2026',
+          label: 'Canadian Nutrient File 2026',
+          datasetVersion: 'Canadian Nutrient File 2026',
+          description: 'CNF',
+        },
+      ],
+      batch: null,
+      queueBusy: false,
+    }),
+    startCnfDownload: unimplemented('startCnfDownload'),
+    uploadCnfZip: unimplemented('uploadCnfZip'),
+    pruneCnfStaging: unimplemented('pruneCnfStaging'),
     setSetting: (key, value: JsonValue) =>
       Promise.resolve({
         key,

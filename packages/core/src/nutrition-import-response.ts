@@ -5,6 +5,7 @@ import {
   NUTRITION_IMPORT_REPORT_SAMPLE_LIMIT,
   NUTRITION_IMPORT_REPORT_UNMAPPED_LIMIT,
   NUTRITION_IMPORT_REPORT_VERSION,
+  CNF_DATASET_IDS,
   USDA_DATASET_IDS,
   USDA_UI_STATUSES,
   isNutritionImportSource,
@@ -17,6 +18,8 @@ import {
   type NutritionImportReportPhase,
   type NutritionImportSummary,
   type NutritionImportUnmappedNutrient,
+  type CnfNutritionOverview,
+  type CnfOfficialDatasetSummary,
   type UsdaActiveBatchStatus,
   type UsdaBatchItemStatus,
   type UsdaCatalogStatus,
@@ -41,6 +44,25 @@ export function parseUsdaOverview(
     retainedStaging: parseHistory(record.retainedStaging, url, status),
     datasets: parseDatasets(record.datasets, url, status),
     batch: record.batch === null ? null : parseBatch(record.batch, url, status),
+  };
+}
+
+export function parseCnfOverview(
+  body: unknown,
+  url: string,
+  status: number,
+): CnfNutritionOverview {
+  const record = requireRecord(body, 'CNF overview', url, status);
+  if (typeof record.queueBusy !== 'boolean') {
+    throw fail('CNF overview queueBusy must be a boolean.', url, status);
+  }
+  return {
+    catalog: parseCatalog(record.catalog, url, status),
+    history: parseHistory(record.history, url, status),
+    retainedStaging: parseHistory(record.retainedStaging, url, status),
+    datasets: parseCnfDatasets(record.datasets, url, status),
+    batch: record.batch === null ? null : parseBatch(record.batch, url, status),
+    queueBusy: record.queueBusy,
   };
 }
 
@@ -469,6 +491,34 @@ function parseDatasets(
     }
     return {
       id: record.id as UsdaDatasetId,
+      label: record.label,
+      datasetVersion: record.datasetVersion,
+      description: record.description,
+    };
+  });
+}
+
+function parseCnfDatasets(
+  value: unknown,
+  url: string,
+  status: number,
+): CnfOfficialDatasetSummary[] {
+  if (!Array.isArray(value)) {
+    throw fail('CNF datasets must be an array.', url, status);
+  }
+  return value.map((entry) => {
+    const record = requireRecord(entry, 'CNF dataset', url, status);
+    if (
+      typeof record.id !== 'string' ||
+      !(CNF_DATASET_IDS as readonly string[]).includes(record.id) ||
+      typeof record.label !== 'string' ||
+      typeof record.datasetVersion !== 'string' ||
+      typeof record.description !== 'string'
+    ) {
+      throw fail('CNF dataset is invalid.', url, status);
+    }
+    return {
+      id: record.id as CnfOfficialDatasetSummary['id'],
       label: record.label,
       datasetVersion: record.datasetVersion,
       description: record.description,

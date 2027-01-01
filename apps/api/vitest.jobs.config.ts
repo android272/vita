@@ -7,6 +7,7 @@ export default defineConfig({
       'test/jobs.e2e-spec.ts',
       'test/event-jobs.e2e-spec.ts',
       'test/usda-import-jobs.e2e-spec.ts',
+      'test/cnf-import-jobs.e2e-spec.ts',
     ],
     fileParallelism: false,
     hookTimeout: 30_000,

@@ -2,7 +2,7 @@
 
 Background work runs in the API process through [BullMQ](https://docs.bullmq.io/) and the Redis service from Docker Compose. PostgreSQL stays the source of truth. Redis only holds the queue.
 
-The USDA import job uses this runner. [nutrition-ingestion.md](nutrition-ingestion.md) is the shared import core and the USDA adapter it calls. A server-path job reads CSV files that are already on the server. An admin download or zip-upload job fetches or unpacks a zip only after that admin action, then calls the same importer. Catalog reads never download nutrition data. Jobs already queued as `usda-fdc` or `usda-fdc-acquire` still run after an upgrade.
+The nutrition import job uses this runner. [nutrition-ingestion.md](nutrition-ingestion.md) is the shared import core and the USDA and CNF adapters it calls. A server-path job reads files that are already on the server. An admin download or zip-upload job fetches or unpacks a zip only after that admin action, then calls the same importer. Catalog reads never download nutrition data. Jobs already queued as `usda-fdc` or `usda-fdc-acquire` still run after an upgrade.
 
 ## Configuration
 
@@ -62,19 +62,19 @@ This job exists so the runner can be tested. It is not a product feature. Produc
 
 Redis must use `maxmemory-policy noeviction`, or it can delete queue data. That is already the Redis default. The Compose Redis service sets it explicitly.
 
-## USDA import
+## Nutrition import
 
-|          |                                                                                                                                                                                   |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Queue    | `nutrition-import`                                                                                                                                                                |
-| Prefix   | `vita`                                                                                                                                                                            |
-| Job name | `usda-fdc` for a server path. `usda-fdc-acquire` for an admin download or zip upload.                                                                                             |
-| Payload  | Path jobs: `path`, `datasetVersion`, `includeBranded`, `keepStaging`, `requestedByUserId`, `activeHouseholdId`. Acquire jobs add `source`, `datasetId`, `workDir`, and `batchId`. |
-| Attempts | 1                                                                                                                                                                                 |
+|          |                                                                                                                                                                                                             |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Queue    | `nutrition-import`                                                                                                                                                                                          |
+| Prefix   | `vita`                                                                                                                                                                                                      |
+| Job name | `usda-fdc` or `cnf` for a server path. `usda-fdc-acquire` or `cnf-acquire` for an admin download or zip upload.                                                                                             |
+| Payload  | Path jobs: `path`, `datasetVersion`, `keepStaging`, `requestedByUserId`, `activeHouseholdId`. USDA path jobs also carry `includeBranded`. Acquire jobs add `source`, `datasetId`, `workDir`, and `batchId`. |
+| Attempts | 1                                                                                                                                                                                                           |
 
-`includeBranded` and `keepStaging` default to false. The worker checks that `requestedByUserId` is still an active instance admin and calls `AuthorizationService` before it reads files. A path job must stay inside `USDA_IMPORT_ROOT`. An acquire job downloads or unpacks inside its managed temp directory, then deletes that directory. Progress is stored on the job. The HTTP route and the result fields are in [nutrition-ingestion.md](nutrition-ingestion.md).
+`includeBranded` and `keepStaging` default to false. The worker checks that `requestedByUserId` is still an active instance admin and calls `AuthorizationService` before it reads files. A path job must stay inside `USDA_IMPORT_ROOT`. An acquire job downloads or unpacks inside its managed temp directory, then deletes that directory. The CNF download follows HTTPS redirects only to `open.canada.ca` or `opencanada.blob.core.windows.net` and does not log the signed redirect URL. Progress is stored on the job. The HTTP route and the result fields are in [nutrition-ingestion.md](nutrition-ingestion.md). USDA and CNF share this queue and the worker concurrency of 1.
 
-Completed and failed USDA import jobs are kept up to 100 each. A failure is logged with the job id and the processor error. The import does not retry, so a failed translation stays on `NutritionImport` for prune instead of being loaded again in the same job.
+Completed and failed nutrition import jobs are kept up to 100 each. A failure is logged with the job id and the processor error. The import does not retry, so a failed translation stays on `NutritionImport` for prune instead of being loaded again in the same job.
 
 ## Event delivery
 
@@ -90,7 +90,7 @@ Inline handlers do not use this queue. They retry 3 times in the process. See [M
 
 `pnpm test` does not need a running Redis. It covers URL parsing, the example processor, health reports, and the startup log when a connection to Redis is refused.
 
-`pnpm test:jobs` needs Redis. It enqueues an echo job and waits for the worker to process it, and it checks that an empty message fails. It also delivers an event job, checks that a retry still applies the effect once, and checks that a disabled module does not run the handler. It runs the USDA import worker against the committed fixture, including a member denial and a path outside `USDA_IMPORT_ROOT`. The USDA job tests also need `DATABASE_URL`.
+`pnpm test:jobs` needs Redis. It enqueues an echo job and waits for the worker to process it, and it checks that an empty message fails. It also delivers an event job, checks that a retry still applies the effect once, and checks that a disabled module does not run the handler. It runs the USDA and CNF import workers against the committed fixtures, including a member denial, a demoted admin, failure cleanup, and a path outside `USDA_IMPORT_ROOT`. The nutrition job tests also need `DATABASE_URL`.
 
 ```bash
 docker compose up -d redis

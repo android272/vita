@@ -11,6 +11,7 @@ import {
   type ConnectionOptions,
   type Job,
 } from 'bullmq';
+import type { NutritionBulkImportResult } from '../nutrition/pipeline/nutrition-import-core.service.js';
 import type { UsdaBulkImportResult } from '../nutrition/usda-bulk-import.service.js';
 import { QUEUE_PREFIX } from './example-job.js';
 import { readRedisConnection } from './redis-config.js';
@@ -18,19 +19,29 @@ import { redisErrorMessage } from './redis-error.js';
 import { toQueueConnection } from './redis-ping.js';
 import { UsdaImportProcessor } from './usda-import.processor.js';
 import {
+  CNF_ACQUIRE_JOB_NAME,
+  CNF_IMPORT_JOB_NAME,
   USDA_ACQUIRE_JOB_NAME,
   USDA_IMPORT_JOB_NAME,
   USDA_IMPORT_QUEUE_NAME,
   UsdaImportJobNotFoundError,
   UsdaImportUnavailableError,
+  parseCnfAcquireJobData,
+  parseCnfImportJobData,
+  parseNutritionQueueImportResult,
   parseUsdaAcquireJobData,
   parseUsdaBulkImportResult,
   parseUsdaImportJobData,
   parseUsdaImportProgress,
+  type CnfAcquireJobData,
+  type CnfImportJobData,
+  type NutritionQueueImportResult,
   type UsdaAcquireJobData,
   type UsdaImportJobData,
   type UsdaQueueJobData,
 } from './usda-import-job.js';
+
+type NutritionQueueResult = UsdaBulkImportResult | NutritionBulkImportResult;
 
 const COMPLETED_JOBS_KEPT = 100;
 const CONNECTION_ERROR_LOG_INTERVAL_MS = 5_000;
@@ -40,7 +51,7 @@ export interface UsdaImportJobStatus {
   jobId: string;
   state: string;
   progress: ReturnType<typeof parseUsdaImportProgress>;
-  result: UsdaBulkImportResult | null;
+  result: UsdaBulkImportResult | NutritionQueueImportResult | null;
   error: string | null;
 }
 
@@ -50,7 +61,7 @@ export interface UsdaListedJob {
   state: string;
   data: UsdaQueueJobData;
   progress: ReturnType<typeof parseUsdaImportProgress>;
-  result: UsdaBulkImportResult | null;
+  result: NutritionQueueImportResult | null;
   error: string | null;
 }
 
@@ -58,8 +69,8 @@ export interface UsdaListedJob {
 export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(UsdaImportQueueService.name);
   private connection: ConnectionOptions | undefined;
-  private queue: Queue<UsdaQueueJobData, UsdaBulkImportResult> | undefined;
-  private worker: Worker<UsdaQueueJobData, UsdaBulkImportResult> | undefined;
+  private queue: Queue<UsdaQueueJobData, NutritionQueueResult> | undefined;
+  private worker: Worker<UsdaQueueJobData, NutritionQueueResult> | undefined;
   private lastConnectionError = '';
   private lastConnectionErrorAt = 0;
 
@@ -71,7 +82,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
       connectionName: 'vita-usda-import',
     });
     this.connection = connection;
-    this.queue = new Queue<UsdaQueueJobData, UsdaBulkImportResult>(
+    this.queue = new Queue<UsdaQueueJobData, NutritionQueueResult>(
       USDA_IMPORT_QUEUE_NAME,
       {
         connection: toQueueConnection(settings, {
@@ -87,7 +98,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
         },
       },
     );
-    this.worker = new Worker<UsdaQueueJobData, UsdaBulkImportResult>(
+    this.worker = new Worker<UsdaQueueJobData, NutritionQueueResult>(
       USDA_IMPORT_QUEUE_NAME,
       async (job) => this.processor.process(job),
       {
@@ -110,7 +121,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
   async enqueue(data: UsdaImportJobData): Promise<string> {
     const payload = parseUsdaImportJobData(data);
     const queue = this.requireQueue();
-    let job: Job<UsdaQueueJobData, UsdaBulkImportResult>;
+    let job: Job<UsdaQueueJobData, NutritionQueueResult>;
     try {
       job = await queue.add(USDA_IMPORT_JOB_NAME, payload);
     } catch (error: unknown) {
@@ -128,7 +139,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
   async enqueueAcquire(data: UsdaAcquireJobData): Promise<string> {
     const payload = parseUsdaAcquireJobData(data);
     const queue = this.requireQueue();
-    let job: Job<UsdaQueueJobData, UsdaBulkImportResult>;
+    let job: Job<UsdaQueueJobData, NutritionQueueResult>;
     try {
       job = await queue.add(USDA_ACQUIRE_JOB_NAME, payload);
     } catch (error: unknown) {
@@ -140,6 +151,42 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
       );
     }
     this.logger.log(`Queued USDA acquire job ${job.id}.`);
+    return job.id;
+  }
+
+  async enqueueCnf(data: CnfImportJobData): Promise<string> {
+    const payload = parseCnfImportJobData(data);
+    const queue = this.requireQueue();
+    let job: Job<UsdaQueueJobData, NutritionQueueResult>;
+    try {
+      job = await queue.add(CNF_IMPORT_JOB_NAME, payload);
+    } catch (error: unknown) {
+      throw new UsdaImportUnavailableError(redisErrorMessage(error));
+    }
+    if (typeof job.id !== 'string' || job.id === '') {
+      throw new UsdaImportUnavailableError(
+        'CNF import job was enqueued without an id.',
+      );
+    }
+    this.logger.log(`Queued CNF import job ${job.id}.`);
+    return job.id;
+  }
+
+  async enqueueCnfAcquire(data: CnfAcquireJobData): Promise<string> {
+    const payload = parseCnfAcquireJobData(data);
+    const queue = this.requireQueue();
+    let job: Job<UsdaQueueJobData, NutritionQueueResult>;
+    try {
+      job = await queue.add(CNF_ACQUIRE_JOB_NAME, payload);
+    } catch (error: unknown) {
+      throw new UsdaImportUnavailableError(redisErrorMessage(error));
+    }
+    if (typeof job.id !== 'string' || job.id === '') {
+      throw new UsdaImportUnavailableError(
+        'CNF import job was enqueued without an id.',
+      );
+    }
+    this.logger.log(`Queued CNF acquire job ${job.id}.`);
     return job.id;
   }
 
@@ -156,7 +203,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
 
   async listJobs(): Promise<UsdaListedJob[]> {
     const queue = this.requireQueue();
-    let jobs: Job<UsdaQueueJobData, UsdaBulkImportResult>[];
+    let jobs: Job<UsdaQueueJobData, NutritionQueueResult>[];
     try {
       jobs = await queue.getJobs(
         [
@@ -185,7 +232,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
 
   async getStatus(jobId: string): Promise<UsdaImportJobStatus> {
     const queue = this.requireQueue();
-    let job: Job<UsdaQueueJobData, UsdaBulkImportResult> | undefined;
+    let job: Job<UsdaQueueJobData, NutritionQueueResult> | undefined;
     try {
       job = await queue.getJob(jobId);
     } catch (error: unknown) {
@@ -195,21 +242,28 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
       throw new UsdaImportJobNotFoundError(jobId);
     }
     const state = await job.getState();
-    let result: UsdaBulkImportResult | null = null;
+    let result: UsdaBulkImportResult | NutritionQueueImportResult | null = null;
     let error: string | null = null;
     if (state === 'completed') {
       try {
-        result = parseUsdaBulkImportResult(job.returnvalue);
+        result = isCnfJobName(job.name)
+          ? parseNutritionQueueImportResult(job.returnvalue)
+          : parseUsdaBulkImportResult(job.returnvalue);
       } catch (parseError: unknown) {
         error =
           parseError instanceof Error
             ? parseError.message
-            : 'USDA import job returned an unexpected result.';
+            : 'Nutrition import job returned an unexpected result.';
       }
     }
     if (state === 'failed') {
       const reason = job.failedReason.trim();
-      error = reason === '' ? 'USDA import failed.' : reason;
+      error =
+        reason === ''
+          ? isCnfJobName(job.name)
+            ? 'CNF import failed.'
+            : 'USDA import failed.'
+          : reason;
     }
     return {
       jobId,
@@ -242,31 +296,55 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async waitForCnfJob(
+    jobId: string,
+    timeoutMs = DEFAULT_WAIT_MS,
+  ): Promise<NutritionQueueImportResult> {
+    const queue = this.requireQueue();
+    const connection = this.requireConnection();
+    const job = await queue.getJob(jobId);
+    if (job === undefined) {
+      throw new UsdaImportJobNotFoundError(jobId);
+    }
+    const events = new QueueEvents(USDA_IMPORT_QUEUE_NAME, {
+      connection,
+      prefix: QUEUE_PREFIX,
+    });
+    try {
+      const result: unknown = await job.waitUntilFinished(events, timeoutMs);
+      return parseNutritionQueueImportResult(result);
+    } finally {
+      await events.close();
+    }
+  }
+
   private async toListedJob(
-    job: Job<UsdaQueueJobData, UsdaBulkImportResult>,
+    job: Job<UsdaQueueJobData, NutritionQueueResult>,
   ): Promise<UsdaListedJob> {
     const jobId = job.id ?? '';
     const state = await job.getState();
-    let result: UsdaBulkImportResult | null = null;
+    let result: NutritionQueueImportResult | null = null;
     let error: string | null = null;
     if (state === 'completed') {
       try {
-        result = parseUsdaBulkImportResult(job.returnvalue);
+        result = parseNutritionQueueImportResult(job.returnvalue);
       } catch (parseError: unknown) {
         error =
           parseError instanceof Error
             ? parseError.message
-            : 'USDA import job returned an unexpected result.';
+            : 'Nutrition import job returned an unexpected result.';
       }
     }
     if (state === 'failed') {
       const reason = job.failedReason.trim();
-      error = reason === '' ? 'USDA import failed.' : reason;
+      error =
+        reason === ''
+          ? isCnfJobName(job.name)
+            ? 'CNF import failed.'
+            : 'USDA import failed.'
+          : reason;
     }
-    const data =
-      job.name === USDA_ACQUIRE_JOB_NAME
-        ? parseUsdaAcquireJobData(job.data)
-        : parseUsdaImportJobData(job.data);
+    const data = parseListedJobData(job.name, job.data);
     return {
       jobId,
       name: job.name,
@@ -278,7 +356,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private requireQueue(): Queue<UsdaQueueJobData, UsdaBulkImportResult> {
+  private requireQueue(): Queue<UsdaQueueJobData, NutritionQueueResult> {
     if (this.queue === undefined) {
       throw new UsdaImportUnavailableError(
         'USDA import job runner is not started.',
@@ -348,4 +426,21 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
       this.logger.error(redisErrorMessage(error));
     }
   }
+}
+
+function isCnfJobName(name: string): boolean {
+  return name === CNF_IMPORT_JOB_NAME || name === CNF_ACQUIRE_JOB_NAME;
+}
+
+function parseListedJobData(name: string, data: unknown): UsdaQueueJobData {
+  if (name === USDA_ACQUIRE_JOB_NAME) {
+    return parseUsdaAcquireJobData(data);
+  }
+  if (name === CNF_ACQUIRE_JOB_NAME) {
+    return parseCnfAcquireJobData(data);
+  }
+  if (name === CNF_IMPORT_JOB_NAME) {
+    return parseCnfImportJobData(data);
+  }
+  return parseUsdaImportJobData(data);
 }

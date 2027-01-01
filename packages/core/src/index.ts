@@ -204,6 +204,8 @@ export type {
   NutritionDataSourcesResponse,
   NutritionImportReport,
   NutritionImportSummary,
+  CnfDatasetId,
+  CnfNutritionOverview,
   UsdaDatasetId,
   UsdaNutritionOverview,
   UsdaQueuedBatch,

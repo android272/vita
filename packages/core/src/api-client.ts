@@ -63,6 +63,7 @@ import type {
   FoodLogUpdateInput,
   FoodLogWriteInput,
   NutritionDataSourcesResponse,
+  CnfNutritionOverview,
   UsdaDatasetId,
   UsdaNutritionOverview,
   UsdaPruneSummary,
@@ -80,6 +81,7 @@ import { normalizeApiBaseUrl } from './api-base-url.js';
 import { ApiClientError, isAbortError } from './api-error.js';
 import { parseAuditHistory, parseAuditNavigation } from './audit-response.js';
 import {
+  parseCnfOverview,
   parseUsdaOverview,
   parseUsdaPrune,
   parseUsdaQueuedBatch,
@@ -558,6 +560,21 @@ export interface ApiClient {
   ): Promise<UsdaQueuedBatch>;
   /** `POST /nutrition/imports/usda/prune`. */
   pruneUsdaStaging(
+    importId?: string,
+    signal?: AbortSignal,
+  ): Promise<UsdaPruneSummary>;
+  /** `GET /nutrition/imports/cnf/overview`. Instance admin only. */
+  getCnfNutritionOverview(signal?: AbortSignal): Promise<CnfNutritionOverview>;
+  /** `POST /nutrition/imports/cnf/download`. Queues the official CNF 2026 ZIP. */
+  startCnfDownload(signal?: AbortSignal): Promise<UsdaQueuedBatch>;
+  /** `POST /nutrition/imports/cnf/upload`. Offline zip fallback. */
+  uploadCnfZip(
+    file: Blob,
+    datasetVersion?: string,
+    signal?: AbortSignal,
+  ): Promise<UsdaQueuedBatch>;
+  /** `POST /nutrition/imports/cnf/prune`. */
+  pruneCnfStaging(
     importId?: string,
     signal?: AbortSignal,
   ): Promise<UsdaPruneSummary>;
@@ -1437,6 +1454,97 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
         fetchImpl,
         url,
         'POST /nutrition/imports/usda/prune',
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify(importId === undefined ? {} : { importId }),
+          signal,
+        },
+      );
+      return parseUsdaPrune(loaded.body, url, loaded.status);
+    },
+
+    async getCnfNutritionOverview(
+      signal?: AbortSignal,
+    ): Promise<CnfNutritionOverview> {
+      const url = `${baseUrl}/nutrition/imports/cnf/overview`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'GET /nutrition/imports/cnf/overview',
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseCnfOverview(loaded.body, url, loaded.status);
+    },
+
+    async startCnfDownload(signal?: AbortSignal): Promise<UsdaQueuedBatch> {
+      const url = `${baseUrl}/nutrition/imports/cnf/download`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/imports/cnf/download',
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ dataset: 'cnf_2026' }),
+          signal,
+        },
+      );
+      return parseUsdaQueuedBatch(loaded.body, url, loaded.status);
+    },
+
+    async uploadCnfZip(
+      file: Blob,
+      datasetVersion?: string,
+      signal?: AbortSignal,
+    ): Promise<UsdaQueuedBatch> {
+      const url = `${baseUrl}/nutrition/imports/cnf/upload`;
+      const body = new FormData();
+      body.append('file', file);
+      if (datasetVersion !== undefined && datasetVersion.trim() !== '') {
+        body.append('datasetVersion', datasetVersion.trim());
+      }
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/imports/cnf/upload',
+        {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          body,
+          signal,
+        },
+      );
+      return parseUsdaQueuedBatch(loaded.body, url, loaded.status);
+    },
+
+    async pruneCnfStaging(
+      importId?: string,
+      signal?: AbortSignal,
+    ): Promise<UsdaPruneSummary> {
+      const url = `${baseUrl}/nutrition/imports/cnf/prune`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/imports/cnf/prune',
         {
           method: 'POST',
           headers: {
