@@ -16,6 +16,7 @@ import type { NutritionImportProgress } from './pipeline/nutrition-import-core.s
 
 const USAGE = `Usage:
   usda-import import --path <directory> --dataset-version <label> [--include-branded] [--keep-staging]
+  usda-import resume --import <uuid> --path <file-or-directory>
   usda-import prune [--import <uuid>]
   usda-import report --import <uuid>
 
@@ -34,6 +35,11 @@ export type UsdaImportCli =
       datasetVersion: string;
       includeBranded: boolean;
       keepStaging: boolean;
+    }
+  | {
+      command: 'resume';
+      path: string;
+      importId: string;
     }
   | {
       command: 'prune';
@@ -57,7 +63,12 @@ export function parseUsdaImportCli(argv: readonly string[]): UsdaImportCli {
     throw new UsdaImportCliError(USAGE.trimEnd());
   }
   const command = args[0];
-  if (command !== 'import' && command !== 'prune' && command !== 'report') {
+  if (
+    command !== 'import' &&
+    command !== 'resume' &&
+    command !== 'prune' &&
+    command !== 'report'
+  ) {
     throw new UsdaImportCliError(
       `Unknown USDA command "${command}".\n${USAGE.trimEnd()}`,
     );
@@ -69,6 +80,18 @@ export function parseUsdaImportCli(argv: readonly string[]): UsdaImportCli {
       throw new UsdaImportCliError('USDA report requires --import <uuid>.');
     }
     return { command: 'report', importId: flags.import };
+  }
+  if (command === 'resume') {
+    rejectUnexpected(flags, ['import', 'path']);
+    if (flags.import === undefined || flags.import.trim() === '') {
+      throw new UsdaImportCliError('USDA resume requires --import <uuid>.');
+    }
+    if (flags.path === undefined || flags.path.trim() === '') {
+      throw new UsdaImportCliError(
+        'USDA resume requires --path <file-or-directory>.',
+      );
+    }
+    return { command: 'resume', path: flags.path, importId: flags.import };
   }
   if (command === 'prune') {
     rejectUnexpected(flags, ['import']);
@@ -126,6 +149,27 @@ async function main(): Promise<void> {
     const imports = app.get(UsdaBulkImportService);
     if (command.command === 'prune') {
       const result = await imports.pruneStaging(command.importId ?? undefined);
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      return;
+    }
+    if (command.command === 'resume') {
+      const result = await app.get(NutritionImportCoreService).resumeFromPath(
+        {
+          importId: command.importId,
+          path: command.path,
+          source: 'USDA_FDC',
+        },
+        {
+          onProgress: (progress: NutritionImportProgress) => {
+            const counters = formatNutritionProgressCounters(progress);
+            const line =
+              counters === null
+                ? `${progress.stageLabel} · ${progress.progressPercent}%`
+                : `${progress.stageLabel} · ${progress.progressPercent}% · ${counters}`;
+            process.stderr.write(`${line}\n`);
+          },
+        },
+      );
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       return;
     }

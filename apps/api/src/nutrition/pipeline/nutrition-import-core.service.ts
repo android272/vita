@@ -18,6 +18,22 @@ import {
 } from '../nutrition-write.js';
 import type { PlannedNutrient } from '../catalog-plan.js';
 import {
+  checkpointWriteData,
+  emptyCheckpointCounts,
+  fingerprintInputFiles,
+  fingerprintsMatch,
+  listAdapterInputFiles,
+  missingFingerprintNames,
+  optionsMatch,
+  readCheckpointCounts,
+  readCheckpointFiles,
+  readCheckpointOptions,
+  type NutritionImportCheckpointCounts,
+  type NutritionImportCheckpointPhase,
+  type NutritionImportFileFingerprint,
+} from './nutrition-import-checkpoint.js';
+import {
+  tryWithNutritionImportRunLock,
   tryWithNutritionStagingLoadLock,
   withNutritionImportRunLock,
   withNutritionStagingLoadLock,
@@ -63,6 +79,10 @@ export interface NutritionImportRecord {
   portionCount: number | null;
   stagingRowCount: number | null;
   report: NutritionImportReport | null;
+  resumable: boolean;
+  checkpointPhase: string | null;
+  checkpointOrdinal: number | null;
+  resumeExpiresAt: Date | null;
 }
 
 export interface NutritionTranslationResult {
@@ -84,6 +104,13 @@ export interface NutritionImportRequest {
   keepStaging: boolean;
   options?: NutritionSourceOptions;
   acquireDurations?: NutritionAcquireDurations;
+}
+
+export interface NutritionImportResumeRequest {
+  importId: string;
+  path: string;
+  source?: NutritionImportSource;
+  options?: NutritionSourceOptions;
 }
 
 export interface NutritionImportProgress {
@@ -155,6 +182,14 @@ interface ProgressState {
   lastPercent: number;
 }
 
+interface CheckpointSession {
+  importId: string;
+  files: NutritionImportFileFingerprint[];
+  options: NutritionSourceOptions;
+  skipFoods: number;
+  counts: NutritionImportCheckpointCounts;
+}
+
 /**
  * Source-agnostic nutrition import lifecycle.
  * Staging, file layout, and translation stay on the source adapter.
@@ -215,6 +250,41 @@ export class NutritionImportCoreService {
     return withNutritionImportRunLock(() =>
       this.importFromPathUnlocked(request, hooks),
     );
+  }
+
+  async resumeFromPath(
+    request: NutritionImportResumeRequest,
+    hooks: ImportHooks = {},
+  ): Promise<NutritionBulkImportResult> {
+    return withNutritionImportRunLock(() =>
+      this.resumeFromPathUnlocked(request, hooks),
+    );
+  }
+
+  /**
+   * Mark interrupted imports failed when their locks are free.
+   * A run that still holds the shared import lock is left alone.
+   */
+  async recoverInterruptedImports(): Promise<void> {
+    await tryWithNutritionImportRunLock(async () => {
+      await this.recoverInterruptedImportsUnlocked();
+    });
+  }
+
+  async resumeAcquireDatasetId(importId: string): Promise<string | null> {
+    const id = readNutritionImportId(importId);
+    const existing = await this.prisma.nutritionImport.findUnique({
+      where: { id },
+    });
+    if (existing === null) {
+      throw new NutritionImportNotFoundError(id);
+    }
+    const options = readCheckpointOptions(existing.checkpointOptions);
+    return typeof options.acquireDatasetId === 'string' &&
+      (options.acquireDatasetId === 'foundation' ||
+        options.acquireDatasetId === 'sr_legacy')
+      ? options.acquireDatasetId
+      : null;
   }
 
   async pruneStaging(input: {
@@ -334,6 +404,7 @@ export class NutritionImportCoreService {
     importId: string,
     options: NutritionSourceOptions,
     builder?: NutritionImportReportBuilder,
+    checkpoint?: CheckpointSession,
   ): Promise<NutritionTranslationResult> {
     const id = readNutritionImportId(importId);
     const existing = await this.prisma.nutritionImport.findUnique({
@@ -366,6 +437,7 @@ export class NutritionImportCoreService {
           options,
           undefined,
           report,
+          checkpoint,
         );
       }
       const staging = await adapter.readStaging(this.prisma, id);
@@ -384,7 +456,7 @@ export class NutritionImportCoreService {
       await saveReport(this.prisma, id, report.snapshot());
 
       const writeStarted = Date.now();
-      await this.writePlan(adapter, plan, report, id);
+      await this.writePlan(adapter, plan, report, id, checkpoint);
       report.setDuration('writingMs', Date.now() - writeStarted);
       const counts = countPlan(plan);
       const saved = await this.prisma.nutritionImport.update({
@@ -431,6 +503,7 @@ export class NutritionImportCoreService {
     },
     report?: NutritionImportReportBuilder,
     importId?: string,
+    checkpoint?: CheckpointSession,
   ): Promise<void> {
     const existingNutrientCodes =
       report === undefined
@@ -455,7 +528,10 @@ export class NutritionImportCoreService {
         await saveReport(this.prisma, importId, report.snapshot());
       }
     }
-    for (const foods of catalogFoodGroups(plan.foods)) {
+    const skipFoods = checkpoint?.skipFoods ?? 0;
+    const remaining = plan.foods.slice(skipFoods);
+    let written = skipFoods;
+    for (const foods of catalogFoodGroups(remaining)) {
       const existingFoods =
         report === undefined
           ? new Set<string>()
@@ -464,6 +540,17 @@ export class NutritionImportCoreService {
               adapter.catalogSource,
               foods.map((food) => food.sourceId),
             );
+      written += foods.length;
+      if (checkpoint !== undefined) {
+        checkpoint.counts = {
+          foodCount: written,
+          nutrientCount: plan.nutrients.length,
+          portionCount:
+            checkpoint.counts.portionCount +
+            foods.reduce((total, food) => total + food.portions.length, 0),
+          processedRows: written,
+        };
+      }
       await this.prisma.$transaction(
         async (tx) => {
           await writeCatalogFoodGroup(
@@ -472,26 +559,43 @@ export class NutritionImportCoreService {
             foods,
             nutrientIds,
           );
+          if (report !== undefined) {
+            for (const food of foods) {
+              const updated = existingFoods.has(food.sourceId);
+              if (updated) {
+                report.addUpdated('foods', 1);
+                report.addUpdated('foodNutrients', food.nutrients.length);
+                report.addUpdated('portions', food.portions.length);
+              } else {
+                report.addImported('foods', 1);
+                report.addImported('foodNutrients', food.nutrients.length);
+                report.addImported('portions', food.portions.length);
+              }
+            }
+          }
+          if (importId !== undefined) {
+            await tx.nutritionImport.update({
+              where: { id: importId },
+              data: {
+                ...(report === undefined
+                  ? {}
+                  : { report: asJson(report.snapshot()) }),
+                ...(checkpoint === undefined
+                  ? {}
+                  : checkpointWriteData({
+                      phase: 'writing',
+                      file: null,
+                      ordinal: written,
+                      counts: checkpoint.counts,
+                      options: checkpoint.options,
+                      files: checkpoint.files,
+                    })),
+              },
+            });
+          }
         },
         { timeout: TRANSLATION_TIMEOUT_MS },
       );
-      if (report !== undefined) {
-        for (const food of foods) {
-          const updated = existingFoods.has(food.sourceId);
-          if (updated) {
-            report.addUpdated('foods', 1);
-            report.addUpdated('foodNutrients', food.nutrients.length);
-            report.addUpdated('portions', food.portions.length);
-          } else {
-            report.addImported('foods', 1);
-            report.addImported('foodNutrients', food.nutrients.length);
-            report.addImported('portions', food.portions.length);
-          }
-        }
-        if (importId !== undefined) {
-          await saveReport(this.prisma, importId, report.snapshot());
-        }
-      }
     }
   }
 
@@ -510,13 +614,15 @@ export class NutritionImportCoreService {
       state: ProgressState;
     },
     report?: NutritionImportReportBuilder,
+    checkpoint?: CheckpointSession,
   ): Promise<NutritionTranslationResult> {
     const builder = report ?? new NutritionImportReportBuilder();
     const validateStarted = Date.now();
     if (adapter.validateStaging !== undefined) {
       await adapter.validateStaging(this.prisma, importId, options);
     }
-    if (adapter.inspectStoredStaging !== undefined) {
+    const resumeWrite = (checkpoint?.skipFoods ?? 0) > 0;
+    if (adapter.inspectStoredStaging !== undefined && !resumeWrite) {
       builder.applyInspection(
         await adapter.inspectStoredStaging(this.prisma, importId, options),
       );
@@ -583,9 +689,9 @@ export class NutritionImportCoreService {
     await saveReport(this.prisma, importId, builder.snapshot());
 
     const writePlans = new Map<string, PlannedNutrient>();
-    let writtenFoods = 0;
+    let writtenFoods = checkpoint?.skipFoods ?? 0;
     for (
-      let offset = 0;
+      let offset = writtenFoods;
       offset < foodCountTotal;
       offset += CATALOG_FOOD_GROUP
     ) {
@@ -602,6 +708,18 @@ export class NutritionImportCoreService {
           adapter.catalogSource,
           foods.map((food) => food.sourceId),
         );
+        writtenFoods += foods.length;
+        const counts: NutritionImportCheckpointCounts = {
+          foodCount: writtenFoods,
+          nutrientCount: nutrients.length,
+          portionCount:
+            (checkpoint?.counts.portionCount ?? 0) +
+            foods.reduce((total, food) => total + food.portions.length, 0),
+          processedRows: writtenFoods,
+        };
+        if (checkpoint !== undefined) {
+          checkpoint.counts = counts;
+        }
         await this.prisma.$transaction(
           async (tx) => {
             await writeCatalogFoodGroup(
@@ -610,24 +728,38 @@ export class NutritionImportCoreService {
               foods,
               nutrientIds,
             );
+            for (const food of foods) {
+              const updated = existingFoods.has(food.sourceId);
+              if (updated) {
+                builder.addUpdated('foods', 1);
+                builder.addUpdated('foodNutrients', food.nutrients.length);
+                builder.addUpdated('portions', food.portions.length);
+              } else {
+                builder.addImported('foods', 1);
+                builder.addImported('foodNutrients', food.nutrients.length);
+                builder.addImported('portions', food.portions.length);
+              }
+            }
+            await tx.nutritionImport.update({
+              where: { id: importId },
+              data: {
+                report: asJson(builder.snapshot()),
+                ...(checkpoint === undefined
+                  ? {}
+                  : checkpointWriteData({
+                      phase: 'writing',
+                      file: null,
+                      ordinal: writtenFoods,
+                      counts,
+                      options: checkpoint.options,
+                      files: checkpoint.files,
+                    })),
+              },
+            });
           },
           { timeout: TRANSLATION_TIMEOUT_MS },
         );
-        for (const food of foods) {
-          const updated = existingFoods.has(food.sourceId);
-          if (updated) {
-            builder.addUpdated('foods', 1);
-            builder.addUpdated('foodNutrients', food.nutrients.length);
-            builder.addUpdated('portions', food.portions.length);
-          } else {
-            builder.addImported('foods', 1);
-            builder.addImported('foodNutrients', food.nutrients.length);
-            builder.addImported('portions', food.portions.length);
-          }
-        }
-        await saveReport(this.prisma, importId, builder.snapshot());
       }
-      writtenFoods += plan.foods.length;
       if (progress !== undefined) {
         await this.report(
           importProgress({
@@ -677,8 +809,13 @@ export class NutritionImportCoreService {
     const adapter = this.registry.get(request.source);
     const datasetVersion = readDatasetVersion(request.datasetVersion);
     const keepStaging = request.keepStaging === true;
-    const options = request.options ?? {};
+    const options = {
+      ...(request.options ?? {}),
+      keepStaging,
+    };
     const directories = await adapter.discoverDirectories(request.path);
+    await this.recoverInterruptedImportsUnlocked();
+    await this.supersedeOlderImports(adapter.importSource);
     await this.purgeLeftoverStaging(adapter);
     this.logger.log(
       `Found ${directories.length} ${adapter.displayName} dataset director${directories.length === 1 ? 'y' : 'ies'} in ${request.path}.`,
@@ -782,6 +919,7 @@ export class NutritionImportCoreService {
     hooks: ImportHooks;
     acquireDurations?: NutritionAcquireDurations;
     progressState: ProgressState;
+    resumeImportId?: string;
   }): Promise<
     NutritionDatasetImportResult | { skipped: true; reason: string }
   > {
@@ -850,6 +988,11 @@ export class NutritionImportCoreService {
     builder.applyInspection(
       input.adapter.inspectPrepared(files, prepared.files, input.options),
     );
+    const fingerprints = await this.fingerprintDirectory(
+      input.adapter,
+      input.directory,
+      input.options,
+    );
 
     let staged;
     try {
@@ -864,7 +1007,15 @@ export class NutritionImportCoreService {
         true,
       );
     } catch (error: unknown) {
-      if (error instanceof NutritionImportRunError) {
+      if (error instanceof NutritionImportRunError && error.importId !== null) {
+        await this.saveCheckpoint(error.importId, {
+          phase: 'staging',
+          file: null,
+          ordinal: 0,
+          counts: emptyCheckpointCounts(),
+          options: input.options,
+          files: fingerprints,
+        });
         throw error;
       }
       builder.markFailed('staging');
@@ -882,6 +1033,14 @@ export class NutritionImportCoreService {
     this.logger.log(
       `Staged ${input.adapter.displayName} import ${staged.id} from ${input.directory}.`,
     );
+    await this.saveCheckpoint(staged.id, {
+      phase: 'writing',
+      file: null,
+      ordinal: 0,
+      counts: emptyCheckpointCounts(),
+      options: input.options,
+      files: fingerprints,
+    });
     await this.report(
       importProgress({
         phase: 'stage',
@@ -908,6 +1067,13 @@ export class NutritionImportCoreService {
         staged.id,
         input.options,
         builder,
+        {
+          importId: staged.id,
+          files: fingerprints,
+          options: input.options,
+          skipFoods: 0,
+          counts: emptyCheckpointCounts(),
+        },
       );
       this.logger.log(
         `Translated ${input.adapter.displayName} import ${staged.id}: ${translated.foodCount} foods, ${translated.nutrientCount} nutrients, ${translated.portionCount} portions.`,
@@ -1050,6 +1216,7 @@ export class NutritionImportCoreService {
     hooks: ImportHooks;
     acquireDurations?: NutritionAcquireDurations;
     progressState: ProgressState;
+    resumeImportId?: string;
   }): Promise<
     NutritionDatasetImportResult | { skipped: true; reason: string }
   > {
@@ -1090,6 +1257,11 @@ export class NutritionImportCoreService {
     if (isSkippedDataset(inspected)) {
       return { skipped: true, reason: inspected.reason };
     }
+    const fingerprints = await this.fingerprintDirectory(
+      input.adapter,
+      input.directory,
+      input.options,
+    );
     await this.report(
       importProgress({
         phase: 'read',
@@ -1107,6 +1279,7 @@ export class NutritionImportCoreService {
         input,
         inspected.meta ?? {},
         builder,
+        fingerprints,
       );
     }
     if (input.adapter.stageFromDirectory === undefined) {
@@ -1123,6 +1296,14 @@ export class NutritionImportCoreService {
         translationStatus: 'LOADING',
         keepStaging: input.keepStaging,
         report: asJson(builder.snapshot()),
+        ...checkpointWriteData({
+          phase: 'staging',
+          file: null,
+          ordinal: 0,
+          counts: emptyCheckpointCounts(),
+          options: input.options,
+          files: fingerprints,
+        }),
       },
     });
     const stagingStarted = Date.now();
@@ -1188,12 +1369,28 @@ export class NutritionImportCoreService {
         builder.snapshot(),
         input.keepStaging,
       );
+      await this.saveCheckpoint(created.id, {
+        phase: 'staging',
+        file: null,
+        ordinal: 0,
+        counts: emptyCheckpointCounts(),
+        options: input.options,
+        files: fingerprints,
+      });
       throw wrapRunError(error, created.id, builder.snapshot());
     }
 
     this.logger.log(
       `Staged ${input.adapter.displayName} import ${created.id} from ${input.directory}.`,
     );
+    await this.saveCheckpoint(created.id, {
+      phase: 'writing',
+      file: null,
+      ordinal: 0,
+      counts: emptyCheckpointCounts(),
+      options: input.options,
+      files: fingerprints,
+    });
     try {
       await this.report(
         importProgress({
@@ -1217,6 +1414,13 @@ export class NutritionImportCoreService {
           state: input.progressState,
         },
         builder,
+        {
+          importId: created.id,
+          files: fingerprints,
+          options: input.options,
+          skipFoods: 0,
+          counts: emptyCheckpointCounts(),
+        },
       );
       return await this.finishDirectoryImport(
         input,
@@ -1263,9 +1467,12 @@ export class NutritionImportCoreService {
       datasetCount: number;
       hooks: ImportHooks;
       progressState: ProgressState;
+      resumeImportId?: string;
     },
     meta: Readonly<Record<string, string | number | boolean | null>>,
     builder = new NutritionImportReportBuilder(),
+    fingerprints: NutritionImportFileFingerprint[] = [],
+    skipRows = 0,
   ): Promise<NutritionDatasetImportResult> {
     if (
       input.adapter.streamIndependentBatches === undefined ||
@@ -1276,18 +1483,45 @@ export class NutritionImportCoreService {
         `${input.adapter.displayName} cannot stream independent records.`,
       );
     }
-    const created = await this.prisma.nutritionImport.create({
-      data: {
-        source: input.adapter.importSource,
-        datasetVersion: input.datasetVersion,
-        loadedAt: new Date(),
-        translationStatus: 'LOADING',
-        keepStaging: input.keepStaging,
-      },
-    });
+    const created =
+      input.resumeImportId === undefined
+        ? await this.prisma.nutritionImport.create({
+            data: {
+              source: input.adapter.importSource,
+              datasetVersion: input.datasetVersion,
+              loadedAt: new Date(),
+              translationStatus: 'LOADING',
+              keepStaging: input.keepStaging,
+              ...checkpointWriteData({
+                phase: 'writing',
+                file: null,
+                ordinal: 0,
+                counts: emptyCheckpointCounts(),
+                options: input.options,
+                files: fingerprints,
+              }),
+            },
+          })
+        : await this.prisma.nutritionImport.update({
+            where: { id: input.resumeImportId },
+            data: {
+              translationStatus: 'LOADING',
+              errorMessage: null,
+              errorDetails: null,
+            },
+          });
     let foodCount = 0;
     let nutrientCount = 0;
     let portionCount = 0;
+    if (skipRows > 0) {
+      const stored = await this.prisma.nutritionImport.findUnique({
+        where: { id: created.id },
+      });
+      const counts = readCheckpointCounts(stored?.checkpointCounts ?? null);
+      foodCount = counts.foodCount;
+      nutrientCount = counts.nutrientCount;
+      portionCount = counts.portionCount;
+    }
     const nutrientIds = new Map<string, string>();
     try {
       await withNutritionStagingLoadLock(created.id, async () => {
@@ -1295,6 +1529,9 @@ export class NutritionImportCoreService {
           input.directory,
           input.options,
         )) {
+          if (batch.counters.processedRows <= skipRows) {
+            continue;
+          }
           await input.adapter.stageIndependentBatch!(
             this.prisma,
             created.id,
@@ -1322,6 +1559,12 @@ export class NutritionImportCoreService {
             nutrientIds.set(code, id);
           }
           for (const foods of catalogFoodGroups(plan.foods)) {
+            foodCount += foods.length;
+            portionCount += foods.reduce(
+              (total, food) => total + food.portions.length,
+              0,
+            );
+            nutrientCount = nutrientIds.size;
             await this.prisma.$transaction(
               async (tx) => {
                 await writeCatalogFoodGroup(
@@ -1330,16 +1573,27 @@ export class NutritionImportCoreService {
                   foods,
                   nutrientIds,
                 );
+                await tx.nutritionImport.update({
+                  where: { id: created.id },
+                  data: checkpointWriteData({
+                    phase: 'writing',
+                    file: null,
+                    ordinal: batch.counters.processedRows,
+                    counts: {
+                      foodCount,
+                      nutrientCount,
+                      portionCount,
+                      processedRows: batch.counters.processedRows,
+                    },
+                    options: input.options,
+                    files: fingerprints,
+                  }),
+                });
               },
               { timeout: TRANSLATION_TIMEOUT_MS },
             );
           }
-          foodCount += plan.foods.length;
           nutrientCount = nutrientIds.size;
-          portionCount += plan.foods.reduce(
-            (total, food) => total + food.portions.length,
-            0,
-          );
           if (!input.keepStaging) {
             await input.adapter.deleteIndependentBatch?.(
               this.prisma,
@@ -1602,7 +1856,10 @@ export class NutritionImportCoreService {
           ) {
             return false;
           }
-          const rowsDeleted = await adapter.deleteStaging(this.prisma, row.id);
+          const keepStaging = current.keepStaging === true;
+          const rowsDeleted = keepStaging
+            ? 0
+            : await adapter.deleteStaging(this.prisma, row.id);
           const purgedAt = new Date();
           const interrupted = `${adapter.displayName} staging load was interrupted before it finished.`;
           const report = incompleteReportFrom(readStoredReport(current.report));
@@ -1612,9 +1869,13 @@ export class NutritionImportCoreService {
               translationStatus: 'FAILED',
               errorMessage: interrupted,
               errorDetails: interrupted,
-              stagingPurgedAt: purgedAt,
-              stagingRowCount: rowsDeleted,
               report: asJson(report),
+              ...(keepStaging
+                ? {}
+                : {
+                    stagingPurgedAt: purgedAt,
+                    stagingRowCount: rowsDeleted,
+                  }),
             },
           });
           this.logger.log(
@@ -1706,6 +1967,445 @@ export class NutritionImportCoreService {
     };
   }
 
+  private async resumeFromPathUnlocked(
+    request: NutritionImportResumeRequest,
+    hooks: ImportHooks,
+  ): Promise<NutritionBulkImportResult> {
+    await this.recoverInterruptedImportsUnlocked();
+    const id = readNutritionImportId(request.importId);
+    const existing = await this.prisma.nutritionImport.findUnique({
+      where: { id },
+    });
+    if (existing === null) {
+      throw new NutritionImportNotFoundError(id);
+    }
+    if (request.source !== undefined && existing.source !== request.source) {
+      throw new NutritionIngestionError(
+        `Nutrition import ${id} is ${existing.source}. This resume command continues ${request.source} imports.`,
+      );
+    }
+    this.assertResumable(existing);
+    const adapter = this.registry.get(existing.source);
+    const storedFiles = readCheckpointFiles(existing.checkpointFiles);
+    const storedOptions = readCheckpointOptions(existing.checkpointOptions);
+    if (
+      request.options !== undefined &&
+      !optionsMatch(storedOptions, request.options)
+    ) {
+      throw new NutritionIngestionError(
+        `Nutrition import ${id} was started with different options. The checkpoint was left unchanged.`,
+      );
+    }
+    const directories = await adapter.discoverDirectories(request.path);
+    const matched = await this.matchResumeDirectory(
+      adapter,
+      directories,
+      storedFiles,
+      storedOptions,
+    );
+    const keepStaging = existing.keepStaging === true;
+    const skipFoods = existing.checkpointOrdinal ?? 0;
+    const counts = readCheckpointCounts(existing.checkpointCounts);
+    const builder = restoreBuilder(existing.report);
+    builder.markIncomplete();
+    const progressState: ProgressState = { lastPercent: 0 };
+    await this.report(
+      importProgress({
+        phase: 'read',
+        datasetIndex: 1,
+        datasetCount: 1,
+        importId: id,
+      }),
+      hooks,
+      progressState,
+    );
+
+    if (adapter.importMode === 'independent') {
+      const resumed = await this.importIndependentDirectory(
+        {
+          adapter,
+          directory: matched,
+          datasetVersion: existing.datasetVersion,
+          keepStaging,
+          options: storedOptions,
+          datasetIndex: 1,
+          datasetCount: 1,
+          hooks,
+          progressState,
+          resumeImportId: id,
+        },
+        {},
+        builder,
+        storedFiles,
+        skipFoods,
+      );
+      return { datasets: [resumed], skippedDirectories: [] };
+    }
+
+    await this.prepareResumeStaging({
+      adapter,
+      importId: id,
+      directory: matched,
+      options: storedOptions,
+      keepStaging,
+      existing,
+      builder,
+    });
+    await this.report(
+      importProgress({
+        phase: 'translate',
+        datasetIndex: 1,
+        datasetCount: 1,
+        importId: id,
+        previousPercent: progressState.lastPercent,
+      }),
+      hooks,
+      progressState,
+    );
+    const checkpoint: CheckpointSession = {
+      importId: id,
+      files: storedFiles,
+      options: storedOptions,
+      skipFoods,
+      counts,
+    };
+    try {
+      const translated =
+        adapter.importMode === 'relational' &&
+        adapter.readStagingGroup !== undefined
+          ? await this.translateRelationalUnlocked(
+              id,
+              adapter,
+              storedOptions,
+              {
+                datasetIndex: 1,
+                datasetCount: 1,
+                hooks,
+                state: progressState,
+              },
+              builder,
+              checkpoint,
+            )
+          : await this.translateImportUnlocked(
+              id,
+              storedOptions,
+              builder,
+              checkpoint,
+            );
+      const finished = await this.finishDirectoryImport(
+        {
+          adapter,
+          directory: matched,
+          keepStaging,
+          datasetIndex: 1,
+          datasetCount: 1,
+          hooks,
+          progressState,
+        },
+        id,
+        translated,
+        {},
+        builder,
+      );
+      return { datasets: [finished], skippedDirectories: [] };
+    } catch (error: unknown) {
+      const failure = adapter.classifyFailure(error);
+      if (failure !== null) {
+        builder.addFailure(failure);
+      }
+      builder.markFailed(
+        builder.snapshot().durations.validatingMs === null
+          ? 'validating'
+          : 'writing',
+      );
+      await markFailed(
+        this.prisma,
+        id,
+        adapter.displayName,
+        error,
+        builder.snapshot(),
+      );
+      if (!keepStaging) {
+        await this.purgeFailedImport(id, adapter.displayName);
+      }
+      await saveReport(this.prisma, id, builder.snapshot());
+      throw wrapRunError(error, id, builder.snapshot());
+    }
+  }
+
+  private async recoverInterruptedImportsUnlocked(): Promise<void> {
+    for (const source of this.registry.sources()) {
+      const adapter = this.registry.get(source);
+      await this.purgeAbandonedLoadingImports(adapter);
+      await this.failAbandonedTranslations(adapter);
+    }
+  }
+
+  private async failAbandonedTranslations(
+    adapter: NutritionSourceAdapter,
+  ): Promise<void> {
+    const loaded = await this.prisma.nutritionImport.findMany({
+      where: {
+        source: adapter.importSource,
+        translationStatus: 'LOADED',
+      },
+      select: { id: true },
+      orderBy: { loadedAt: 'asc' },
+    });
+    for (const row of loaded) {
+      const cleaned = await tryWithNutritionStagingLoadLock(
+        row.id,
+        async () => {
+          const current = await this.prisma.nutritionImport.findUnique({
+            where: { id: row.id },
+          });
+          if (
+            current === null ||
+            current.translationStatus !== 'LOADED' ||
+            (current.checkpointPhase !== 'writing' &&
+              current.checkpointPhase !== 'validating')
+          ) {
+            return false;
+          }
+          const interrupted = `${adapter.displayName} import was interrupted before it finished.`;
+          const report = incompleteReportFrom(readStoredReport(current.report));
+          await this.prisma.nutritionImport.update({
+            where: { id: row.id },
+            data: {
+              translationStatus: 'FAILED',
+              errorMessage: interrupted,
+              errorDetails: interrupted,
+              report: asJson(report),
+            },
+          });
+          if (!current.keepStaging) {
+            await this.purgeFailedImport(row.id, adapter.displayName);
+          }
+          this.logger.log(
+            `Marked interrupted ${adapter.displayName} import ${row.id} as failed.`,
+          );
+          return true;
+        },
+      );
+      if (cleaned === undefined) {
+        this.logger.log(
+          `Skipped ${adapter.displayName} import ${row.id} because it is still running.`,
+        );
+      }
+    }
+  }
+
+  private async supersedeOlderImports(
+    source: NutritionImportSource,
+  ): Promise<void> {
+    await this.prisma.nutritionImport.updateMany({
+      where: {
+        source,
+        resumeSupersededAt: null,
+        checkpointPhase: { not: null },
+        translationStatus: { in: ['FAILED', 'LOADED', 'LOADING'] },
+      },
+      data: { resumeSupersededAt: new Date() },
+    });
+  }
+
+  private assertResumable(row: NutritionImport): void {
+    if (row.translationStatus === 'SUCCEEDED') {
+      throw new NutritionIngestionError(
+        `Nutrition import ${row.id} already succeeded and cannot be resumed.`,
+      );
+    }
+    if (
+      row.translationStatus === 'LOADING' ||
+      row.translationStatus === 'LOADED'
+    ) {
+      throw new NutritionIngestionError(
+        `Nutrition import ${row.id} is still running and cannot be resumed.`,
+      );
+    }
+    if (row.checkpointPhase === null || row.checkpointFiles === null) {
+      throw new NutritionIngestionError(
+        `Nutrition import ${row.id} has no checkpoint and cannot be resumed. Start a new import instead.`,
+      );
+    }
+    if (row.resumeSupersededAt !== null) {
+      throw new NutritionIngestionError(
+        `Nutrition import ${row.id} is no longer resumable because a newer import of ${row.source} has started.`,
+      );
+    }
+    if (
+      row.resumeExpiresAt !== null &&
+      row.resumeExpiresAt.getTime() <= Date.now()
+    ) {
+      throw new NutritionIngestionError(
+        `Nutrition import ${row.id} can no longer be resumed because its checkpoint expired. Start a new import instead.`,
+      );
+    }
+  }
+
+  private async matchResumeDirectory(
+    adapter: NutritionSourceAdapter,
+    directories: readonly string[],
+    storedFiles: readonly NutritionImportFileFingerprint[],
+    options: NutritionSourceOptions,
+  ): Promise<string> {
+    if (storedFiles.length === 0) {
+      throw new NutritionIngestionError(
+        'Nutrition import checkpoint is missing file fingerprints.',
+      );
+    }
+    let missing: string[] = [];
+    for (const directory of directories) {
+      let actual: NutritionImportFileFingerprint[];
+      try {
+        actual = await this.fingerprintDirectory(adapter, directory, options);
+      } catch (error: unknown) {
+        const message =
+          error instanceof Error ? error.message : 'A source file is missing.';
+        throw new NutritionIngestionError(
+          `${message} The checkpoint was left unchanged.`,
+        );
+      }
+      missing = missingFingerprintNames(storedFiles, actual);
+      if (missing.length > 0) {
+        continue;
+      }
+      if (!fingerprintsMatch(storedFiles, actual)) {
+        throw new NutritionIngestionError(
+          'The source files do not match the original import. Start a new import instead. The checkpoint was left unchanged.',
+        );
+      }
+      return directory;
+    }
+    throw new NutritionIngestionError(
+      missing.length > 0
+        ? `Resume is missing source file ${missing.join(', ')}. The checkpoint was left unchanged.`
+        : 'The source files do not match the original import. Start a new import instead. The checkpoint was left unchanged.',
+    );
+  }
+
+  private async prepareResumeStaging(input: {
+    adapter: NutritionSourceAdapter;
+    importId: string;
+    directory: string;
+    options: NutritionSourceOptions;
+    keepStaging: boolean;
+    existing: NutritionImport;
+    builder: NutritionImportReportBuilder;
+  }): Promise<void> {
+    const reuse =
+      input.existing.stagingPurgedAt === null &&
+      (input.existing.checkpointPhase === 'writing' ||
+        input.existing.checkpointPhase === 'validating');
+    if (reuse) {
+      const stored =
+        input.adapter.countStagingFoods === undefined
+          ? 1
+          : await input.adapter.countStagingFoods(this.prisma, input.importId);
+      if (stored > 0) {
+        this.logger.log(
+          `Reusing staging for ${input.adapter.displayName} import ${input.importId}.`,
+        );
+        return;
+      }
+    }
+    if (input.existing.stagingPurgedAt === null) {
+      await input.adapter.deleteStaging(this.prisma, input.importId);
+    }
+    await this.prisma.nutritionImport.update({
+      where: { id: input.importId },
+      data: {
+        translationStatus: 'LOADING',
+        stagingPurgedAt: null,
+        errorMessage: null,
+        errorDetails: null,
+      },
+    });
+    if (
+      adapterUsesStreaming(input.adapter) &&
+      input.adapter.stageFromDirectory !== undefined
+    ) {
+      await withNutritionStagingLoadLock(input.importId, async () => {
+        await input.adapter.stageFromDirectory!(
+          this.prisma,
+          input.importId,
+          input.directory,
+          input.options,
+          {},
+        );
+        await this.prisma.nutritionImport.update({
+          where: { id: input.importId },
+          data: { translationStatus: 'LOADED', loadedAt: new Date() },
+        });
+      });
+      return;
+    }
+    const files = await input.adapter.readFiles(input.directory);
+    const prepared = input.adapter.prepareFiles(
+      input.directory,
+      files,
+      input.options,
+    );
+    if (isSkippedDataset(prepared)) {
+      throw new NutritionIngestionError(prepared.reason);
+    }
+    const rows = input.adapter.parseFiles(prepared.files);
+    await withNutritionStagingLoadLock(input.importId, async () => {
+      await input.adapter.insertStaging(this.prisma, input.importId, rows);
+      await this.prisma.nutritionImport.update({
+        where: { id: input.importId },
+        data: { translationStatus: 'LOADED', loadedAt: new Date() },
+      });
+    });
+  }
+
+  private async fingerprintDirectory(
+    adapter: NutritionSourceAdapter,
+    directory: string,
+    options: NutritionSourceOptions,
+  ): Promise<NutritionImportFileFingerprint[]> {
+    const files = await listAdapterInputFiles(adapter, directory, options);
+    if (files.length === 0) {
+      throw new NutritionIngestionError(
+        `No source files were found in ${directory}.`,
+      );
+    }
+    return fingerprintInputFiles(files);
+  }
+
+  private async saveCheckpoint(
+    importId: string,
+    checkpoint: {
+      phase: NutritionImportCheckpointPhase;
+      file: string | null;
+      ordinal: number;
+      counts: NutritionImportCheckpointCounts;
+      options: NutritionSourceOptions;
+      files: NutritionImportFileFingerprint[];
+    },
+  ): Promise<void> {
+    await this.prisma.nutritionImport.update({
+      where: { id: importId },
+      data: checkpointWriteData(checkpoint),
+    });
+  }
+
+  private async openCheckpointSession(
+    importId: string,
+    directory: string,
+    adapter: NutritionSourceAdapter,
+    options: NutritionSourceOptions,
+  ): Promise<CheckpointSession> {
+    const files = await this.fingerprintDirectory(adapter, directory, options);
+    return {
+      importId,
+      files,
+      options,
+      skipFoods: 0,
+      counts: emptyCheckpointCounts(),
+    };
+  }
+
   private async report(
     progress: NutritionImportProgress,
     hooks: ImportHooks,
@@ -1782,7 +2482,21 @@ function toImportRecord(row: NutritionImport): NutritionImportRecord {
     portionCount: row.portionCount,
     stagingRowCount: row.stagingRowCount,
     report: readStoredReport(row.report),
+    resumable: isImportResumable(row),
+    checkpointPhase: row.checkpointPhase,
+    checkpointOrdinal: row.checkpointOrdinal,
+    resumeExpiresAt: row.resumeExpiresAt,
   };
+}
+
+function isImportResumable(row: NutritionImport): boolean {
+  return (
+    row.translationStatus === 'FAILED' &&
+    row.checkpointPhase !== null &&
+    row.checkpointFiles !== null &&
+    row.resumeSupersededAt === null &&
+    (row.resumeExpiresAt === null || row.resumeExpiresAt.getTime() > Date.now())
+  );
 }
 
 async function failIncompleteLoad(

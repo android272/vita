@@ -24,21 +24,24 @@ Staging and the import record live in `apps/api/prisma/schema/core.prisma`. They
 
 `NutritionImport` is one load.
 
-| Column                         | Meaning                                                                                                     |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `source`                       | `USDA_FDC` or `CNF`. `OPEN_FOOD_FACTS` is reserved for a later adapter.                                     |
-| `datasetVersion`               | The label the loader was given, such as `FoodData Central December 2025`.                                   |
-| `loadedAt`                     | When the files were stored in staging.                                                                      |
-| `translationStatus`            | `LOADING` while staging is being written, `LOADED` after a successful load, then `SUCCEEDED` or `FAILED`.   |
-| `translatedAt`                 | When translation last succeeded. A later failure leaves this timestamp in place.                            |
-| `errorMessage`, `errorDetails` | The latest failure. Cleared when a later translation succeeds.                                              |
-| `foodCount`                    | Catalog foods written by the last successful translation. Null until then.                                  |
-| `nutrientCount`                | Catalog nutrients used by that translation. Null until then.                                                |
-| `portionCount`                 | Catalog portions written by that translation. Null until then.                                              |
-| `stagingRowCount`              | Staging rows deleted when staging was purged. Null until a purge.                                           |
-| `stagingPurgedAt`              | When those staging rows were deleted. Null while they are still stored.                                     |
-| `keepStaging`                  | True when the importer was asked to keep raw staging rows. A later bulk import leaves those rows in place.  |
-| `report`                       | Versioned JSON summary of the run. Null on imports recorded before reports existed. Survives staging purge. |
+| Column                                                     | Meaning                                                                                                              |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `source`                                                   | `USDA_FDC` or `CNF`. `OPEN_FOOD_FACTS` is reserved for a later adapter.                                              |
+| `datasetVersion`                                           | The label the loader was given, such as `FoodData Central December 2025`.                                            |
+| `loadedAt`                                                 | When the files were stored in staging.                                                                               |
+| `translationStatus`                                        | `LOADING` while staging is being written, `LOADED` after a successful load, then `SUCCEEDED` or `FAILED`.            |
+| `translatedAt`                                             | When translation last succeeded. A later failure leaves this timestamp in place.                                     |
+| `errorMessage`, `errorDetails`                             | The latest failure. Cleared when a later translation succeeds.                                                       |
+| `foodCount`                                                | Catalog foods written by the last successful translation. Null until then.                                           |
+| `nutrientCount`                                            | Catalog nutrients used by that translation. Null until then.                                                         |
+| `portionCount`                                             | Catalog portions written by that translation. Null until then.                                                       |
+| `stagingRowCount`                                          | Staging rows deleted when staging was purged. Null until a purge.                                                    |
+| `stagingPurgedAt`                                          | When those staging rows were deleted. Null while they are still stored.                                              |
+| `keepStaging`                                              | True when the importer was asked to keep raw staging rows. A later bulk import leaves those rows in place.           |
+| `report`                                                   | Versioned JSON summary of the run. Null on imports recorded before reports existed. Survives staging purge.          |
+| `checkpointPhase`, `checkpointFile`, `checkpointOrdinal`   | Last committed resume checkpoint. Interrupted runs become `FAILED` and stay resumable while a checkpoint is present. |
+| `checkpointCounts`, `checkpointOptions`, `checkpointFiles` | Accumulated counts, source options, and a SHA-256 fingerprint of each input file. No raw source rows.                |
+| `resumeExpiresAt`, `resumeSupersededAt`                    | Resume is refused after 7 days, and after a newer import of the same source starts.                                  |
 
 Each load inserts a new import row. Loading the same dataset version again does not replace the previous staging rows. Translation always names one import id, so an older load can be translated again without the files.
 
@@ -115,7 +118,7 @@ Published data types are `foundation_food` and `sr_legacy_food`. `branded_food` 
 
 A nutrient code that already exists is reused. Re-running translation updates that row's name, unit, display tier, parent, and display order from the current taxonomy. USDA numbers that were previously stored as catalog codes (`208`, `203`) are renamed onto the canonical codes. Kilocalorie rows `208`, `957`, and `958` collapse onto `calories`.
 
-The plan is checked before any catalog row is written. A plan that fails validation writes nothing. After that check, nutrient definitions are written and merged in their own transaction. Foods are then written in bounded groups of 250. Each group is its own transaction and writes those foods together with all of their nutrients and portions, so a food is never committed without them or with a mix of old and new values. Every source uses those grouped short transactions. Inside each transaction, catalog rows are still written in bounded batches sized to stay under PostgreSQL's bind-parameter limit. Existing foods keep their ids: the writer updates those rows in batches, deletes their previous nutrients and portions in batches, and inserts the replacement nutrients and portions in batches. New foods are inserted in batches. When two catalog nutrient rows must become one canonical nutrient, the extra `FoodNutrient` rows are moved or dropped with set-based statements, then the extra nutrient is deleted. Each transaction has a 120-second limit. The groups are sized so a write stays well under that limit, including a re-import that deletes old nutrients and portions first. `translationStatus` becomes `SUCCEEDED` only after every group is written. If a group fails, that group's transaction rolls back, earlier groups stay in the catalog, `translationStatus` is set to `FAILED`, and the error is stored. Retrying the same import updates the foods already written and finishes the rest without inserting a second food, nutrient, or portion. Foods from an earlier successful translation stay. The core then purges that import's staging unless `keepStaging` is set. If that cleanup fails, the core logs the cleanup error and still reports the original translation error. Progress reports "Reading source files", "Staging dataset", "Importing foods and nutrients", and "Cleaning up staging" when each stage starts, and then updates processed rows and bytes while those stages run. Percentages do not move backward within a run. The CLI prints those counters, and Settings → Nutrition shows them on the active batch. One shared session lock serializes imports across sources, including CLI and worker runs, because every source writes the same nutrient definitions. If another import holds that lock, the new run fails with a clear message.
+The plan is checked before any catalog row is written. A plan that fails validation writes nothing. After that check, nutrient definitions are written and merged in their own transaction. Foods are then written in bounded groups of 250. Each group is its own transaction and writes those foods together with all of their nutrients and portions, so a food is never committed without them or with a mix of old and new values. Every source uses those grouped short transactions. Inside each transaction, catalog rows are still written in bounded batches sized to stay under PostgreSQL's bind-parameter limit. Existing foods keep their ids: the writer updates those rows in batches, deletes their previous nutrients and portions in batches, and inserts the replacement nutrients and portions in batches. New foods are inserted in batches. When two catalog nutrient rows must become one canonical nutrient, the extra `FoodNutrient` rows are moved or dropped with set-based statements, then the extra nutrient is deleted. Each transaction has a 120-second limit. The groups are sized so a write stays well under that limit, including a re-import that deletes old nutrients and portions first. `translationStatus` becomes `SUCCEEDED` only after every group is written. If a group fails, that group's transaction rolls back, earlier groups stay in the catalog, `translationStatus` is set to `FAILED`, and the error is stored. An explicit resume of the same import id continues from the last committed catalog batch and does not rewrite foods already committed. Starting a new import instead of resuming remains allowed. Foods from an earlier successful translation stay. The core then purges that import's staging unless `keepStaging` is set. If that cleanup fails, the core logs the cleanup error and still reports the original translation error. Progress reports "Reading source files", "Staging dataset", "Importing foods and nutrients", and "Cleaning up staging" when each stage starts, and then updates processed rows and bytes while those stages run. Percentages do not move backward within a run. The CLI prints those counters, and Settings → Nutrition shows them on the active batch. One shared session lock serializes imports across sources, including CLI and worker runs, because every source writes the same nutrient definitions. If another import holds that lock, the new run fails with a clear message.
 
 Running the translator again for the same import updates foods with that `source` and `sourceId`. It replaces their nutrients and portions. It does not insert a second food, nutrient, or portion. It does not delete USDA foods that are absent from this import.
 
@@ -179,6 +182,10 @@ pnpm --filter @vita/api usda:import -- import \
   --include-branded \
   --keep-staging
 
+pnpm --filter @vita/api usda:import -- resume \
+  --import <uuid> \
+  --path /path/to/FoodData_Central_foundation_food_csv
+
 pnpm --filter @vita/api usda:import -- prune
 pnpm --filter @vita/api usda:import -- prune --import <uuid>
 
@@ -186,6 +193,10 @@ pnpm --filter @vita/api nutrition:import -- import \
   --source USDA_FDC \
   --path /path/to/FoodData_Central_foundation_food_csv \
   --dataset-version "FoodData Central December 2025"
+
+pnpm --filter @vita/api nutrition:import -- resume \
+  --import <uuid> \
+  --path /path/to/FoodData_Central_foundation_food_csv
 
 pnpm --filter @vita/api nutrition:import -- prune
 pnpm --filter @vita/api nutrition:import -- prune --source USDA_FDC
@@ -206,15 +217,18 @@ The routes require a session whose instance role is `ADMIN` (`AuthGuard` and `Ad
 
 `USDA_IMPORT_ROOT` must be set for the server-path route. The `path` in the body is resolved inside it. A path outside that directory is `400`. Download and upload do not need `USDA_IMPORT_ROOT`. They write to a `vita-usda` directory under the process temp folder, or to `USDA_IMPORT_TEMP` when that variable is set.
 
-| Method | Path                                  | Effect                                                                                                                                                       |
-| ------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET`  | `/nutrition/imports/usda/overview`    | Catalog counts, the latest ten `NutritionImport` rows across sources, retained staging, official datasets, and the active batch.                             |
-| `POST` | `/nutrition/imports/usda/download`    | Queue official Foundation Foods and/or SR Legacy downloads. Body: `{ "datasets": ["foundation", "sr_legacy"] }`. `202` and the batch job ids.                |
-| `POST` | `/nutrition/imports/usda/upload`      | Multipart zip upload (`file`, optional `datasetVersion`). Validates size, zip-slip, and CSV layout, then queues the import.                                  |
-| `POST` | `/nutrition/imports/usda`             | Queue an import from a server path. `202` and `{ "jobId", "state": "queued" }`. Body: `path`, `datasetVersion`, optional `includeBranded` and `keepStaging`. |
-| `GET`  | `/nutrition/imports/usda/jobs/:jobId` | Job state, progress, result, and error text.                                                                                                                 |
-| `GET`  | `/nutrition/imports/:id`              | The `NutritionImport` audit row, including its report when one was saved.                                                                                    |
-| `POST` | `/nutrition/imports/usda/prune`       | Purge staging. Optional body `{ "importId" }`. Omit it to purge every USDA import that still has staging.                                                    |
+| Method | Path                                     | Effect                                                                                                                                                       |
+| ------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`  | `/nutrition/imports/usda/overview`       | Catalog counts, the latest ten `NutritionImport` rows across sources, retained staging, official datasets, and the active batch.                             |
+| `POST` | `/nutrition/imports/usda/download`       | Queue official Foundation Foods and/or SR Legacy downloads. Body: `{ "datasets": ["foundation", "sr_legacy"] }`. `202` and the batch job ids.                |
+| `POST` | `/nutrition/imports/usda/upload`         | Multipart zip upload (`file`, optional `datasetVersion`). Validates size, zip-slip, and CSV layout, then queues the import.                                  |
+| `POST` | `/nutrition/imports/usda`                | Queue an import from a server path. `202` and `{ "jobId", "state": "queued" }`. Body: `path`, `datasetVersion`, optional `includeBranded` and `keepStaging`. |
+| `GET`  | `/nutrition/imports/usda/jobs/:jobId`    | Job state, progress, result, and error text.                                                                                                                 |
+| `GET`  | `/nutrition/imports/:id`                 | The `NutritionImport` audit row, including its report when one was saved.                                                                                    |
+| `POST` | `/nutrition/imports/usda/prune`          | Purge staging. Optional body `{ "importId" }`. Omit it to purge every USDA import that still has staging.                                                    |
+| `POST` | `/nutrition/imports/:id/resume`          | Queue a resume of a failed import from a server path. Body: `{ "path" }`.                                                                                    |
+| `POST` | `/nutrition/imports/:id/resume/upload`   | Resume a failed download or upload by supplying the original zip again.                                                                                      |
+| `POST` | `/nutrition/imports/:id/resume/download` | Re-download the official zip for a failed download import, then resume. If the official file changed, start a new import.                                    |
 
 The queue name is `nutrition-import`, the prefix is `vita`, and the job names are `usda-fdc` (server path) and `usda-fdc-acquire` (download or upload). Selected datasets run one after another because the worker concurrency is 1. While a batch is waiting or running, a new import returns `409`. The worker checks the user row again, so a demoted or deactivated admin does not finish the import. The job is not retried. Redis holds the queue. PostgreSQL holds the import. Admin download, upload, path import, and prune write a Core `ADMIN_ACTION` audit row.
 
@@ -231,13 +245,21 @@ Staging tables are a workbench, not a second copy of the catalog. This is the st
 
 1. Purge that import's raw staging rows by default as soon as translation succeeds.
 2. Keep the lightweight import audit row: `source`, `datasetVersion`, timestamps, catalog row counts (`foodCount`, `nutrientCount`, `portionCount`), `stagingRowCount`, `stagingPurgedAt`, `keepStaging`, and `report`.
-3. Offer an explicit keep flag for development or debugging (`--keep-staging`, `keepStaging: true`). Those rows stay until someone prunes them, including after a failed translation.
+3. Offer an explicit keep flag for development or debugging (`--keep-staging`, `keepStaging: true`). Those rows stay until someone prunes them, including after a failed translation. Leftover staging and `keepStaging` staging expire after 7 days.
 4. When translation fails, keep the audit row with `translationStatus` `FAILED` and the error text, and purge that import's staging by default. Set `stagingPurgedAt` and `stagingRowCount`. If the cleanup itself fails, log it and still report the original import error. Catalog foods stay.
 5. At the start of each bulk import, purge staging left by earlier `FAILED` imports that did not set `keepStaging`, including failed imports from before `keepStaging` was recorded. Also purge staging from abandoned `LOADING` imports whose load is no longer running. Do not remove staging that was retained with `keepStaging`, and do not touch a `LOADING` import that is still running.
 6. Provide a manual prune that deletes staging for retained batches, including `keepStaging` failures. Prune does not delete the audit row and does not delete catalog foods. Running it again is a no-op for a batch that is already purged.
 7. Do not call the source's network API from the running app. A new source adds its own staging tables, its own translator, and the same purge-by-default behavior.
 
 A multi-directory import commits each dataset as it succeeds. A later dataset's failure leaves the earlier catalog rows in place and reports the directory that failed. Re-running the import updates those foods instead of duplicating them. Purged staging cannot be translated again. Run the import from the files.
+
+### Resume
+
+Resume is explicit. The operator names the failed import id and supplies the original files again. Vita holds the shared import lock for the whole resume, verifies the source, file fingerprints, and options before writing, and rejects a changed or missing file without changing the checkpoint. A succeeded or currently running import cannot be resumed. Gzip files are decompressed from the beginning, but records already committed are not processed again.
+
+The checkpoint stores the phase, current file, last committed record ordinal or food cursor, accumulated counts, source options, and file fingerprints. It is written in the same short transaction as the catalog batch it describes. Raw staging is still purged by default after success or failure. Resume therefore rereads the original files as streams. Relational sources rebuild staging when it was purged, then translate only foods after the last committed catalog checkpoint. Staging kept with `keepStaging` may be reused only while those rows still exist. Checkpoints survive on the audit row for 7 days so a resume does not depend on keeping raw staging. Starting a new import instead of resuming remains allowed. A newer import of the same source marks older unfinished imports as no longer resumable.
+
+Interrupted runs, including a crash during translation, are marked `FAILED` when their lock is free. Staging is purged unless `keepStaging` is set. A run that still holds its lock is left alone.
 
 ## Canadian Nutrient File bulk import
 

@@ -19,6 +19,7 @@ import { UsdaBulkImportService } from './usda-bulk-import.service.js';
 
 const USAGE = `Usage:
   nutrition-import import --source <source> --path <zip-or-directory> --dataset-version <label> [--include-branded] [--keep-staging] [--encoding <utf-8|windows-1252>]
+  nutrition-import resume --import <uuid> --path <file-or-directory> [--source <source>]
   nutrition-import prune [--source <source>] [--import <uuid>]
   nutrition-import report --import <uuid>
 
@@ -39,6 +40,12 @@ export type NutritionImportCli =
       includeBranded: boolean;
       keepStaging: boolean;
       encoding: string | null;
+    }
+  | {
+      command: 'resume';
+      source: string | null;
+      path: string;
+      importId: string;
     }
   | {
       command: 'prune';
@@ -65,7 +72,12 @@ export function parseNutritionImportCli(
     throw new NutritionImportCliError(USAGE.trimEnd());
   }
   const command = args[0];
-  if (command !== 'import' && command !== 'prune' && command !== 'report') {
+  if (
+    command !== 'import' &&
+    command !== 'resume' &&
+    command !== 'prune' &&
+    command !== 'report'
+  ) {
     throw new NutritionImportCliError(
       `Unknown nutrition import command "${command}".\n${USAGE.trimEnd()}`,
     );
@@ -79,6 +91,32 @@ export function parseNutritionImportCli(
       );
     }
     return { command: 'report', importId: flags.import };
+  }
+  if (command === 'resume') {
+    rejectUnexpected(flags, ['import', 'path', 'source']);
+    if (flags.import === undefined || flags.import.trim() === '') {
+      throw new NutritionImportCliError(
+        'Nutrition import resume requires --import <uuid>.',
+      );
+    }
+    if (flags.path === undefined || flags.path.trim() === '') {
+      throw new NutritionImportCliError(
+        'Nutrition import resume requires --path <file-or-directory>.',
+      );
+    }
+    const source = flags.source ?? null;
+    const normalized = source === null ? null : normalizeCliSource(source);
+    if (normalized !== null && !isNutritionImportSource(normalized)) {
+      throw new NutritionImportCliError(
+        `Nutrition import source ${source} is not supported.`,
+      );
+    }
+    return {
+      command: 'resume',
+      source: normalized,
+      path: flags.path,
+      importId: flags.import,
+    };
   }
   if (command === 'prune') {
     rejectUnexpected(flags, ['import', 'source']);
@@ -197,6 +235,23 @@ async function main(): Promise<void> {
               ? command.source
               : undefined,
       });
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      return;
+    }
+    if (command.command === 'resume') {
+      const result = await core.resumeFromPath(
+        {
+          importId: command.importId,
+          path: command.path,
+          source:
+            command.source === null
+              ? undefined
+              : isNutritionImportSource(command.source)
+                ? command.source
+                : undefined,
+        },
+        { onProgress: writeCliProgress },
+      );
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       return;
     }

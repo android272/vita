@@ -42,6 +42,7 @@ export interface UsdaImportJobData {
   keepStaging: boolean;
   requestedByUserId: string;
   activeHouseholdId: string | null;
+  resumeImportId?: string | null;
 }
 
 export interface UsdaAcquireJobData {
@@ -58,6 +59,7 @@ export interface UsdaAcquireJobData {
   batchId: string;
   datasetIndex: number;
   datasetCount: number;
+  resumeImportId?: string | null;
 }
 
 export type UsdaQueueJobData = UsdaImportJobData | UsdaAcquireJobData;
@@ -126,6 +128,14 @@ export function parseUsdaImportJobData(value: unknown): UsdaImportJobData {
       'activeHouseholdId',
       'USDA import job activeHouseholdId must be a string or null.',
     ),
+    resumeImportId:
+      record.resumeImportId === undefined || record.resumeImportId === null
+        ? null
+        : requireString(
+            record,
+            'resumeImportId',
+            'USDA import job resumeImportId must be a string.',
+          ),
   };
 }
 
@@ -196,6 +206,14 @@ export function parseUsdaAcquireJobData(value: unknown): UsdaAcquireJobData {
     ),
     datasetIndex: requireCount(record, 'datasetIndex'),
     datasetCount: requireCount(record, 'datasetCount'),
+    resumeImportId:
+      record.resumeImportId === undefined || record.resumeImportId === null
+        ? null
+        : requireString(
+            record,
+            'resumeImportId',
+            'USDA acquire job resumeImportId must be a string.',
+          ),
   };
 }
 

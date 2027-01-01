@@ -173,6 +173,18 @@ function parseImport(
       record.report === null || record.report === undefined
         ? null
         : parseNutritionImportReport(record.report, url, status),
+    resumable: record.resumable === true,
+    checkpointPhase:
+      record.checkpointPhase === undefined || record.checkpointPhase === null
+        ? null
+        : typeof record.checkpointPhase === 'string'
+          ? record.checkpointPhase
+          : null,
+    checkpointOrdinal: nullableCount(record.checkpointOrdinal, url, status),
+    resumeExpiresAt:
+      record.resumeExpiresAt === undefined || record.resumeExpiresAt === null
+        ? null
+        : requireIso(record.resumeExpiresAt, 'resumeExpiresAt', url, status),
   };
 }
 

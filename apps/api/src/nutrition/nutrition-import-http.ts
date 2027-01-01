@@ -109,6 +109,24 @@ export function parseUsdaUploadVersion(value: unknown): string {
   return value.trim();
 }
 
+export function parseUsdaResumeRequest(body: unknown): { path: string } {
+  const record = requireRecord(
+    body,
+    'USDA resume request must set path to the original file or directory.',
+  );
+  const keys = Object.keys(record);
+  for (const key of keys) {
+    if (key !== 'path') {
+      throw new InvalidUsdaImportRequestError(
+        'USDA resume request only accepts path.',
+      );
+    }
+  }
+  return {
+    path: requireText(record, 'path', 'USDA resume path must be a string.'),
+  };
+}
+
 export function parseUsdaPruneRequest(body: unknown): { importId?: string } {
   if (body === undefined || body === null) {
     return {};

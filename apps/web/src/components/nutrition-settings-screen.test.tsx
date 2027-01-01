@@ -69,6 +69,10 @@ function overview(
         portionCount: 8,
         stagingRowCount: 20,
         report: null,
+        resumable: false,
+        checkpointPhase: null,
+        checkpointOrdinal: null,
+        resumeExpiresAt: null,
       },
     ],
     retainedStaging: [],
@@ -134,6 +138,52 @@ describe('NutritionSettingsScreen', () => {
       }),
     );
     expect(screen.getByText('No report available')).toBeTruthy();
+  });
+
+  it('shows Resume for a resumable failed import', async () => {
+    const resumeUsdaImport = vi.fn(async () => ({
+      jobId: '9',
+      state: 'queued' as const,
+    }));
+    renderScreen(
+      stubApiClient({
+        getUsdaNutritionOverview: async () => ({
+          ...overview(),
+          history: [
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              source: 'USDA_FDC',
+              datasetVersion: 'FoodData Central Foundation Foods October 2026',
+              loadedAt: '2026-12-25T12:00:00.000Z',
+              translationStatus: 'FAILED',
+              translatedAt: null,
+              errorMessage: 'USDA import was interrupted before it finished.',
+              stagingPurgedAt: '2026-12-25T12:00:00.000Z',
+              foodCount: null,
+              nutrientCount: null,
+              portionCount: null,
+              stagingRowCount: 20,
+              report: null,
+              resumable: true,
+              checkpointPhase: 'writing',
+              checkpointOrdinal: 250,
+              resumeExpiresAt: '2027-01-08T12:00:00.000Z',
+            },
+          ],
+        }),
+        resumeUsdaImport,
+      }),
+    );
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeTruthy();
+    await userEvent.type(
+      screen.getByLabelText('Server path of the original files'),
+      'foundation',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(resumeUsdaImport).toHaveBeenCalledWith(
+      '22222222-2222-4222-8222-222222222222',
+      'foundation',
+    );
   });
 
   it('locks import controls and shows live progress while a batch is active', async () => {
