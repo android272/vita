@@ -84,11 +84,17 @@ export class UsdaAcquireService {
       lastProgress = progress;
       await this.report(progress, hooks);
     };
+    let downloadingMs: number | null = request.source === 'download' ? 0 : null;
+    let extractingMs: number | null = null;
     try {
+      const downloadStarted = Date.now();
       const zipPath =
         request.source === 'download'
           ? await this.download(request, report)
           : requireUploadZip(request.zipPath);
+      if (request.source === 'download') {
+        downloadingMs = Date.now() - downloadStarted;
+      }
       this.logger.log(`Extracting USDA zip for ${request.datasetId}.`);
       await report(
         acquireProgress({
@@ -97,10 +103,12 @@ export class UsdaAcquireService {
           importId: null,
         }),
       );
+      const extractStarted = Date.now();
       const extractDir = join(workDir, 'extracted');
       const zipBytes = await readFile(zipPath);
       await extractUsdaZip(zipBytes, extractDir);
       await discoverUsdaDatasetDirectories(extractDir);
+      extractingMs = Date.now() - extractStarted;
 
       this.logger.log(`Importing USDA dataset ${request.datasetId}.`);
       await report(
@@ -118,6 +126,7 @@ export class UsdaAcquireService {
           keepStaging: request.keepStaging,
           requireImportRoot: true,
           managedRoot: workDir,
+          acquireDurations: { downloadingMs, extractingMs },
         },
         {
           onProgress: async (progress) => {
@@ -138,6 +147,16 @@ export class UsdaAcquireService {
       const message =
         error instanceof Error ? error.message : 'USDA import failed.';
       this.logger.error(message);
+      if (typeof this.imports.recordAcquireFailure === 'function') {
+        await this.imports.recordAcquireFailure({
+          datasetVersion: request.datasetVersion,
+          keepStaging: request.keepStaging,
+          importId: lastProgress.importId,
+          error,
+          downloadingMs,
+          extractingMs,
+        });
+      }
       await report({
         phase: 'failed',
         message: userFacingUsdaError(message) ?? 'USDA import failed.',

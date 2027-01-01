@@ -8,6 +8,11 @@ import type {
   NutritionSourceOptions,
   NutritionSqlClient,
 } from '../src/nutrition/pipeline/nutrition-source-adapter.js';
+import {
+  emptyInspection,
+  emptySourceCounts,
+  sampleFromSourceId,
+} from '../src/nutrition/pipeline/nutrition-import-report.js';
 
 export const TEST_ADAPTER_SOURCE = 'CNF' as const;
 export const TEST_STAGING_TABLE = 'NutritionTestStaging';
@@ -175,6 +180,46 @@ export class NutritionTestAdapter implements NutritionSourceAdapter {
           },
         ],
       })),
+    };
+  }
+
+  countSourceRows(files: unknown) {
+    const counts = emptySourceCounts();
+    const parsed = this.parseFiles(files);
+    counts.foods = parsed.foods.length;
+    counts.nutrientDefinitions = parsed.foods.length === 0 ? 0 : 1;
+    counts.foodNutrients = parsed.foods.length;
+    counts.portions = parsed.foods.length;
+    return counts;
+  }
+
+  countStagingRows(rows: unknown) {
+    const counts = emptySourceCounts();
+    if (!Array.isArray(rows)) {
+      return counts;
+    }
+    counts.foods = rows.length;
+    counts.nutrientDefinitions = rows.length === 0 ? 0 : 1;
+    counts.foodNutrients = rows.length;
+    counts.portions = rows.length;
+    return counts;
+  }
+
+  inspectPrepared() {
+    return emptyInspection();
+  }
+
+  inspectTranslation() {
+    return emptyInspection();
+  }
+
+  classifyFailure(error: unknown) {
+    const message = error instanceof Error ? error.message : '';
+    const idMatch = message.match(/for ([A-Za-z0-9._:-]+)/);
+    return {
+      entityType: 'foods' as const,
+      reason: 'invalid_value',
+      sample: sampleFromSourceId(idMatch?.[1] ?? null, 'foods.json', 1),
     };
   }
 }

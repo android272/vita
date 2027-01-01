@@ -34,6 +34,92 @@ export interface UsdaOfficialDatasetSummary {
   description: string;
 }
 
+export const NUTRITION_IMPORT_REPORT_VERSION = 1;
+
+export const NUTRITION_IMPORT_ENTITY_TYPES = [
+  'foods',
+  'nutrientDefinitions',
+  'foodNutrients',
+  'portions',
+  'referenceData',
+] as const;
+
+export type NutritionImportEntityType =
+  (typeof NUTRITION_IMPORT_ENTITY_TYPES)[number];
+
+export const NUTRITION_IMPORT_REPORT_PHASES = [
+  'reading',
+  'staging',
+  'validating',
+  'writing',
+  'purging',
+  'downloading',
+  'extracting',
+] as const;
+
+export type NutritionImportReportPhase =
+  (typeof NUTRITION_IMPORT_REPORT_PHASES)[number];
+
+export const NUTRITION_IMPORT_REPORT_REASON_LIMIT = 50;
+export const NUTRITION_IMPORT_REPORT_UNMAPPED_LIMIT = 100;
+export const NUTRITION_IMPORT_REPORT_SAMPLE_LIMIT = 5;
+
+export interface NutritionImportEntityCounts {
+  read: number;
+  staged: number;
+  imported: number;
+  updated: number;
+  skipped: number;
+  rejected: number;
+}
+
+export interface NutritionImportReasonSample {
+  sourceId: string | null;
+  fileName: string | null;
+  rowNumber: number | null;
+}
+
+export interface NutritionImportReasonGroup {
+  entityType: NutritionImportEntityType;
+  reason: string;
+  count: number;
+  samples: NutritionImportReasonSample[];
+}
+
+export interface NutritionImportUnmappedNutrient {
+  sourceCode: string;
+  count: number;
+}
+
+export interface NutritionImportPhaseDurations {
+  readingMs: number | null;
+  stagingMs: number | null;
+  validatingMs: number | null;
+  writingMs: number | null;
+  purgingMs: number | null;
+  downloadingMs: number | null;
+  extractingMs: number | null;
+  totalMs: number | null;
+}
+
+/**
+ * Small summary of one nutrition import. It survives staging purge.
+ * It is not a copy of staging rows.
+ */
+export interface NutritionImportReport {
+  version: typeof NUTRITION_IMPORT_REPORT_VERSION;
+  complete: boolean;
+  failedPhase: NutritionImportReportPhase | null;
+  entities: Record<NutritionImportEntityType, NutritionImportEntityCounts>;
+  skipped: NutritionImportReasonGroup[];
+  skippedOtherCount: number;
+  rejected: NutritionImportReasonGroup[];
+  rejectedOtherCount: number;
+  unmappedNutrients: NutritionImportUnmappedNutrient[];
+  unmappedNutrientsOtherCount: number;
+  durations: NutritionImportPhaseDurations;
+}
+
 export interface NutritionImportSummary {
   id: string;
   source: NutritionImportSource;
@@ -47,6 +133,7 @@ export interface NutritionImportSummary {
   nutrientCount: number | null;
   portionCount: number | null;
   stagingRowCount: number | null;
+  report: NutritionImportReport | null;
 }
 
 export interface UsdaCatalogStatus {

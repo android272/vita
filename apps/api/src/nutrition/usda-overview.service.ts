@@ -81,7 +81,7 @@ export class UsdaOverviewService {
   async overview(): Promise<UsdaNutritionOverview> {
     const [catalog, history, retainedStaging, jobs] = await Promise.all([
       this.imports.catalogStatus(),
-      this.imports.listImports(20),
+      this.imports.listImports(10),
       this.imports.retainedStaging(),
       this.queue.listJobs(),
     ]);

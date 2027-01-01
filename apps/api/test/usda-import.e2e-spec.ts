@@ -114,6 +114,20 @@ describe('USDA bulk import', () => {
     });
     expect(audit.stagingPurgedAt).toBeInstanceOf(Date);
     expect(await stagingCount(prisma, importId)).toBe(0);
+    const report = first.datasets[0]?.report;
+    expect(report).toMatchObject({ version: 1, complete: true });
+    expect(report?.entities.foods).toMatchObject({
+      read: 4,
+      staged: 2,
+      imported: 2,
+      updated: 0,
+      skipped: 2,
+    });
+    expect(
+      report?.skipped.some((group) => group.reason === 'branded_excluded'),
+    ).toBe(true);
+    expect(JSON.stringify(report)).not.toContain('Hummus');
+    expect(JSON.stringify(report)).not.toContain('BANANA CHIPS');
 
     const hummus = await prisma.food.findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '321358' } },
@@ -144,6 +158,10 @@ describe('USDA bulk import', () => {
     expect(audits).toHaveLength(2);
     expect(audits.every((row) => row.stagingPurgedAt !== null)).toBe(true);
     expect(second.datasets[0]?.importId).not.toBe(importId);
+    expect(second.datasets[0]?.report?.entities.foods).toMatchObject({
+      imported: 0,
+      updated: 2,
+    });
   });
 
   it('keeps staging when asked and prune deletes those rows', async () => {

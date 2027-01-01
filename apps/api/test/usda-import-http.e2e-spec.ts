@@ -203,6 +203,17 @@ describe('USDA import HTTP', () => {
       foodCount: 2,
     });
     expect(audit.body.stagingPurgedAt).toEqual(expect.any(String));
+    expect(audit.body.report).toMatchObject({
+      version: 1,
+      complete: true,
+    });
+    expect(audit.body.report.entities.foods.imported).toBe(2);
+
+    const memberRead = await request(server)
+      .get(`/nutrition/imports/${importId}`)
+      .set('Cookie', memberCookie);
+    expect(memberRead.status).toBe(403);
+    expect(memberRead.body.message).toBe('Admin role is required.');
 
     const chips = await prisma.food.findUnique({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '555001' } },

@@ -4,13 +4,18 @@ import { Module } from '@nestjs/common';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaModule } from '../prisma/prisma.module.js';
-import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import {
+  NutritionImportRunError,
+  NutritionIngestionError,
+} from './nutrition-ingestion.error.js';
 import { NutritionModule } from './nutrition.module.js';
+import { NutritionImportCoreService } from './pipeline/nutrition-import-core.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
 
 const USAGE = `Usage:
   usda-import import --path <directory> --dataset-version <label> [--include-branded] [--keep-staging]
   usda-import prune [--import <uuid>]
+  usda-import report --import <uuid>
 
 Reads USDA FoodData Central CSV files from a local directory.
 Foundation Foods and SR Legacy are imported. Branded Foods stay off unless
@@ -31,6 +36,10 @@ export type UsdaImportCli =
   | {
       command: 'prune';
       importId: string | null;
+    }
+  | {
+      command: 'report';
+      importId: string;
     };
 
 export class UsdaImportCliError extends Error {
@@ -46,12 +55,19 @@ export function parseUsdaImportCli(argv: readonly string[]): UsdaImportCli {
     throw new UsdaImportCliError(USAGE.trimEnd());
   }
   const command = args[0];
-  if (command !== 'import' && command !== 'prune') {
+  if (command !== 'import' && command !== 'prune' && command !== 'report') {
     throw new UsdaImportCliError(
       `Unknown USDA command "${command}".\n${USAGE.trimEnd()}`,
     );
   }
   const flags = readFlags(args.slice(1));
+  if (command === 'report') {
+    rejectUnexpected(flags, ['import']);
+    if (flags.import === undefined || flags.import.trim() === '') {
+      throw new UsdaImportCliError('USDA report requires --import <uuid>.');
+    }
+    return { command: 'report', importId: flags.import };
+  }
   if (command === 'prune') {
     rejectUnexpected(flags, ['import']);
     return { command: 'prune', importId: flags.import ?? null };
@@ -111,6 +127,15 @@ async function main(): Promise<void> {
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       return;
     }
+    if (command.command === 'report') {
+      const stored = await app
+        .get(NutritionImportCoreService)
+        .getImport(command.importId);
+      process.stdout.write(
+        `${JSON.stringify({ importId: stored.id, report: stored.report }, null, 2)}\n`,
+      );
+      return;
+    }
     const result = await imports.importFromPath({
       path: command.path,
       datasetVersion: command.datasetVersion,
@@ -127,6 +152,9 @@ async function main(): Promise<void> {
     const logger = new Logger('UsdaImportCli');
     logger.error(`USDA import failed: ${message}`);
     process.stderr.write(`USDA import failed: ${message}\n`);
+    if (error instanceof NutritionImportRunError && error.report !== null) {
+      process.stderr.write(`${JSON.stringify(error.report, null, 2)}\n`);
+    }
     process.exitCode = 1;
   } finally {
     await app?.close();

@@ -202,8 +202,11 @@ export type {
   NutritionDataSource,
   NutritionDataSourceStatus,
   NutritionDataSourcesResponse,
+  NutritionImportReport,
+  NutritionImportSummary,
   UsdaDatasetId,
   UsdaNutritionOverview,
   UsdaQueuedBatch,
   UsdaUiStatus,
 } from '@vita/types';
+export { parseNutritionImportReport } from './nutrition-import-response.js';
