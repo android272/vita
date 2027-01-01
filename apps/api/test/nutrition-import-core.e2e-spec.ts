@@ -2,10 +2,14 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { createNutritionImportCore } from '../src/nutrition/create-nutrition-import-core.js';
 import { NutritionImportCoreService } from '../src/nutrition/pipeline/nutrition-import-core.service.js';
-import { withNutritionImportRunLock } from '../src/nutrition/pipeline/nutrition-import-lock.js';
+import {
+  withNutritionImportRunLock,
+  withNutritionStagingLoadLock,
+} from '../src/nutrition/pipeline/nutrition-import-lock.js';
 import { UsdaBulkImportService } from '../src/nutrition/usda-bulk-import.service.js';
 import { NutritionIngestionService } from '../src/nutrition/nutrition-ingestion.service.js';
 import {
@@ -334,7 +338,351 @@ describe('shared nutrition import core', () => {
       ).rejects.toThrow(/already running/);
     });
   });
+
+  it('resumes a failed catalog write and matches an uninterrupted import', async () => {
+    const foods = manyFoods(260);
+    const directory = await writeFoods(temps, foods);
+    const baselineDir = await writeFoods(temps, foods);
+    const baseline = await core.importFromPath({
+      source: TEST_ADAPTER_SOURCE,
+      path: baselineDir,
+      datasetVersion: 'Test CNF fixture resume baseline',
+      keepStaging: false,
+    });
+    const baselineFoods = await catalogSnapshot(prisma);
+    await prisma.food.deleteMany({
+      where: {
+        source: TEST_ADAPTER_SOURCE,
+        sourceId: { startsWith: 'resume-' },
+      },
+    });
+
+    let transactions = 0;
+    const original = prisma.$transaction.bind(prisma);
+    prisma.$transaction = (async (...args: Parameters<typeof original>) => {
+      const result = await original(...args);
+      transactions += 1;
+      if (transactions === 2) {
+        throw new Error('simulated catalog crash');
+      }
+      return result;
+    }) as typeof prisma.$transaction;
+
+    await expect(
+      core.importFromPath({
+        source: TEST_ADAPTER_SOURCE,
+        path: directory,
+        datasetVersion: 'Test CNF fixture resume catalog',
+        keepStaging: false,
+      }),
+    ).rejects.toThrow(/simulated catalog crash/);
+    prisma.$transaction = original;
+
+    const failed = await prisma.nutritionImport.findFirstOrThrow({
+      where: { datasetVersion: 'Test CNF fixture resume catalog' },
+    });
+    expect(failed.translationStatus).toBe('FAILED');
+    expect(failed.stagingPurgedAt).toBeInstanceOf(Date);
+    expect(failed.checkpointOrdinal).toBeGreaterThan(0);
+    const writtenAfterFail = await prisma.food.count({
+      where: {
+        source: TEST_ADAPTER_SOURCE,
+        sourceId: { startsWith: 'resume-' },
+      },
+    });
+    expect(writtenAfterFail).toBeGreaterThan(0);
+    expect(writtenAfterFail).toBeLessThan(260);
+    const committed = await prisma.food.findMany({
+      where: {
+        source: TEST_ADAPTER_SOURCE,
+        sourceId: { startsWith: 'resume-' },
+      },
+      select: { sourceId: true, updatedAt: true },
+    });
+    const committedAt = new Map(
+      committed.map((food) => [food.sourceId, food.updatedAt.toISOString()]),
+    );
+
+    const resumed = await core.resumeFromPath({
+      importId: failed.id,
+      path: directory,
+      source: TEST_ADAPTER_SOURCE,
+    });
+    expect(resumed.datasets[0]?.importId).toBe(failed.id);
+    const after = await prisma.nutritionImport.findUniqueOrThrow({
+      where: { id: failed.id },
+    });
+    expect(after.translationStatus).toBe('SUCCEEDED');
+    expect(after.stagingPurgedAt).toBeInstanceOf(Date);
+    expect(await catalogSnapshot(prisma)).toEqual(baselineFoods);
+    const afterResume = await prisma.food.findMany({
+      where: {
+        source: TEST_ADAPTER_SOURCE,
+        sourceId: { in: [...committedAt.keys()] },
+      },
+      select: { sourceId: true, updatedAt: true },
+    });
+    for (const food of afterResume) {
+      expect(food.updatedAt.toISOString()).toBe(committedAt.get(food.sourceId));
+    }
+    expect(baseline.datasets[0]?.foodCount).toBe(260);
+    expect(
+      await prisma.food.count({
+        where: {
+          source: TEST_ADAPTER_SOURCE,
+          sourceId: { startsWith: 'resume-' },
+        },
+      }),
+    ).toBe(260);
+  });
+
+  it('resumes after a staging failure by rereading the same files', async () => {
+    const directory = await writeFoods(temps, [
+      {
+        sourceId: 'resume-stage-a',
+        name: 'Stage A',
+        amount: '1.000000',
+      },
+      {
+        sourceId: 'resume-stage-b',
+        name: 'Stage B',
+        amount: '1.000000',
+      },
+    ]);
+    const { fingerprintInputFiles, listDirectoryInputFiles } =
+      await import('../src/nutrition/pipeline/nutrition-import-checkpoint.js');
+    const files = await fingerprintInputFiles(
+      await listDirectoryInputFiles(directory),
+    );
+    const failed = await prisma.nutritionImport.create({
+      data: {
+        source: TEST_ADAPTER_SOURCE,
+        datasetVersion: 'Test CNF fixture resume staging',
+        loadedAt: new Date(),
+        translationStatus: 'FAILED',
+        errorMessage: 'Test CNF staging load failed.',
+        keepStaging: false,
+        stagingPurgedAt: new Date(),
+        stagingRowCount: 1,
+        checkpointPhase: 'staging',
+        checkpointOrdinal: 0,
+        checkpointFiles: files as unknown as Prisma.InputJsonValue,
+        checkpointOptions: { keepStaging: false },
+        checkpointCounts: {
+          foodCount: 0,
+          nutrientCount: 0,
+          portionCount: 0,
+          processedRows: 0,
+        },
+        resumeExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const resumed = await core.resumeFromPath({
+      importId: failed.id,
+      path: directory,
+      source: TEST_ADAPTER_SOURCE,
+    });
+    expect(resumed.datasets[0]?.foodCount).toBe(2);
+    const after = await prisma.nutritionImport.findUniqueOrThrow({
+      where: { id: failed.id },
+    });
+    expect(after.translationStatus).toBe('SUCCEEDED');
+    expect(after.stagingPurgedAt).toBeInstanceOf(Date);
+    expect(
+      await prisma.food.count({
+        where: {
+          source: TEST_ADAPTER_SOURCE,
+          sourceId: { in: ['resume-stage-a', 'resume-stage-b'] },
+        },
+      }),
+    ).toBe(2);
+  });
+
+  it('keeps failed staging when keepStaging is set and can resume from it', async () => {
+    const directory = await writeFoods(temps, [
+      {
+        sourceId: 'resume-keep-fail',
+        name: 'Keep fail',
+        amount: '1.000000',
+        failTranslation: true,
+      },
+    ]);
+    await expect(
+      core.importFromPath({
+        source: TEST_ADAPTER_SOURCE,
+        path: directory,
+        datasetVersion: 'Test CNF fixture resume keep',
+        keepStaging: true,
+      }),
+    ).rejects.toThrow(/translation failed/);
+    const failed = await prisma.nutritionImport.findFirstOrThrow({
+      where: { datasetVersion: 'Test CNF fixture resume keep' },
+    });
+    expect(failed.keepStaging).toBe(true);
+    expect(failed.stagingPurgedAt).toBeNull();
+    expect(await testStagingCount(prisma, failed.id)).toBeGreaterThan(0);
+  });
+
+  it('rejects a changed file and a superseded import without writing foods', async () => {
+    const directory = await writeFoods(temps, [
+      { sourceId: 'resume-reject', name: 'Reject', amount: '1.000000' },
+    ]);
+    let transactions = 0;
+    const original = prisma.$transaction.bind(prisma);
+    prisma.$transaction = (async (...args: Parameters<typeof original>) => {
+      const result = await original(...args);
+      transactions += 1;
+      if (transactions === 2) {
+        throw new Error('simulated catalog crash');
+      }
+      return result;
+    }) as typeof prisma.$transaction;
+    await expect(
+      core.importFromPath({
+        source: TEST_ADAPTER_SOURCE,
+        path: directory,
+        datasetVersion: 'Test CNF fixture resume reject',
+        keepStaging: false,
+      }),
+    ).rejects.toThrow(/simulated catalog crash/);
+    prisma.$transaction = original;
+    const failed = await prisma.nutritionImport.findFirstOrThrow({
+      where: { datasetVersion: 'Test CNF fixture resume reject' },
+    });
+    const before = await prisma.food.count({
+      where: { source: TEST_ADAPTER_SOURCE },
+    });
+    await writeFile(
+      join(directory, 'foods.json'),
+      JSON.stringify({
+        foods: [
+          { sourceId: 'resume-reject', name: 'Changed', amount: '1.000000' },
+        ],
+      }),
+    );
+    await expect(
+      core.resumeFromPath({
+        importId: failed.id,
+        path: directory,
+        source: TEST_ADAPTER_SOURCE,
+      }),
+    ).rejects.toThrow(/do not match|checkpoint was left unchanged/);
+    expect(
+      await prisma.food.count({ where: { source: TEST_ADAPTER_SOURCE } }),
+    ).toBe(before);
+
+    await writeFoodsAt(directory, [
+      { sourceId: 'resume-reject', name: 'Reject', amount: '1.000000' },
+    ]);
+    const newer = await writeFoods(temps, [
+      { sourceId: 'resume-newer', name: 'Newer', amount: '1.000000' },
+    ]);
+    await core.importFromPath({
+      source: TEST_ADAPTER_SOURCE,
+      path: newer,
+      datasetVersion: 'Test CNF fixture resume newer',
+      keepStaging: false,
+    });
+    await expect(
+      core.resumeFromPath({
+        importId: failed.id,
+        path: directory,
+        source: TEST_ADAPTER_SOURCE,
+      }),
+    ).rejects.toThrow(/no longer resumable/);
+  });
+
+  it('recovers an interrupted translation and leaves an active load alone', async () => {
+    const interrupted = await prisma.nutritionImport.create({
+      data: {
+        source: TEST_ADAPTER_SOURCE,
+        datasetVersion: 'Test CNF fixture interrupted translation',
+        loadedAt: new Date(),
+        translationStatus: 'LOADED',
+        checkpointPhase: 'writing',
+        checkpointOrdinal: 0,
+        checkpointFiles: [{ name: 'foods.json', sha256: 'abc' }],
+        checkpointOptions: { keepStaging: false },
+        resumeExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    await prisma.$executeRaw`
+      INSERT INTO "NutritionTestStaging" ("importId", "sourceId", name, amount, "failTranslation")
+      VALUES (${interrupted.id}::uuid, 'resume-interrupted', 'Interrupted', '1.000000', false)
+    `;
+    await core.recoverInterruptedImports();
+    const recovered = await prisma.nutritionImport.findUniqueOrThrow({
+      where: { id: interrupted.id },
+    });
+    expect(recovered.translationStatus).toBe('FAILED');
+    expect(recovered.stagingPurgedAt).toBeInstanceOf(Date);
+
+    const active = await prisma.nutritionImport.create({
+      data: {
+        source: TEST_ADAPTER_SOURCE,
+        datasetVersion: 'Test CNF fixture active load',
+        loadedAt: new Date(),
+        translationStatus: 'LOADING',
+      },
+    });
+    await withNutritionStagingLoadLock(active.id, async () => {
+      await core.recoverInterruptedImports();
+      const still = await prisma.nutritionImport.findUniqueOrThrow({
+        where: { id: active.id },
+      });
+      expect(still.translationStatus).toBe('LOADING');
+    });
+  });
 });
+
+function manyFoods(count: number): Array<{
+  sourceId: string;
+  name: string;
+  amount: string;
+}> {
+  return Array.from({ length: count }, (_, index) => ({
+    sourceId: `resume-${String(index + 1).padStart(3, '0')}`,
+    name: `Resume food ${index + 1}`,
+    amount: '1.000000',
+  }));
+}
+
+async function writeFoodsAt(
+  directory: string,
+  foods: Array<{
+    sourceId: string;
+    name: string;
+    amount: string;
+    failLoad?: boolean;
+    failTranslation?: boolean;
+  }>,
+): Promise<void> {
+  await writeFile(join(directory, 'foods.json'), JSON.stringify({ foods }));
+}
+
+async function catalogSnapshot(prisma: PrismaService): Promise<
+  Array<{
+    sourceId: string | null;
+    name: string;
+    nutrients: number;
+    portions: number;
+  }>
+> {
+  const foods = await prisma.food.findMany({
+    where: {
+      source: TEST_ADAPTER_SOURCE,
+      sourceId: { startsWith: 'resume-' },
+    },
+    include: { nutrients: true, portions: true },
+    orderBy: { sourceId: 'asc' },
+  });
+  return foods.map((food) => ({
+    sourceId: food.sourceId,
+    name: food.name,
+    nutrients: food.nutrients.length,
+    portions: food.portions.length,
+  }));
+}
 
 async function writeFoods(
   temps: string[],
@@ -372,6 +720,9 @@ async function removeRows(prisma: PrismaService): Promise<void> {
           datasetVersion: { startsWith: 'FoodData Central fixture isolation' },
         },
         { datasetVersion: { startsWith: 'FoodData Central fixture busy' } },
+        { datasetVersion: { startsWith: 'Test CNF fixture resume' } },
+        { datasetVersion: { startsWith: 'Test CNF fixture interrupted' } },
+        { datasetVersion: { startsWith: 'Test CNF fixture active' } },
       ],
     },
   });

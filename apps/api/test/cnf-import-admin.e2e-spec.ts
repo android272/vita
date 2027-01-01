@@ -115,6 +115,9 @@ describe('CNF admin download and upload', () => {
       await prisma.food.deleteMany({
         where: { source: 'CNF', sourceId: { in: SOURCE_IDS } },
       });
+      await prisma.nutritionImport.deleteMany({
+        where: { source: 'CNF' },
+      });
       const userIds = [adminId, memberId].filter((id) => id !== '');
       if (userIds.length > 0) {
         await prisma.session.deleteMany({ where: { userId: { in: userIds } } });

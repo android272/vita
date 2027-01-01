@@ -134,6 +134,10 @@ export interface NutritionImportSummary {
   portionCount: number | null;
   stagingRowCount: number | null;
   report: NutritionImportReport | null;
+  resumable: boolean;
+  checkpointPhase: string | null;
+  checkpointOrdinal: number | null;
+  resumeExpiresAt: string | null;
 }
 
 export interface UsdaCatalogStatus {

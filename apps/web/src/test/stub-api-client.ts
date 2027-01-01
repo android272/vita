@@ -127,6 +127,9 @@ export function stubApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     startUsdaDownload: unimplemented('startUsdaDownload'),
     uploadUsdaZip: unimplemented('uploadUsdaZip'),
     pruneUsdaStaging: unimplemented('pruneUsdaStaging'),
+    resumeUsdaImport: unimplemented('resumeUsdaImport'),
+    resumeUsdaUpload: unimplemented('resumeUsdaUpload'),
+    resumeUsdaDownload: unimplemented('resumeUsdaDownload'),
     getCnfNutritionOverview: async () => ({
       catalog: {
         lastDatasetVersion: null,

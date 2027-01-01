@@ -42,6 +42,20 @@ export class UsdaImportProcessor {
         data.requestedByUserId,
         data.activeHouseholdId,
       );
+      if (data.resumeImportId !== undefined && data.resumeImportId !== null) {
+        return this.imports.resumeFromPath(
+          {
+            importId: data.resumeImportId,
+            path: data.path,
+            requireImportRoot: true,
+          },
+          {
+            onProgress: throttleJobProgress(async (progress) => {
+              await job.updateProgress(progress);
+            }),
+          },
+        );
+      }
       return this.imports.importFromPath(
         {
           path: data.path,
@@ -73,6 +87,7 @@ export class UsdaImportProcessor {
           workDir: data.workDir,
           includeBranded: data.includeBranded,
           keepStaging: data.keepStaging,
+          resumeImportId: data.resumeImportId ?? null,
         },
         {
           onProgress: throttleJobProgress(async (progress) => {

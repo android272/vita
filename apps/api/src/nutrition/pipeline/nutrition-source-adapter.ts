@@ -190,6 +190,15 @@ export interface NutritionSourceAdapter {
     importId: string,
     options: NutritionSourceOptions,
   ): Promise<NutritionAdapterInspection>;
+
+  /**
+   * Files whose SHA-256 fingerprints are stored on the import checkpoint.
+   * Resume rereads these files. Gzip files are hashed as stored on disk.
+   */
+  listInputFiles?(
+    directory: string,
+    options: NutritionSourceOptions,
+  ): Promise<Array<{ name: string; path: string }>>;
 }
 
 export function adapterUsesStreaming(adapter: NutritionSourceAdapter): boolean {

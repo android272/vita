@@ -563,6 +563,23 @@ export interface ApiClient {
     importId?: string,
     signal?: AbortSignal,
   ): Promise<UsdaPruneSummary>;
+  /** `POST /nutrition/imports/:id/resume`. Queues a resume from a server path. */
+  resumeUsdaImport(
+    importId: string,
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<{ jobId: string; state: 'queued' }>;
+  /** `POST /nutrition/imports/:id/resume/upload`. Resume with the original zip. */
+  resumeUsdaUpload(
+    importId: string,
+    file: Blob,
+    signal?: AbortSignal,
+  ): Promise<UsdaQueuedBatch>;
+  /** `POST /nutrition/imports/:id/resume/download`. Re-download the official zip. */
+  resumeUsdaDownload(
+    importId: string,
+    signal?: AbortSignal,
+  ): Promise<UsdaQueuedBatch>;
   /** `GET /nutrition/imports/cnf/overview`. Instance admin only. */
   getCnfNutritionOverview(signal?: AbortSignal): Promise<CnfNutritionOverview>;
   /** `POST /nutrition/imports/cnf/download`. Queues the official CNF 2026 ZIP. */
@@ -1467,6 +1484,79 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
         },
       );
       return parseUsdaPrune(loaded.body, url, loaded.status);
+    },
+
+    async resumeUsdaImport(
+      importId: string,
+      path: string,
+      signal?: AbortSignal,
+    ): Promise<{ jobId: string; state: 'queued' }> {
+      const url = `${baseUrl}/nutrition/imports/${importId}/resume`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/imports/:id/resume',
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          cache: 'no-store',
+          body: JSON.stringify({ path }),
+          signal,
+        },
+      );
+      const record = loaded.body as { jobId?: unknown; state?: unknown };
+      if (typeof record.jobId !== 'string' || record.state !== 'queued') {
+        throw new Error('USDA resume did not return a queued job.');
+      }
+      return { jobId: record.jobId, state: 'queued' };
+    },
+
+    async resumeUsdaUpload(
+      importId: string,
+      file: Blob,
+      signal?: AbortSignal,
+    ): Promise<UsdaQueuedBatch> {
+      const url = `${baseUrl}/nutrition/imports/${importId}/resume/upload`;
+      const body = new FormData();
+      body.append('file', file);
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/imports/:id/resume/upload',
+        {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          body,
+          signal,
+        },
+      );
+      return parseUsdaQueuedBatch(loaded.body, url, loaded.status);
+    },
+
+    async resumeUsdaDownload(
+      importId: string,
+      signal?: AbortSignal,
+    ): Promise<UsdaQueuedBatch> {
+      const url = `${baseUrl}/nutrition/imports/${importId}/resume/download`;
+      const loaded = await readJson(
+        fetchImpl,
+        url,
+        'POST /nutrition/imports/:id/resume/download',
+        {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          signal,
+        },
+      );
+      return parseUsdaQueuedBatch(loaded.body, url, loaded.status);
     },
 
     async getCnfNutritionOverview(

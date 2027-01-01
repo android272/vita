@@ -213,6 +213,12 @@ export class NutritionTestAdapter implements NutritionSourceAdapter {
     return emptyInspection();
   }
 
+  async listInputFiles(
+    directory: string,
+  ): Promise<Array<{ name: string; path: string }>> {
+    return [{ name: 'foods.json', path: join(directory, 'foods.json') }];
+  }
+
   classifyFailure(error: unknown) {
     const message = error instanceof Error ? error.message : '';
     const idMatch = message.match(/for ([A-Za-z0-9._:-]+)/);

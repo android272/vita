@@ -101,6 +101,29 @@ export async function withNutritionImportRunLock<T>(
   }
 }
 
+/**
+ * Run work only when the shared import-run lock is free.
+ * Returns undefined when another CLI or worker is still importing.
+ */
+export async function tryWithNutritionImportRunLock<T>(
+  work: () => Promise<T>,
+): Promise<T | undefined> {
+  const client = await openLockClient();
+  try {
+    const locked = await tryLock(client, IMPORT_RUN_LOCK_KEYS);
+    if (!locked) {
+      return undefined;
+    }
+    try {
+      return await work();
+    } finally {
+      await unlock(client, IMPORT_RUN_LOCK_KEYS);
+    }
+  } finally {
+    await client.end();
+  }
+}
+
 /** Two int4 keys for pg_advisory_lock. Exported for tests. */
 export function nutritionStagingLockKeys(importId: string): [number, number] {
   const hex = importId.replaceAll('-', '').toLowerCase();
