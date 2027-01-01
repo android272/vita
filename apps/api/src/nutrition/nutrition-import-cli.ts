@@ -14,19 +14,20 @@ import {
   type NutritionImportProgress,
 } from './pipeline/nutrition-import-core.service.js';
 import { formatNutritionProgressCounters } from './pipeline/nutrition-import-progress.js';
+import { CnfBulkImportService } from './cnf/cnf-bulk-import.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
 
 const USAGE = `Usage:
-  nutrition-import import --source <source> --path <directory> --dataset-version <label> [--include-branded] [--keep-staging]
+  nutrition-import import --source <source> --path <zip-or-directory> --dataset-version <label> [--include-branded] [--keep-staging] [--encoding <utf-8|windows-1252>]
   nutrition-import prune [--source <source>] [--import <uuid>]
   nutrition-import report --import <uuid>
 
 Reads a local nutrition dataset and runs the shared import core.
---source is a NutritionImportSource value such as USDA_FDC.
-Staging rows are deleted after a successful or failed translation unless
---keep-staging is set. prune deletes staging that was kept or left behind.
-Omit --source on prune to purge every registered source. The NutritionImport
-audit row stays. This command does not download files.
+--source is a NutritionImportSource value such as USDA_FDC or CNF.
+CNF also accepts --source cnf. Staging rows are deleted after a successful or
+failed translation unless --keep-staging is set. prune deletes staging that was
+kept or left behind. Omit --source on prune to purge every registered source.
+The NutritionImport audit row stays. This command does not download files.
 `;
 
 export type NutritionImportCli =
@@ -37,6 +38,7 @@ export type NutritionImportCli =
       datasetVersion: string;
       includeBranded: boolean;
       keepStaging: boolean;
+      encoding: string | null;
     }
   | {
       command: 'prune';
@@ -81,14 +83,15 @@ export function parseNutritionImportCli(
   if (command === 'prune') {
     rejectUnexpected(flags, ['import', 'source']);
     const source = flags.source ?? null;
-    if (source !== null && !isNutritionImportSource(source)) {
+    const normalized = source === null ? null : normalizeCliSource(source);
+    if (normalized !== null && !isNutritionImportSource(normalized)) {
       throw new NutritionImportCliError(
         `Nutrition import source ${source} is not supported.`,
       );
     }
     return {
       command: 'prune',
-      source,
+      source: normalized,
       importId: flags.import ?? null,
     };
   }
@@ -98,6 +101,7 @@ export function parseNutritionImportCli(
     'dataset-version',
     'include-branded',
     'keep-staging',
+    'encoding',
   ]);
   const source = flags.source;
   const path = flags.path;
@@ -107,14 +111,15 @@ export function parseNutritionImportCli(
       'Nutrition import requires --source <source>.',
     );
   }
-  if (!isNutritionImportSource(source)) {
+  const normalized = normalizeCliSource(source);
+  if (!isNutritionImportSource(normalized)) {
     throw new NutritionImportCliError(
       `Nutrition import source ${source} is not supported.`,
     );
   }
   if (path === undefined || path.trim() === '') {
     throw new NutritionImportCliError(
-      'Nutrition import requires --path <directory>.',
+      'Nutrition import requires --path <zip-or-directory>.',
     );
   }
   if (datasetVersion === undefined || datasetVersion.trim() === '') {
@@ -122,14 +127,39 @@ export function parseNutritionImportCli(
       'Nutrition import requires --dataset-version <label>.',
     );
   }
+  if (normalized !== 'CNF' && flags.encoding !== undefined) {
+    throw new NutritionImportCliError(
+      'Nutrition import option --encoding is only valid for CNF.',
+    );
+  }
+  if (normalized === 'CNF' && flags['include-branded'] === 'true') {
+    throw new NutritionImportCliError(
+      'Nutrition import option --include-branded is only valid for USDA_FDC.',
+    );
+  }
   return {
     command: 'import',
-    source,
+    source: normalized,
     path,
     datasetVersion,
     includeBranded: flags['include-branded'] === 'true',
     keepStaging: flags['keep-staging'] === 'true',
+    encoding: flags.encoding ?? null,
   };
+}
+
+function normalizeCliSource(source: string): string {
+  const trimmed = source.trim();
+  if (trimmed.toLowerCase() === 'cnf') {
+    return 'CNF';
+  }
+  if (
+    trimmed.toLowerCase() === 'usda_fdc' ||
+    trimmed.toLowerCase() === 'usda'
+  ) {
+    return 'USDA_FDC';
+  }
+  return trimmed;
 }
 
 @Module({
@@ -186,6 +216,20 @@ async function main(): Promise<void> {
           includeBranded: command.includeBranded,
           keepStaging: command.keepStaging,
           requireImportRoot: false,
+        },
+        { onProgress: writeCliProgress },
+      );
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      return;
+    }
+    if (command.source === 'CNF') {
+      const imports = app.get(CnfBulkImportService);
+      const result = await imports.importFromPath(
+        {
+          path: command.path,
+          datasetVersion: command.datasetVersion,
+          keepStaging: command.keepStaging,
+          encoding: command.encoding ?? undefined,
         },
         { onProgress: writeCliProgress },
       );

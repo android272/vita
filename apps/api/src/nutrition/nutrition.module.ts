@@ -5,6 +5,7 @@ import { NutritionIngestionService } from './nutrition-ingestion.service.js';
 import { createNutritionSourceRegistry } from './create-nutrition-import-core.js';
 import { NutritionImportCoreService } from './pipeline/nutrition-import-core.service.js';
 import { NutritionSourceRegistry } from './pipeline/nutrition-source-registry.js';
+import { CnfBulkImportService } from './cnf/cnf-bulk-import.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
 
 /**
@@ -44,10 +45,17 @@ import { UsdaBulkImportService } from './usda-bulk-import.service.js';
         NutritionImportCoreService,
       ],
     },
+    {
+      provide: CnfBulkImportService,
+      useFactory: (prisma: PrismaService, core: NutritionImportCoreService) =>
+        new CnfBulkImportService(prisma, core),
+      inject: [PrismaService, NutritionImportCoreService],
+    },
   ],
   exports: [
     NutritionIngestionService,
     UsdaBulkImportService,
+    CnfBulkImportService,
     NutritionImportCoreService,
     NutritionSourceRegistry,
   ],
