@@ -1,0 +1,13 @@
+﻿Nutrient_Code,Nutrient_Symbol,Nutrient_Unit,Nutrient_Name_EN,Nutrient_Name_FR,Tagname,Nutrient_Decimals
+203,PROT,Gram,Protein,Protéines,PROCNT,2
+208,KCAL,kilocalorie,Energy (kilocalories),Énergie (kilocalories),ENERC_KCAL,0
+268,KJ,kilojoule,Energy (kilojoules),Énergie (kilojoules),ENERC_KJ,0
+260,MANN,Gram,Mannitol,Mannitol,MANN,2
+319,RT-µg,Microgram,Retinol,Rétinol,RETOL,0
+321,BC-µg,Microgram,Beta carotene,Bêta-carotène,CARTB,0
+324,D3+D2-IU,International Unit,Vitamin D (International Units),Vitamine D,VITD,0
+328,D3+D2-µg,Microgram,Vitamin D (D2 + D3),Vitamine D,VITD,1
+417,FOLA,Microgram,Total folacin,Folacine totale,FOL,0
+431,FOAC,Microgram,Folic acid,Acide folique,FOLAC,0
+432,FOLN,Microgram,Naturally occurring folate,Folate naturel,FOLFD,0
+435,DFE,Microgram,Dietary folate equivalents,Équivalents de folate alimentaire,FOLDFE,0

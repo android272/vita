@@ -185,6 +185,13 @@ describe('Prisma migrations', () => {
       'UsdaMeasureUnit',
       'UsdaFoodCategory',
       'UsdaBrandedFood',
+      'CnfFood',
+      'CnfFoodGroup',
+      'CnfNutrient',
+      'CnfNutrientAmount',
+      'CnfMeasureWeightConversion',
+      'CnfMeasureType',
+      'CnfMeasureName',
     ]) {
       const block = modelBlock(schema, name);
       expect(block).not.toMatch(/^\s*householdId\s/m);
@@ -308,6 +315,20 @@ describe('Prisma migrations', () => {
     expect(check).toContain(`"source" = 'USER'`);
     expect(check).toContain('"householdId" IS NULL');
     expect(check).toContain('"deletedAt" IS NULL');
+  });
+
+  it('adds CNF staging tables without a household id', () => {
+    const sql = readFileSync(
+      join(migrationsDir, '20270101230000_add_cnf_staging', 'migration.sql'),
+      'utf8',
+    );
+    expect(sql).toContain('CREATE TABLE "CnfFood"');
+    expect(sql).toContain('CREATE TABLE "CnfNutrientAmount"');
+    expect(sql).toContain('CREATE TABLE "CnfMeasureWeightConversion"');
+    expect(sql).toContain('"foodCode" TEXT NOT NULL');
+    expect(sql).toContain('ON DELETE CASCADE');
+    expect(sql).not.toContain('"householdId"');
+    expect(sql).not.toContain('"deletedAt"');
   });
 
   it('records whether a nutrition import asked to keep staging', () => {

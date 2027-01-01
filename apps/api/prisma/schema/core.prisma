@@ -621,6 +621,13 @@ model NutritionImport {
   usdaFoodCategories UsdaFoodCategory[]
   usdaBrandedFoods   UsdaBrandedFood[]
   usdaSkippedFoods   UsdaSkippedFood[]
+  cnfFoods           CnfFood[]
+  cnfFoodGroups      CnfFoodGroup[]
+  cnfNutrients       CnfNutrient[]
+  cnfNutrientAmounts CnfNutrientAmount[]
+  cnfMeasureWeights  CnfMeasureWeightConversion[]
+  cnfMeasureTypes    CnfMeasureType[]
+  cnfMeasureNames    CnfMeasureName[]
 }
 
 /// Who caused an audit event. USER is a signed-in or attributed identity.
@@ -1097,4 +1104,122 @@ model UsdaSkippedFood {
   import    NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, fdcId])
+}
+
+/// CNF Food_Name.csv. Cells stay text in Health Canada's columns.
+/// This table has no householdId and no deletedAt.
+model CnfFood {
+  id                      String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId                String          @db.Uuid
+  foodCode                String
+  foodDescriptionEn       String
+  foodDescriptionFr       String?
+  alternateDescriptionEn  String?
+  alternateDescriptionFr  String?
+  foodSourceCode          String?
+  usdaNdbCode             String?
+  cnfFoodGroupCode        String?
+  commentEn               String?
+  commentFr               String?
+  scientificName          String?
+  foodLastUpdatedDate     String?
+  createdAt               DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime        @updatedAt @db.Timestamptz(6)
+  import                  NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, foodCode])
+}
+
+/// CNF CNF_Food_Group.csv.
+model CnfFoodGroup {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId       String          @db.Uuid
+  foodGroupCode  String
+  descriptionEn  String
+  descriptionFr  String?
+  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
+  import         NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, foodGroupCode])
+}
+
+/// CNF Nutrient_Name.csv.
+model CnfNutrient {
+  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId         String          @db.Uuid
+  nutrientCode     String
+  nutrientSymbol   String?
+  nutrientUnit     String
+  nutrientNameEn   String
+  nutrientNameFr   String?
+  tagname          String?
+  nutrientDecimals String?
+  createdAt        DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(6)
+  import           NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, nutrientCode])
+}
+
+/// CNF Nutrient_Amount.csv. Amounts stay text until the CNF translator runs.
+model CnfNutrientAmount {
+  id                       String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId                 String          @db.Uuid
+  foodCode                 String
+  nutrientCode             String
+  nutrientAmount           String?
+  stdError                 String?
+  observations             String?
+  nutrientSourceCode       String?
+  nutrientLastUpdatedDate  String?
+  createdAt                DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime        @updatedAt @db.Timestamptz(6)
+  import                   NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, foodCode, nutrientCode])
+}
+
+/// CNF Measure_Weight_Conversion.csv. The conversion value is grams in CNF 2026.
+model CnfMeasureWeightConversion {
+  id                                      String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId                                String          @db.Uuid
+  foodCode                                String
+  measureTypeCode                         String
+  measureCode                             String
+  measureWeightConversion                 String?
+  measureWeightConversionLastUpdatedDate  String?
+  createdAt                               DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt                               DateTime        @updatedAt @db.Timestamptz(6)
+  import                                  NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, foodCode, measureTypeCode, measureCode])
+}
+
+/// CNF Measure_Type.csv.
+model CnfMeasureType {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId       String          @db.Uuid
+  measureTypeCode String
+  descriptionEn  String
+  descriptionFr  String?
+  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
+  import         NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, measureTypeCode])
+}
+
+/// CNF Measure_Name.csv.
+model CnfMeasureName {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId       String          @db.Uuid
+  measureCode    String
+  descriptionEn  String
+  descriptionFr  String?
+  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
+  import         NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, measureCode])
 }

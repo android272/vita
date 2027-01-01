@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { NutritionSourceRegistry } from './nutrition-source-registry.js';
+import { CnfSourceAdapter } from '../cnf/cnf-source.adapter.js';
 import { UsdaSourceAdapter } from '../usda-source.adapter.js';
 import {
   nutritionImportRunLockKeys,
@@ -24,7 +25,8 @@ describe('nutrition import core', () => {
     expect(() => registry.register(new UsdaSourceAdapter())).toThrow(
       /already registered/,
     );
-    expect(() => registry.get('CNF')).toThrow(/no adapter/);
+    registry.register(new CnfSourceAdapter());
+    expect(registry.get('CNF').displayName).toBe('CNF');
   });
 
   it('keeps the existing staging lock namespace and a separate run lock', () => {

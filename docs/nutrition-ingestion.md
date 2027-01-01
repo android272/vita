@@ -2,7 +2,7 @@
 
 Nutrition imports use three layers. Recipes, the pantry, and the food log read only the third. The running app does not call USDA, or any other nutrition service, during search or catalog reads.
 
-Every source uses the shared import core in `apps/api/src/nutrition/pipeline/`. That core owns the `NutritionImport` lifecycle, grouped catalog writes, advisory locks, staging purge, leftover cleanup, and prune. A source adapter supplies file discovery, staging, validation, and translation. USDA FoodData Central is the first adapter. The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls that core. An instance admin can also start a one-click download or a zip upload from Settings → Nutrition. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer. The generic `nutrition:import` CLI accepts `--source` and can prune across registered sources.
+Every source uses the shared import core in `apps/api/src/nutrition/pipeline/`. That core owns the `NutritionImport` lifecycle, grouped catalog writes, advisory locks, staging purge, leftover cleanup, and prune. A source adapter supplies file discovery, staging, validation, and translation. USDA FoodData Central is the first adapter. Canadian Nutrient File (CNF) is the second. The USDA bulk importer (CLI, BullMQ job, and admin HTTP route) calls that core. An instance admin can also start a one-click download or a zip upload from Settings → Nutrition. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer. The generic `nutrition:import` CLI accepts `--source` and can prune across registered sources. CNF download and Settings upload are later work.
 
 ## The three layers
 
@@ -26,7 +26,7 @@ Staging and the import record live in `apps/api/prisma/schema/core.prisma`. They
 
 | Column                         | Meaning                                                                                                     |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `source`                       | `USDA_FDC` today. `CNF` and `OPEN_FOOD_FACTS` are reserved for later adapters.                              |
+| `source`                       | `USDA_FDC` or `CNF`. `OPEN_FOOD_FACTS` is reserved for a later adapter.                                     |
 | `datasetVersion`               | The label the loader was given, such as `FoodData Central December 2025`.                                   |
 | `loadedAt`                     | When the files were stored in staging.                                                                      |
 | `translationStatus`            | `LOADING` while staging is being written, `LOADED` after a successful load, then `SUCCEEDED` or `FAILED`.   |
@@ -137,7 +137,7 @@ A new source, including Vita's own nutrition database, does not change the table
 
 Recipes, the pantry, and the food log keep reading the catalog. They do not read the new staging tables. If that source changes its layout, change its staging columns and its translator. Leave the other translators and the core alone. Importing or pruning one source never deletes another source's retained staging or foods.
 
-`FoodSource` is `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, and `USER`. `NutritionImportSource` is `USDA_FDC`, `CNF`, and `OPEN_FOOD_FACTS`. A source that is none of those needs a new enum value and a migration. PostgreSQL cannot use a newly added enum value in the same transaction that adds it, so the value and any check constraint that names it land in separate migrations. `USER` foods are not imports. Households create them through `POST /foods`, with or without a source loaded. CNF and Open Food Facts adapters are later issues; this catalog can already store those foods as instance-wide, read-only rows.
+`FoodSource` is `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, and `USER`. `NutritionImportSource` is `USDA_FDC`, `CNF`, and `OPEN_FOOD_FACTS`. A source that is none of those needs a new enum value and a migration. PostgreSQL cannot use a newly added enum value in the same transaction that adds it, so the value and any check constraint that names it land in separate migrations. `USER` foods are not imports. Households create them through `POST /foods`, with or without a source loaded. The CNF adapter writes instance-wide, read-only foods. Open Food Facts remains a later adapter; this catalog can already store those foods as instance-wide, read-only rows.
 
 ## USDA bulk import
 
@@ -238,3 +238,45 @@ Staging tables are a workbench, not a second copy of the catalog. This is the st
 7. Do not call the source's network API from the running app. A new source adds its own staging tables, its own translator, and the same purge-by-default behavior.
 
 A multi-directory import commits each dataset as it succeeds. A later dataset's failure leaves the earlier catalog rows in place and reports the directory that failed. Re-running the import updates those foods instead of duplicating them. Purged staging cannot be translated again. Run the import from the files.
+
+## Canadian Nutrient File bulk import
+
+Download the official CNF 2026 ZIP from [open.canada.ca](https://open.canada.ca/data/en/dataset/1b6139bd-ed7e-4043-bc28-ff00e10f3109): [cnf_fcen_all-files-data_2026.zip](https://open.canada.ca/data/dataset/1b6139bd-ed7e-4043-bc28-ff00e10f3109/resource/019f2a90-e3a9-489d-b6e1-f74f4ba1d006/download/cnf_fcen_all-files-data_2026.zip). The CLI never downloads that file. Point `--path` at the ZIP or at an extracted directory. Temporary extracted files are deleted after the import, including on failure.
+
+The published files are UTF-8 with a byte order mark. The loader strips the mark and decodes UTF-8 strictly. Pass `--encoding windows-1252` for a legacy copy. Invalid bytes fail the import. They are not replaced.
+
+CNF 2026 merged refuse, yield, and conversion factors into `Measure_Weight_Conversion.csv`. `Measure_Weight_Conversion` is the weight in grams. The loader stages `Food_Name.csv`, `CNF_Food_Group.csv`, `Nutrient_Name.csv`, `Nutrient_Amount.csv`, `Measure_Weight_Conversion.csv`, `Measure_Type.csv`, and `Measure_Name.csv`. Food source and nutrient source files are provenance lookups and are ignored. Headers are validated against the published files, including `ScientificName` and `Measure_Description_and_Unit_EN`.
+
+| Vita column                              | CNF source                                                                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| `Food.source`                            | `CNF`                                                                                |
+| `Food.sourceId`                          | `Food_Code`                                                                          |
+| `Food.name`                              | `Food_Description_EN`                                                                |
+| `Food.description`                       | `Food_Description_FR`, replaced on re-import                                         |
+| `Food.category`                          | English CNF food group                                                               |
+| `FoodNutrient.amountPer100g`             | `Nutrient_Amount`, already per 100 g                                                 |
+| `FoodPortion.gramWeight`                 | `Measure_Weight_Conversion` for measure type 6                                       |
+| `FoodPortion.description`                | English measure name                                                                 |
+| `FoodPortion.volumeAmount`, `volumeUnit` | Set only when the English measure unambiguously describes a volume, such as `250 ml` |
+
+Refuse (type 3) and yield (type 9) measures are skipped. Foods with no English name, portions whose weight rounds to zero or less, and rows that reference a missing food, nutrient, or measure are rejected and reported. Blank and negative nutrient amounts follow the USDA skip rules. Nutrient mapping is in [cnf-nutrient-mapping.md](cnf-nutrient-mapping.md). CNF foods stay separate from USDA foods even when `USDA_NDB_Code` is present.
+
+The dataset is published under the [Open Government Licence - Canada](https://open.canada.ca/en/open-government-licence-canada). Credit it as `Canadian Nutrient File, Health Canada, 2026`. Vita is not endorsed by Health Canada.
+
+```bash
+pnpm --filter @vita/api nutrition:import -- import \
+  --source cnf \
+  --path /path/to/cnf_fcen_all-files-data_2026.zip \
+  --dataset-version "Canadian Nutrient File 2026"
+
+pnpm --filter @vita/api nutrition:import -- import \
+  --source CNF \
+  --path /path/to/extracted-cnf \
+  --dataset-version "Canadian Nutrient File 2026" \
+  --encoding windows-1252 \
+  --keep-staging
+
+pnpm --filter @vita/api nutrition:import -- prune --source CNF
+```
+
+When `USDA_IMPORT_ROOT` is set, the CNF path must resolve inside that directory. The same staging purge, `--keep-staging`, and prune rules apply.
