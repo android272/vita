@@ -55,6 +55,7 @@ export default defineConfig({
       'test/recipe-sub-recipes.e2e-spec.ts',
       'test/recipe-sub-recipe-use.e2e-spec.ts',
       'test/recipe-last-cooked.e2e-spec.ts',
+      'test/reference-data.e2e-spec.ts',
     ],
   },
 });

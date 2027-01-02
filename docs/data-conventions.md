@@ -133,7 +133,7 @@ Prisma model and field names are the table and column names. Prisma quotes them,
 
 During pre-release, migrations may be edited or replaced, including previously merged ones, as long as a fresh database sets up cleanly. Do not preserve existing data across versions unless an issue explicitly asks for it. See the [Pre-release policy](../AGENTS.md#pre-release-policy).
 
-Schema folder: `apps/api/prisma/schema/` (`core.prisma`, plus `<moduleId>.prisma` when a module owns tables). Ownership rules: [DATA_MODEL.md](DATA_MODEL.md) sections 4.1 and 4.2. Check them with `pnpm --filter @vita/api schema:ownership`.
+Schema folder: `apps/api/prisma/schema/` (`core.prisma`, `reference-data.prisma`, `nutrition.prisma`, plus `<moduleId>.prisma` when a module owns tables). Ownership rules: [DATA_MODEL.md](DATA_MODEL.md) sections 4.1 and 4.2. Check them with `pnpm --filter @vita/api schema:ownership`.
 
 Config: `apps/api/prisma.config.ts`. It reads `DATABASE_URL` from the environment, then from the repository root `.env`, then from `apps/api/.env`.
 

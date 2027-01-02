@@ -187,16 +187,17 @@ describe('schema folder layout', () => {
 });
 
 describe('declarations and foreign keys', () => {
-  it('parses the committed core.prisma file', () => {
-    const contents = readFileSync(
-      join(repoRoot, 'apps/api/prisma/schema/core.prisma'),
-      'utf8',
-    );
-    expect(
-      lintSchemaSources([
-        { path: 'apps/api/prisma/schema/core.prisma', contents },
-      ]),
-    ).toEqual([]);
+  it('parses the committed Core schema files', () => {
+    const schemaDir = join(repoRoot, 'apps/api/prisma/schema');
+    const files = [
+      'core.prisma',
+      'reference-data.prisma',
+      'nutrition.prisma',
+    ].map((fileName) => ({
+      path: `apps/api/prisma/schema/${fileName}`,
+      contents: readFileSync(join(schemaDir, fileName), 'utf8'),
+    }));
+    expect(lintSchemaSources(files)).toEqual([]);
   });
 
   it('rejects a model declared in two files', () => {
@@ -281,6 +282,50 @@ model Post {
       ),
     ]);
     expect(violations).toEqual([]);
+  });
+
+  it('treats reference-data.prisma and nutrition.prisma as Core files', () => {
+    const violations = lintSchemaSources([
+      source('core.prisma', coreFile('entities ReferenceEntity[]')),
+      source(
+        'reference-data.prisma',
+        `model ReferenceEntity {
+  id     String @id
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+}
+`,
+      ),
+      source(
+        'nutrition.prisma',
+        `model FoodProfile {
+  entityId String          @id
+  entity   ReferenceEntity @relation(fields: [entityId], references: [id])
+}
+`,
+      ),
+    ]);
+    expect(violations).toEqual([]);
+  });
+
+  it('rejects a module foreign key to a Core reference-data model', () => {
+    const violations = lintSchemaSources([
+      source('core.prisma', coreFile()),
+      source(
+        'reference-data.prisma',
+        'model ReferenceEntity {\n  id String @id\n}\n',
+      ),
+      source(
+        'recipes.prisma',
+        `model Recipe {
+  id       String          @id
+  entityId String
+  entity   ReferenceEntity @relation(fields: [entityId], references: [id])
+}
+`,
+      ),
+    ]);
+    expectViolation(violations, 'cross-owner-relation', 'Recipe.entity');
   });
 
   it('allows a module to use a Core enum', () => {

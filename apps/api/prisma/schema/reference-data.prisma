@@ -1,0 +1,371 @@
+// Vita Core owns this file. Shared reference data for foods, plants, oils,
+// preparations, compounds, and later medications. Domain Apps store their
+// own extension tables and read these rows through Core services.
+// entityKind, domain, relationshipType, claimType, identifier scheme, and
+// data-source code are strings so a new kind or source does not need a
+// PostgreSQL enum change.
+
+/// Redistribution rule recorded on a data source and snapshotted on each import.
+enum RedistributionPolicy {
+  public_domain
+  attribution_required
+  share_alike
+  no_redistribution
+  unknown
+}
+
+/// Latest translation attempt for one reference-data load.
+/// Same lifecycle as NutritionImportStatus. NutritionImport stays until #262.
+enum ReferenceImportStatus {
+  LOADING
+  LOADED
+  SUCCEEDED
+  FAILED
+}
+
+/// Registered origin of imported or custom reference data.
+/// `code` is the stable public key (`USDA_FDC`, `CNF`, a later herb source).
+/// Instance-wide: no householdId and no deletedAt. Vita ships importer code,
+/// not third-party datasets.
+model DataSource {
+  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                 String               @unique
+  domain               String
+  displayName          String
+  datasetUrl           String?
+  licenseName          String?
+  licenseUrl           String?
+  extraLicenseName     String?
+  extraLicenseUrl      String?
+  attributionText      String
+  redistributionPolicy RedistributionPolicy
+  notes                String?
+  /// Lower numbers rank first when a later matcher needs a default order.
+  defaultPriority      Int
+  metadata             Json?                @db.JsonB
+  createdAt            DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @db.Timestamptz(6)
+  imports              ReferenceImport[]
+  sourceRecords        SourceRecord[]
+
+  @@index([domain])
+  @@index([defaultPriority])
+}
+
+/// One load of a reference-data source into staging.
+/// Replaces NutritionImport after #262. Staging tables stay adapter-owned
+/// and are not back-related here. License fields are a snapshot so a later
+/// DataSource edit does not rewrite import history.
+model ReferenceImport {
+  id                    String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourceCode            String
+  domain                String
+  datasetVersion        String
+  loadedAt              DateTime              @db.Timestamptz(6)
+  translationStatus     ReferenceImportStatus
+  translatedAt          DateTime?             @db.Timestamptz(6)
+  errorMessage          String?
+  errorDetails          String?
+  stagingPurgedAt       DateTime?             @db.Timestamptz(6)
+  /// Counts keyed by domain-defined entity types. Null until a successful translation.
+  entityCounts          Json?                 @db.JsonB
+  totalImportedCount    Int?
+  stagingRowCount       Int?
+  keepStaging           Boolean               @default(false)
+  report                Json?                 @db.JsonB
+  checkpointPhase       String?
+  checkpointFile        String?
+  checkpointOrdinal     Int?
+  checkpointCounts      Json?                 @db.JsonB
+  checkpointOptions     Json?                 @db.JsonB
+  checkpointFiles       Json?                 @db.JsonB
+  checkpointUpdatedAt   DateTime?             @db.Timestamptz(6)
+  resumeExpiresAt       DateTime?             @db.Timestamptz(6)
+  resumeSupersededAt    DateTime?             @db.Timestamptz(6)
+  transformationVersion String
+  licenseSnapshot       Json                  @db.JsonB
+  createdAt             DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime              @updatedAt @db.Timestamptz(6)
+  source                DataSource            @relation(fields: [sourceCode], references: [code], onDelete: Restrict)
+  sourceRecords         SourceRecord[]
+  relationships         EntityRelationship[]
+  claims                EntityClaim[]
+
+  @@index([sourceCode])
+  @@index([domain])
+  @@index([translationStatus])
+}
+
+/// Canonical catalog row for one plant, oil, preparation, compound, food,
+/// medication, or other registered kind. Imported rows are instance-wide
+/// (`householdId` null). Custom household items set `householdId`, matching
+/// custom Food rows: another household cannot read them, and imported rows
+/// are not soft-deleted.
+model ReferenceEntity {
+  id                    String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityKind            String
+  domain                String
+  householdId           String?                  @db.Uuid
+  canonicalName         String
+  scientificName        String?
+  description           String?
+  /// Full-text document. The reference_entity_search_vector trigger writes it.
+  searchVector          Unsupported("tsvector")?
+  metadata              Json?                    @db.JsonB
+  createdAt             DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime                 @updatedAt @db.Timestamptz(6)
+  deletedAt             DateTime?                @db.Timestamptz(6)
+  createdById           String?                  @db.Uuid
+  updatedById           String?                  @db.Uuid
+  household             Household?               @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  createdBy             User?                    @relation("ReferenceEntityCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy             User?                    @relation("ReferenceEntityUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  sourceRecords         SourceRecord[]
+  identifiers           EntityIdentifier[]
+  aliases               EntityAlias[]
+  classifications       EntityClassification[]
+  outgoingRelationships EntityRelationship[]     @relation("RelationshipFrom")
+  incomingRelationships EntityRelationship[]     @relation("RelationshipTo")
+  claims                EntityClaim[]            @relation("ClaimEntity")
+  subjectClaims         EntityClaim[]            @relation("ClaimSubject")
+  match                 EntityMatch?
+  foodProfile           FoodProfile?
+
+  @@index([householdId])
+  @@index([deletedAt])
+  @@index([createdById])
+  @@index([updatedById])
+  @@index([domain])
+  @@index([entityKind])
+  @@index([canonicalName(ops: raw("gin_trgm_ops"))], map: "ReferenceEntity_canonicalName_trgm_idx", type: Gin)
+  @@index([scientificName(ops: raw("gin_trgm_ops"))], map: "ReferenceEntity_scientificName_trgm_idx", type: Gin)
+  @@index([searchVector], map: "ReferenceEntity_searchVector_idx", type: Gin)
+}
+
+/// Provenance for one source's row. Survives staging purge. Does not store
+/// the full raw source document. `(sourceCode, sourceRecordId)` is unique.
+model SourceRecord {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourceCode            String
+  sourceRecordId        String
+  sourceDataset         String?
+  entityKind            String
+  canonicalEntityId     String?                @db.Uuid
+  importId              String?                @db.Uuid
+  datasetVersion        String
+  rawName               String
+  rawPayloadHash        String?
+  transformationVersion String
+  /// Small list of transformation labels applied to this row. Not the raw document.
+  transformations       Json                   @db.JsonB
+  importedAt            DateTime               @db.Timestamptz(6)
+  createdAt             DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime               @updatedAt @db.Timestamptz(6)
+  source                DataSource             @relation(fields: [sourceCode], references: [code], onDelete: Restrict)
+  canonicalEntity       ReferenceEntity?       @relation(fields: [canonicalEntityId], references: [id], onDelete: Restrict)
+  import                ReferenceImport?       @relation(fields: [importId], references: [id], onDelete: Restrict)
+  identifiers           EntityIdentifier[]
+  aliases               EntityAlias[]
+  classifications       EntityClassification[]
+  relationships         EntityRelationship[]
+  claims                EntityClaim[]
+  matchMembers          EntityMatchMember[]
+
+  @@unique([sourceCode, sourceRecordId])
+  @@index([canonicalEntityId])
+  @@index([importId])
+  @@index([entityKind])
+}
+
+/// External identifier reported for an entity. Different sources may report
+/// the same `(scheme, value)` without losing either source's provenance.
+model EntityIdentifier {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityId       String          @db.Uuid
+  scheme         String
+  value          String
+  sourceRecordId String?         @db.Uuid
+  /// Stable key within the source record so a re-import upserts this row only.
+  sourceLocalKey String?
+  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
+  entity         ReferenceEntity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  sourceRecord   SourceRecord?   @relation(fields: [sourceRecordId], references: [id], onDelete: Restrict)
+
+  @@index([scheme, value])
+  @@index([entityId])
+  @@index([sourceRecordId])
+}
+
+/// Alternate name for an entity. Trigram-indexed for search.
+model EntityAlias {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityId       String          @db.Uuid
+  alias          String
+  aliasType      String
+  locale         String?
+  sourceRecordId String?         @db.Uuid
+  sourceLocalKey String?
+  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
+  entity         ReferenceEntity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  sourceRecord   SourceRecord?   @relation(fields: [sourceRecordId], references: [id], onDelete: Restrict)
+
+  @@index([entityId])
+  @@index([sourceRecordId])
+  @@index([alias(ops: raw("gin_trgm_ops"))], map: "EntityAlias_alias_trgm_idx", type: Gin)
+}
+
+/// Named taxonomy. Two schemes can classify the same entity differently.
+model ClassificationScheme {
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code           String               @unique
+  domain         String
+  name           String
+  description    String?
+  isHierarchical Boolean              @default(false)
+  createdAt      DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime             @updatedAt @db.Timestamptz(6)
+  terms          ClassificationTerm[]
+
+  @@index([domain])
+}
+
+/// One term in a classification scheme. `code` is unique within the scheme.
+model ClassificationTerm {
+  id           String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schemeId     String                 @db.Uuid
+  code         String
+  name         String
+  parentTermId String?                @db.Uuid
+  description  String?
+  sortOrder    Int                    @default(0)
+  createdAt    DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime               @updatedAt @db.Timestamptz(6)
+  scheme       ClassificationScheme   @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  parent       ClassificationTerm?    @relation("ClassificationTermParent", fields: [parentTermId], references: [id], onDelete: Restrict)
+  children     ClassificationTerm[]   @relation("ClassificationTermParent")
+  entities     EntityClassification[]
+
+  @@unique([schemeId, code])
+  @@index([parentTermId])
+}
+
+/// Assignment of one classification term to one entity.
+/// Partial unique indexes keep unsourced and sourced assignments distinct.
+model EntityClassification {
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityId       String             @db.Uuid
+  termId         String             @db.Uuid
+  sourceRecordId String?            @db.Uuid
+  sourceLocalKey String?
+  notes          String?
+  createdAt      DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(6)
+  entity         ReferenceEntity    @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  term           ClassificationTerm @relation(fields: [termId], references: [id], onDelete: Restrict)
+  sourceRecord   SourceRecord?      @relation(fields: [sourceRecordId], references: [id], onDelete: Restrict)
+
+  @@index([entityId])
+  @@index([termId])
+  @@index([sourceRecordId])
+}
+
+/// Directed link between two entities, such as `derived_from` or
+/// `contains_constituent`. Amounts stay on the relationship so two sources
+/// can report different ranges without overwriting each other.
+model EntityRelationship {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fromEntityId     String           @db.Uuid
+  toEntityId       String           @db.Uuid
+  relationshipType String
+  qualifier        String?
+  amountMin        Decimal?         @db.Decimal(16, 6)
+  amountMax        Decimal?         @db.Decimal(16, 6)
+  amountUnit       String?
+  notes            String?
+  sourceRecordId   String?          @db.Uuid
+  importId         String?          @db.Uuid
+  sourceLocalKey   String?
+  metadata         Json?            @db.JsonB
+  createdAt        DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @db.Timestamptz(6)
+  fromEntity       ReferenceEntity  @relation("RelationshipFrom", fields: [fromEntityId], references: [id], onDelete: Cascade)
+  toEntity         ReferenceEntity  @relation("RelationshipTo", fields: [toEntityId], references: [id], onDelete: Restrict)
+  sourceRecord     SourceRecord?    @relation(fields: [sourceRecordId], references: [id], onDelete: Restrict)
+  import           ReferenceImport? @relation(fields: [importId], references: [id], onDelete: Restrict)
+
+  @@index([fromEntityId])
+  @@index([toEntityId])
+  @@index([relationshipType])
+  @@index([sourceRecordId])
+  @@index([importId])
+}
+
+/// Source-tied assertion about an entity. A safety claim on lavender oil
+/// stays on that oil and that source; it is not copied onto the plant or
+/// inferred for a tincture or infusion.
+model EntityClaim {
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityId        String           @db.Uuid
+  claimType       String
+  subjectEntityId String?          @db.Uuid
+  severity        String?
+  population      String?
+  summary         String
+  detail          String?
+  evidenceLevel   String?
+  citationText    String?
+  sourceRecordId  String?          @db.Uuid
+  importId        String?          @db.Uuid
+  sourceLocalKey  String?
+  metadata        Json?            @db.JsonB
+  createdAt       DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(6)
+  entity          ReferenceEntity  @relation("ClaimEntity", fields: [entityId], references: [id], onDelete: Cascade)
+  subjectEntity   ReferenceEntity? @relation("ClaimSubject", fields: [subjectEntityId], references: [id], onDelete: Restrict)
+  sourceRecord    SourceRecord?    @relation(fields: [sourceRecordId], references: [id], onDelete: Restrict)
+  import          ReferenceImport? @relation(fields: [importId], references: [id], onDelete: Restrict)
+
+  @@index([entityId])
+  @@index([claimType])
+  @@index([subjectEntityId])
+  @@index([sourceRecordId])
+  @@index([importId])
+}
+
+/// Combined canonical entity built from matched imported source records.
+/// One match per combined ReferenceEntity. Matching does not merge kinds.
+model EntityMatch {
+  id        String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityId  String              @unique @db.Uuid
+  createdAt DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime            @updatedAt @db.Timestamptz(6)
+  entity    ReferenceEntity     @relation(fields: [entityId], references: [id], onDelete: Restrict)
+  members   EntityMatchMember[]
+}
+
+/// One contributing source record inside a match. A SourceRecord may belong
+/// to at most one confirmed match. `matchStatus` `confirmed` is that lock.
+model EntityMatchMember {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  matchId        String       @db.Uuid
+  sourceRecordId String       @db.Uuid
+  sourceCode     String
+  sourceDataset  String?
+  matchStatus    String
+  matchMethod    String
+  reviewedById   String?      @db.Uuid
+  reviewedAt     DateTime?    @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(6)
+  match          EntityMatch  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  sourceRecord   SourceRecord @relation(fields: [sourceRecordId], references: [id], onDelete: Restrict)
+  reviewedBy     User?        @relation("EntityMatchMemberReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@unique([matchId, sourceRecordId])
+  @@index([sourceRecordId])
+  @@index([sourceCode])
+  @@index([matchStatus])
+  @@index([reviewedById])
+}

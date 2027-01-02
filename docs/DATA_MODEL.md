@@ -13,7 +13,7 @@
 - Widgets, search, commands, jobs, and events use the same access rules as the APIs.
 - One migration history, applied by Vita Core.
 
-Drop or rewrite existing tables through the single migration history as needed under the [Pre-release policy](../AGENTS.md#pre-release-policy). The tables below are what `apps/api/prisma/schema/core.prisma` contains today.
+Drop or rewrite existing tables through the single migration history as needed under the [Pre-release policy](../AGENTS.md#pre-release-policy). The tables below are what the Core schema files contain today.
 
 ## 2. Tenancy
 
@@ -21,7 +21,7 @@ Decided. Do not invent a second model.
 
 | Scope     | What lives there                                                                                                                                                                                                                                           | `householdId`                                 |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Instance  | Nutrition staging and Vita food reference imports, `InstanceSetting`, `InstanceModule`, `ModuleSetting`, `User`                                                                                                                                            | No                                            |
+| Instance  | Nutrition staging and Vita food reference imports, Core reference-data tables (`DataSource`, `ReferenceImport`, imported `ReferenceEntity` rows, and their provenance), `InstanceSetting`, `InstanceModule`, `ModuleSetting`, `User`                       | No                                            |
 | Household | Recipes, pantry, meal plans, shopping lists, the household `Food` catalog, `HouseholdSetting`, storage locations                                                                                                                                           | Required                                      |
 | User      | `UserSetting`, `UserModulePrivacy`, `WorkspaceState`, `Notification`. Food log rows also store `userId` and, in Phase 1, are visible to the household. Core v2 makes Food Log Personal by default; the migration choice for existing entries is still open | As specified on the table                     |
 | Session   | `Session.householdId` is the active household                                                                                                                                                                                                              | Nullable only when the user has no membership |
@@ -82,6 +82,20 @@ Prisma 7.10.1. Generator output is `apps/api/src/generated/prisma`. `apps/api/pr
 | `ShoppingStorePreference` | Learned household store by `foodId`, normalized item name, or category. Item-level preference wins over category.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `FoodLogEntry`            | One eaten item in `food-log.prisma`. Required `householdId` and `userId`, `ownershipScope` (Personal by default), `sensitivity`, `eatenAt`, optional scalar `recipeId`, `foodId`, and `photoAssetId`, optional title snapshot, servings or quantity and unit, cached `nutritionSnapshot`, `createdById`, `updatedById`, and soft delete. Existing rows follow `FoodLogAccessMigration`.                                                                                                                                                                 |
 | `FoodLogAccessMigration`  | Applied policy for Food Log entries that existed before Core v2 Step 5. Default `PERSONAL`. See [food-log-migration.md](food-log-migration.md).                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `DataSource`              | Core registry of reference-data origins, keyed by unique string `code`. License, attribution, redistribution policy, and default priority. Instance-wide. Seeded with `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, and `USER`. No dataset is bundled.                                                                                                                                                                                                                                                                                                  |
+| `ReferenceImport`         | One domain-neutral load of a `DataSource`. `sourceCode`, `domain`, `entityCounts`, `totalImportedCount`, status, staging purge, `keepStaging`, report, checkpoint, `transformationVersion`, and a license snapshot. Staging tables are not back-related. Instance-wide. `NutritionImport` stays until #262.                                                                                                                                                                                                                                             |
+| `ReferenceEntity`         | Canonical plant, oil, preparation, compound, food, or later medication. String `entityKind` and `domain`. `householdId` null for imported instance-wide rows; set for custom household items, matching custom `Food`. Search trigger and trigram indexes. Soft delete is for custom rows.                                                                                                                                                                                                                                                               |
+| `SourceRecord`            | Provenance for one source row, unique on `(sourceCode, sourceRecordId)`. Dataset, version, raw name, payload hash, transformation history. Survives staging purge. Does not store the raw source document.                                                                                                                                                                                                                                                                                                                                              |
+| `EntityIdentifier`        | Identifier scheme and value for an entity, optional `sourceRecordId`. Indexed on `(scheme, value)`. Different sources may report the same identifier.                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `EntityAlias`             | Alternate name, type, optional locale and source. Trigram index.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `ClassificationScheme`    | Named taxonomy with string `code` and `domain`. Two schemes can classify the same entity differently.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `ClassificationTerm`      | Term in one scheme. Unique per scheme and code. Optional parent.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `EntityClassification`    | Entity-to-term assignment. Partial unique indexes prevent duplicates, including when `sourceRecordId` is null.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `EntityRelationship`      | Directed typed link with optional amount range and unit. Indexed both ways. Invalid ranges are rejected. Source-local key so a re-import upserts only that source.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `EntityClaim`             | Source-tied assertion, including safety claims. Stays on the named entity and source record. Not inferred onto a related plant or preparation.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `EntityMatch`             | Combined canonical `ReferenceEntity` for matched imported records. One match per combined entity.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `EntityMatchMember`       | Contributing `SourceRecord`. A source record belongs to at most one `confirmed` match.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `FoodProfile`             | Nutrition extension of one `ReferenceEntity`, keyed by `entityId`. Brand, packaged flag, category, default serving. `FoodNutrient` and `FoodPortion` stay on `Food` until #263.                                                                                                                                                                                                                                                                                                                                                                         |
 
 Identifiers are UUID `gen_random_uuid()`. User content uses `createdAt`, `updatedAt`, and soft delete via `deletedAt`. Instance configuration does not use `deletedAt`. Details: [data-conventions.md](data-conventions.md).
 
@@ -92,6 +106,8 @@ Schema files live in `apps/api/prisma/schema/`. `apps/api/prisma.config.ts` sets
 ```text
 apps/api/prisma/schema/
   core.prisma
+  reference-data.prisma
+  nutrition.prisma
   food-log.prisma
   meal-planning.prisma
   pantry.prisma
@@ -105,11 +121,13 @@ apps/api/prisma/schema/
 
 ### 4.1 What goes in which file
 
-| File                 | Owner       | Holds                                                                                                                              |
-| -------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `core.prisma`        | Vita Core   | Generator, datasource, identity, sessions, settings, `InstanceModule`, `WorkspaceState`, `FileAsset`, the household `Food` catalog |
-| `core-<name>.prisma` | Vita Core   | A later split of Core models, such as `core-food.prisma` for the catalog. Same owner as `core.prisma`.                             |
-| `<moduleId>.prisma`  | That module | Only models that module owns                                                                                                       |
+| File                    | Owner       | Holds                                                                                                                                      |
+| ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `core.prisma`           | Vita Core   | Generator, datasource, identity, sessions, settings, `InstanceModule`, `WorkspaceState`, `FileAsset`, the current household `Food` catalog |
+| `core-<name>.prisma`    | Vita Core   | A later split of Core models, such as `core-food.prisma` for the catalog. Same owner as `core.prisma`.                                     |
+| `reference-data.prisma` | Vita Core   | Shared reference-data registry, imports, entities, provenance, classification, relationships, claims, and matches                          |
+| `nutrition.prisma`      | Vita Core   | Core food-catalog extension: `FoodProfile` and `Nutrient`. Not a module file.                                                              |
+| `<moduleId>.prisma`     | That module | Only models that module owns                                                                                                               |
 
 A new table goes in the file of the service that owns it. `Food` is Core catalog data, so it goes in `core.prisma` (or `core-food.prisma`), not in `recipes.prisma`. Recipe rows go in `recipes.prisma` and carry `moduleId`. Pantry locations and stock go in `pantry.prisma`. Meal slots and meal plan entries go in `meal-planning.prisma`. `MealPlanEntry.recipeId` stores a recipe id and is not a Prisma relation. Shopping items go in `shopping.prisma`. A later module such as `apothecary` does not get a second recipe, stock, or shopping table.
 
@@ -122,11 +140,11 @@ Do not name a module `core` or `core-*`. Those file names belong to Vita Core. A
 The lint rejects:
 
 1. **Another owner's models.** A change may edit models, fields, enums, or indexes for only one owner.
-   - A module change may edit `prisma/schema/<moduleId>.prisma`, add a migration under `prisma/migrations`, and change that module's code plus the API wiring it needs (`apps/api/src` and `apps/api/test`). It must not change `core.prisma`, `core-*.prisma`, or another module's schema file. A versioned event may also update the other module's `module.json` when the Core event catalog changes.
-   - A Core change may edit `core.prisma` and `core-*.prisma`. It may also touch module files when the change includes Core platform code under `apps/api/src`, `apps/api/test`, `packages/contracts`, `packages/core`, `packages/types`, `packages/ui`, or `packages/units`. A change that only touches one module's tree and then edits Core models is rejected.
+   - A module change may edit `prisma/schema/<moduleId>.prisma`, add a migration under `prisma/migrations`, and change that module's code plus the API wiring it needs (`apps/api/src` and `apps/api/test`). It must not change `core.prisma`, `core-*.prisma`, `reference-data.prisma`, `nutrition.prisma`, or another module's schema file. A versioned event may also update the other module's `module.json` when the Core event catalog changes.
+   - A Core change may edit `core.prisma`, `core-*.prisma`, `reference-data.prisma`, and `nutrition.prisma`. It may also touch module files when the change includes Core platform code under `apps/api/src`, `apps/api/test`, `packages/contracts`, `packages/core`, `packages/types`, `packages/ui`, or `packages/units`. A change that only touches one module's tree and then edits Core models is rejected.
    - Comments, whitespace, and field order do not count. Adding or removing a schema file counts.
 2. **Duplicate declarations.** The same model, enum, or composite type name in two `.prisma` files.
-3. **Cross-owner foreign keys.** A Prisma relation (a field whose type is another owner's model, including `@relation`) is rejected. That includes a relation from a module to Core and from Core to a module. Store the other owner's public id as a scalar (`foodId String? @db.Uuid`) and read or write through that owner's service or a versioned event. Relations inside one owner are allowed, including between `core.prisma` and `core-*.prisma`. Using a Core enum such as `UnitSystem` is not a foreign key.
+3. **Cross-owner foreign keys.** A Prisma relation (a field whose type is another owner's model, including `@relation`) is rejected. That includes a relation from a module to Core and from Core to a module. Store the other owner's public id as a scalar (`foodId String? @db.Uuid`) and read or write through that owner's service or a versioned event. Relations inside one owner are allowed, including between `core.prisma`, `core-*.prisma`, `reference-data.prisma`, and `nutrition.prisma`. Using a Core enum such as `UnitSystem` is not a foreign key.
 4. **A second schema path or migration directory.** Every `.prisma` file must be a direct child of `apps/api/prisma/schema/`. The only Prisma config is `apps/api/prisma.config.ts`, and it must set `schema` to `prisma/schema` and `migrations.path` to `prisma/migrations`. The only migration directory is `apps/api/prisma/migrations`. The generator and datasource blocks belong in `core.prisma`. Tooling must not pass `--schema` or point at `schema.prisma`.
 
 Ownership is the file name. Review and the lint both apply.
@@ -141,7 +159,15 @@ Wave 1 nutrition models (#21, #22, #23, #24, #52) use this map. Put them in the 
 
 Authoritative owners. Other modules use the exported service or a versioned event. They MUST NOT `INSERT`, `UPDATE`, or `DELETE` these tables from their own code, and they MUST NOT import another module's repository to do it.
 
-### 5.1 Household catalog (`Food`)
+### 5.1 Core reference data
+
+Owner: Vita Core. Issue #260.
+
+Imported reference data is instance-wide. Custom household items set `householdId` and follow the same household isolation as custom `Food` rows. Entity kinds, domains, relationship types, claim types, and data-source codes are strings, so a new kind or source does not need a PostgreSQL enum. Staging tables stay separate from these normalized tables. `Food`, `NutritionImport`, and the linked-food models remain until later issues switch their code.
+
+A plant, its essential oil, a tincture, an infusion, and each constituent are separate `ReferenceEntity` rows. Preparations point at the plant with `derived_from`. An oil points at its compounds with `contains_constituent` and an amount range. A safety claim stays on the entity and `SourceRecord` that reported it.
+
+### 5.2 Household catalog (`Food`)
 
 Owner: the catalog service (Core). Issue #21.
 
@@ -153,7 +179,7 @@ Owner: the catalog service (Core). Issue #21.
 - Linked foods live in `core.prisma`. Source foods stay intact. A saved `foodId` may be a `Food` id or a `LinkedFood` id. `FoodService` resolves either one. Existing saved references keep their current food until a user selects a combined food.
 - Search is `GET /foods?q=`. It reads this catalog, not staging. The full-text column and trigram index are added with that query. [nutrition-data.md](nutrition-data.md) describes the endpoint.
 
-### 5.2 Storage locations and stock
+### 5.3 Storage locations and stock
 
 Owner: the pantry service. Issues #30 and #31.
 
@@ -163,7 +189,7 @@ Owner: the pantry service. Issues #30 and #31.
 - `categories` defaults to `food`. List, low-stock, and expiring queries default to that domain. `category=all` or another domain tag widens the filter.
 - Consume (`POST /pantry/items/:id/consume` and `POST /pantry/consume`) subtracts a quantity in a compatible unit. An incompatible unit is rejected. The stored quantity cannot go below zero. Draws follow location sort order, then earliest expiry, and the response names each location and amount. Recipe cooking calls `previewRecipeDeduction` and `applyRecipeDeduction` with the recipe `moduleId`. Those draws follow earliest expiry, then a stable location and item tie-breaker, and they skip pantry rows the caller cannot access.
 
-### 5.3 Recipe and formula engine
+### 5.4 Recipe and formula engine
 
 Owner: the recipe service. Issues #26 and #40.
 
@@ -176,7 +202,7 @@ Owner: the recipe service. Issues #26 and #40.
 - Photos go through `FileAsset` (section 7), not a recipes-only upload stack. `Recipe.photoFileAssetId` stores that public id. `POST /recipes/:id/photo` uploads and attaches a household photo. A second upload replaces it and deletes the previous asset. `DELETE /recipes/:id/photo` clears the id and deletes the asset. Deleting the recipe deletes its photo the same way. Kitchen responses include `photo` with `contentUrl` and `thumbnailUrl` for the Core file routes. Those routes still require the session.
 - `POST /recipes/:id/cook` reads the recipe, then asks the pantry service to preview or apply scaled ingredient deductions. Accessible sub-recipes are expanded into their ingredients, scaled to the amount used, including nested sub-recipes. The sub-recipe link line is not deducted as its own pantry item. An inaccessible sub-recipe contributes no ingredients. Ingredients with no Food link, no visible stock, short stock, or incompatible units are reported. Apply may also create a Personal Food Log entry for the acting user through the Food Log service.
 
-### 5.4 Shopping list
+### 5.5 Shopping list
 
 Owner: the shopping service. Issues #34, #35, #36, and #37.
 
@@ -192,23 +218,23 @@ Owner: the shopping service. Issues #34, #35, #36, and #37.
 
 Pantry subscribes, checks the payload, and adds stock in one location: the shopper's choice, else the item's preferred or most recently used location, else the default location. Stock in other locations stays. The handler is idempotent on `eventId`. Shopping MUST NOT import the pantry module or write pantry tables. Issue #36.
 
-### 5.5 Food log
+### 5.6 Food log
 
 Owner: the food log module. Issue #38.
 
 - The table is `FoodLogEntry` in `food-log.prisma`. Rows carry `userId` and `householdId`. `eatenAt` is a timestamp. `recipeId`, `foodId`, and `photoAssetId` are scalar public ids. Recipes are read through `RecipeService`, foods through the catalog `FoodService`, and photos through Core `FileAssetService`. There is no Prisma relation to those owners.
-- An entry needs at least one of `recipeId`, `foodId`, or free-text `title`. `title` may also copy the recipe or food name at log time. That copy is a snapshot (section 5.6), not a second `Food` row. Recipe logs store `servings`. Food logs store `quantity` and `unit`.
+- An entry needs at least one of `recipeId`, `foodId`, or free-text `title`. `title` may also copy the recipe or food name at log time. That copy is a snapshot (section 5.7), not a second `Food` row. Recipe logs store `servings`. Food logs store `quantity` and `unit`.
 - `nutritionSnapshot` is JSONB computed with `@vita/core` `calculateRecipeNutrition` when a recipe or food is logged. Free-text entries, and foods or recipe lines without usable nutrition, are stored as missing or partial and stay flagged on `GET /food-log/totals`.
 - Soft delete is `deletedAt`. Photos go through `FileAsset` as personal files owned by the entry's `userId`. Other household members cannot download those bytes. Domain rows store the asset id only. Existing food log photos were migrated to that personal owner.
-- Core v2 makes Food Log Personal by default, owned by `userId`. Other members see an entry only through an explicit share or delegated management. Call sites stay on `AuthorizationService`. Shopping list visibility (section 5.4) is separate.
+- Core v2 makes Food Log Personal by default, owned by `userId`. Other members see an entry only through an explicit share or delegated management. Call sites stay on `AuthorizationService`. Shopping list visibility (section 5.5) is separate.
 - Existing entries follow the recorded policy in [food-log-migration.md](food-log-migration.md). The applied default transitions those rows to Personal. Switching to household-visible access is the documented reverse adjustment.
 - Recipes, pantry items, meal plan entries, and shopping items record `ownershipScope = HOUSEHOLD`. Creator and modifier columns stay attribution. Optional per-record privacy uses `visibility` and `privacyControllerUserId`, defaulting to the creator. Only that controller or an authorized delegate changes visibility.
 
-### 5.6 Historical snapshots
+### 5.7 Historical snapshots
 
 A food log line MAY copy the name and quantity from the moment it was logged. That copy is a snapshot, not a second `Food` row. Say so on the model. The catalog remains the authority for the item.
 
-### 5.7 Meal plan
+### 5.8 Meal plan
 
 Owner: the meal-planning module. Issue #32.
 

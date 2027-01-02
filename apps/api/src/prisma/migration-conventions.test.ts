@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -7,20 +7,32 @@ const migrationsDir = fileURLToPath(
   new URL('../../prisma/migrations/', import.meta.url),
 );
 
-function migrationSql(): string {
+function baselineSql(): string {
   const directories = readdirSync(migrationsDir, {
     withFileTypes: true,
   }).filter((entry) => entry.isDirectory());
-  const files = directories.map((entry) =>
-    join(migrationsDir, entry.name, 'migration.sql'),
+  expect(directories.map((entry) => entry.name)).toEqual([
+    '20270102070000_baseline',
+  ]);
+  return readFileSync(
+    join(migrationsDir, '20270102070000_baseline', 'migration.sql'),
+    'utf8',
   );
-  const existing = files.filter(
-    (path) => statSync(path, { throwIfNoEntry: false })?.isFile() === true,
+}
+
+function schemaText(): string {
+  const schemaDir = fileURLToPath(
+    new URL('../../prisma/schema/', import.meta.url),
   );
-  if (existing.length === 0) {
-    throw new Error(`No Prisma migrations found in ${migrationsDir}.`);
+  const schemaFiles = readdirSync(schemaDir)
+    .filter((name) => name.endsWith('.prisma'))
+    .sort((left, right) => left.localeCompare(right));
+  if (schemaFiles.length === 0) {
+    throw new Error(`No Prisma schema files found in ${schemaDir}.`);
   }
-  return existing.map((path) => readFileSync(path, 'utf8')).join('\n');
+  return schemaFiles
+    .map((name) => readFileSync(join(schemaDir, name), 'utf8'))
+    .join('\n');
 }
 
 describe('Prisma migrations', () => {
@@ -33,7 +45,7 @@ describe('Prisma migrations', () => {
   });
 
   it('applies the shared user-data conventions', () => {
-    const sql = migrationSql();
+    const sql = baselineSql();
     expect(sql).toMatch(/gen_random_uuid\(\)/);
     expect(sql).toContain('"createdAt" TIMESTAMPTZ(6)');
     expect(sql).toContain('"updatedAt" TIMESTAMPTZ(6)');
@@ -43,32 +55,20 @@ describe('Prisma migrations', () => {
   });
 
   it('stores module enablement as instance configuration', () => {
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261211223000_add_instance_module',
-        'migration.sql',
-      ),
-      'utf8',
-    );
+    const sql = baselineSql();
     expect(sql).toContain('CREATE TABLE "InstanceModule"');
     expect(sql).toContain('"id" UUID NOT NULL DEFAULT gen_random_uuid()');
     expect(sql).toContain('"moduleId" TEXT NOT NULL');
     expect(sql).toContain('"enabled" BOOLEAN NOT NULL');
     expect(sql).toContain('"createdAt" TIMESTAMPTZ(6)');
     expect(sql).toContain('"updatedAt" TIMESTAMPTZ(6)');
-    expect(sql).not.toContain('"deletedAt"');
+    const block = modelBlock(schemaText(), 'InstanceModule');
+    expect(block).not.toMatch(/^\s*deletedAt\s/m);
+    expect(block).not.toMatch(/^\s*householdId\s/m);
   });
 
   it('adds accounts, households, memberships, and instance settings', () => {
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261218160000_add_user_household_and_instance_settings',
-        'migration.sql',
-      ),
-      'utf8',
-    );
+    const sql = baselineSql();
     expect(sql).toContain(`CREATE TYPE "UserRole" AS ENUM ('ADMIN', 'MEMBER')`);
     expect(sql).toContain(
       `CREATE TYPE "HouseholdRole" AS ENUM ('ADMIN', 'MEMBER')`,
@@ -80,22 +80,9 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('"displayName" TEXT NOT NULL');
     expect(sql).toContain('"role" "UserRole" NOT NULL');
     expect(sql).toContain('"active" BOOLEAN NOT NULL DEFAULT true');
-    expect(sql).toContain('"passwordHash" TEXT NOT NULL');
-    const identity = readFileSync(
-      join(
-        migrationsDir,
-        '20261225050000_identity_credentials_and_attribution',
-        'migration.sql',
-      ),
-      'utf8',
-    );
-    expect(identity).toContain('CREATE TABLE "AuthCredential"');
-    expect(identity).toContain('INSERT INTO "AuthCredential"');
-    expect(identity).toContain('ALTER COLUMN "passwordHash" DROP NOT NULL');
-    expect(identity).toContain('"accountState"');
-    expect(identity).toContain(
-      'UPDATE "FoodLogEntry" SET "createdById" = "userId"',
-    );
+    expect(sql).toContain('"passwordHash" TEXT');
+    expect(sql).toContain('CREATE TABLE "AuthCredential"');
+    expect(sql).toContain('"accountState"');
     expect(sql).toContain('CREATE UNIQUE INDEX "User_email_key"');
     expect(sql).toContain('CREATE UNIQUE INDEX "User_username_key"');
     expect(sql).toContain('CREATE TABLE "Household"');
@@ -111,18 +98,16 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('"key" TEXT NOT NULL');
     expect(sql).toContain('"value" JSONB NOT NULL');
     expect(sql).toContain('CREATE UNIQUE INDEX "InstanceSetting_key_key"');
-    expect(sql).not.toContain('"deletedAt"');
-    expect(sql).toContain('UPDATE "UserDataRecord"');
     expect(sql).toContain(
       'FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT',
     );
+    const user = modelBlock(schemaText(), 'User');
+    expect(user).toMatch(/passwordHash\s+String\?/);
+    expect(user).not.toMatch(/^\s*householdId\s/m);
   });
 
   it('stores login sessions without the raw token', () => {
-    const sql = readFileSync(
-      join(migrationsDir, '20261218183000_add_session', 'migration.sql'),
-      'utf8',
-    );
+    const sql = baselineSql();
     expect(sql).toContain('CREATE TABLE "Session"');
     expect(sql).toContain('"tokenHash" TEXT NOT NULL');
     expect(sql).toContain('"householdId" UUID');
@@ -135,44 +120,26 @@ describe('Prisma migrations', () => {
     expect(sql).toContain(
       'FOREIGN KEY ("householdId") REFERENCES "Household"("id") ON DELETE RESTRICT',
     );
-    expect(sql).not.toContain('"deletedAt"');
     expect(sql).not.toContain('"token" TEXT');
+    const session = modelBlock(schemaText(), 'Session');
+    expect(session).not.toMatch(/^\s*deletedAt\s/m);
   });
 
-  it('backfills per-dimension unit systems from the existing preset', () => {
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261219193000_add_dimension_unit_systems',
-        'migration.sql',
-      ),
-      'utf8',
-    );
-    expect(sql).toContain('volumeUnitSystem');
-    expect(sql).toContain('weightUnitSystem');
-    expect(sql).toContain('lengthUnitSystem');
-    expect(sql).toContain(`existing."key" = 'unitSystem'`);
-    expect(sql).toContain('ADD COLUMN "volumeUnitSystem" "UnitSystem"');
-    expect(sql).toContain('ADD COLUMN "weightUnitSystem" "UnitSystem"');
-    expect(sql).toContain('ADD COLUMN "lengthUnitSystem" "UnitSystem"');
-    expect(sql).toContain('"volumeUnitSystem" = "unitSystem"');
-    expect(sql).not.toContain('"deletedAt"');
-    expect(sql).not.toContain('householdId');
+  it('stores per-dimension unit systems on instance modules', () => {
+    const sql = baselineSql();
+    expect(sql).toContain('"volumeUnitSystem" "UnitSystem"');
+    expect(sql).toContain('"weightUnitSystem" "UnitSystem"');
+    expect(sql).toContain('"lengthUnitSystem" "UnitSystem"');
+    const block = modelBlock(schemaText(), 'InstanceModule');
+    expect(block).toMatch(/volumeUnitSystem\s+UnitSystem\?/);
+    expect(block).toMatch(/weightUnitSystem\s+UnitSystem\?/);
+    expect(block).toMatch(/lengthUnitSystem\s+UnitSystem\?/);
+    expect(block).not.toMatch(/^\s*deletedAt\s/m);
+    expect(block).not.toMatch(/^\s*householdId\s/m);
   });
 
   it('keeps instance tables free of household and user ids', () => {
-    const schemaDir = fileURLToPath(
-      new URL('../../prisma/schema/', import.meta.url),
-    );
-    const schemaFiles = readdirSync(schemaDir)
-      .filter((name) => name.endsWith('.prisma'))
-      .sort((left, right) => left.localeCompare(right));
-    if (schemaFiles.length === 0) {
-      throw new Error(`No Prisma schema files found in ${schemaDir}.`);
-    }
-    const schema = schemaFiles
-      .map((name) => readFileSync(join(schemaDir, name), 'utf8'))
-      .join('\n');
+    const schema = schemaText();
     for (const name of [
       'InstanceSetting',
       'InstanceModule',
@@ -192,6 +159,12 @@ describe('Prisma migrations', () => {
       'CnfMeasureWeightConversion',
       'CnfMeasureType',
       'CnfMeasureName',
+      'DataSource',
+      'ReferenceImport',
+      'Nutrient',
+      'ClassificationScheme',
+      'ClassificationTerm',
+      'EntityMatch',
     ]) {
       const block = modelBlock(schema, name);
       expect(block).not.toMatch(/^\s*householdId\s/m);
@@ -205,13 +178,10 @@ describe('Prisma migrations', () => {
     expect(user).not.toMatch(/^\s*householdId\s/m);
   });
 
-  it('adds the shared food catalog in one migration', () => {
-    const sql = readFileSync(
-      join(migrationsDir, '20261221042326_add_food_catalog', 'migration.sql'),
-      'utf8',
-    );
+  it('keeps the shared food catalog and its checks', () => {
+    const sql = baselineSql();
     expect(sql).toContain(
-      `CREATE TYPE "FoodSource" AS ENUM ('USDA_FDC', 'VITA', 'USER')`,
+      `CREATE TYPE "FoodSource" AS ENUM ('USDA_FDC', 'VITA', 'USER', 'CNF', 'OPEN_FOOD_FACTS')`,
     );
     expect(sql).toContain('CREATE TABLE "Food"');
     expect(sql).toContain('CREATE TABLE "Nutrient"');
@@ -229,23 +199,19 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('Food_source_household_check');
     expect(sql).toContain('"source" = \'USER\'');
     expect(sql).toContain('"householdId" IS NULL');
+    expect(sql).toContain(`'CNF'`);
+    expect(sql).toContain(`'OPEN_FOOD_FACTS'`);
     expect(sql).toContain('FoodPortion_volume_pair_check');
+    expect(sql).toContain('"deletedAt" IS NULL');
   });
 
   it('adds nutrition staging without a household id', () => {
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261221210000_add_nutrition_staging',
-        'migration.sql',
-      ),
-      'utf8',
+    const sql = baselineSql();
+    expect(sql).toContain(
+      `CREATE TYPE "NutritionImportSource" AS ENUM ('USDA_FDC', 'CNF', 'OPEN_FOOD_FACTS')`,
     );
     expect(sql).toContain(
-      `CREATE TYPE "NutritionImportSource" AS ENUM ('USDA_FDC')`,
-    );
-    expect(sql).toContain(
-      `CREATE TYPE "NutritionImportStatus" AS ENUM ('LOADED', 'SUCCEEDED', 'FAILED')`,
+      `CREATE TYPE "NutritionImportStatus" AS ENUM ('LOADING', 'LOADED', 'SUCCEEDED', 'FAILED')`,
     );
     expect(sql).toContain('CREATE TABLE "NutritionImport"');
     expect(sql).toContain('"datasetVersion" TEXT NOT NULL');
@@ -253,6 +219,7 @@ describe('Prisma migrations', () => {
       '"translationStatus" "NutritionImportStatus" NOT NULL',
     );
     expect(sql).toContain('"errorDetails" TEXT');
+    expect(sql).toContain('"keepStaging" BOOLEAN NOT NULL DEFAULT false');
     expect(sql).toContain('CREATE TABLE "UsdaFood"');
     expect(sql).toContain('CREATE TABLE "UsdaNutrient"');
     expect(sql).toContain('CREATE TABLE "UsdaFoodNutrient"');
@@ -261,98 +228,21 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('CREATE TABLE "UsdaFoodCategory"');
     expect(sql).toContain('CREATE TABLE "UsdaBrandedFood"');
     expect(sql).toContain('"fdcId" TEXT NOT NULL');
-    expect(sql).not.toContain('"householdId"');
-    expect(sql).not.toContain('"deletedAt"');
-    expect(sql).toContain('ON DELETE CASCADE');
-  });
-
-  it('marks an unfinished USDA staging load as LOADING', () => {
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261229140000_nutrition_import_loading',
-        'migration.sql',
-      ),
-      'utf8',
-    );
-    expect(sql).toContain(
-      `ALTER TYPE "NutritionImportStatus" ADD VALUE 'LOADING'`,
-    );
-  });
-
-  it('adds CNF and Open Food Facts as imported nutrition sources', () => {
-    const added = readFileSync(
-      join(
-        migrationsDir,
-        '20270101021000_add_cnf_and_open_food_facts_sources',
-        'migration.sql',
-      ),
-      'utf8',
-    );
-    expect(added).toContain(`ALTER TYPE "FoodSource" ADD VALUE 'CNF'`);
-    expect(added).toContain(
-      `ALTER TYPE "FoodSource" ADD VALUE 'OPEN_FOOD_FACTS'`,
-    );
-    expect(added).toContain(
-      `ALTER TYPE "NutritionImportSource" ADD VALUE 'CNF'`,
-    );
-    expect(added).toContain(
-      `ALTER TYPE "NutritionImportSource" ADD VALUE 'OPEN_FOOD_FACTS'`,
-    );
-    expect(added).not.toContain('Food_source_household_check');
-
-    const check = readFileSync(
-      join(
-        migrationsDir,
-        '20270101021100_food_source_household_check_imported_sources',
-        'migration.sql',
-      ),
-      'utf8',
-    );
-    expect(check).toContain('Food_source_household_check');
-    expect(check).toContain(`'CNF'`);
-    expect(check).toContain(`'OPEN_FOOD_FACTS'`);
-    expect(check).toContain(`"source" = 'USER'`);
-    expect(check).toContain('"householdId" IS NULL');
-    expect(check).toContain('"deletedAt" IS NULL');
-  });
-
-  it('adds CNF staging tables without a household id', () => {
-    const sql = readFileSync(
-      join(migrationsDir, '20270101230000_add_cnf_staging', 'migration.sql'),
-      'utf8',
-    );
     expect(sql).toContain('CREATE TABLE "CnfFood"');
     expect(sql).toContain('CREATE TABLE "CnfNutrientAmount"');
     expect(sql).toContain('CREATE TABLE "CnfMeasureWeightConversion"');
     expect(sql).toContain('"foodCode" TEXT NOT NULL');
     expect(sql).toContain('ON DELETE CASCADE');
-    expect(sql).not.toContain('"householdId"');
-    expect(sql).not.toContain('"deletedAt"');
-  });
-
-  it('records whether a nutrition import asked to keep staging', () => {
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261229150000_nutrition_import_keep_staging',
-        'migration.sql',
-      ),
-      'utf8',
-    );
-    expect(sql).toContain(
-      'ADD COLUMN "keepStaging" BOOLEAN NOT NULL DEFAULT false',
-    );
+    const nutritionImport = modelBlock(schemaText(), 'NutritionImport');
+    expect(nutritionImport).not.toMatch(/^\s*householdId\s/m);
+    expect(nutritionImport).not.toMatch(/^\s*deletedAt\s/m);
+    const usdaFood = modelBlock(schemaText(), 'UsdaFood');
+    expect(usdaFood).not.toMatch(/^\s*householdId\s/m);
+    expect(usdaFood).not.toMatch(/^\s*deletedAt\s/m);
   });
 
   it('stores Disabled, Locked, and Hidden as different models', () => {
-    const schemaDir = fileURLToPath(
-      new URL('../../prisma/schema/', import.meta.url),
-    );
-    const schema = readdirSync(schemaDir)
-      .filter((name) => name.endsWith('.prisma'))
-      .map((name) => readFileSync(join(schemaDir, name), 'utf8'))
-      .join('\n');
+    const schema = schemaText();
     const disabled = modelBlock(schema, 'InstanceModule');
     expect(disabled).toMatch(/enabled\s+Boolean/);
     expect(disabled).not.toMatch(/^\s*locked\s/m);
@@ -371,32 +261,18 @@ describe('Prisma migrations', () => {
     expect(household).not.toMatch(/^\s*userId\s/m);
     expect(household).not.toMatch(/^\s*deletedAt\s/m);
 
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261221070000_add_settings_and_module_privacy',
-        'migration.sql',
-      ),
-      'utf8',
-    );
+    const sql = baselineSql();
     expect(sql).toContain('CREATE TABLE "HouseholdSetting"');
     expect(sql).toContain('CREATE TABLE "ModuleSetting"');
     expect(sql).toContain('CREATE TABLE "UserSetting"');
     expect(sql).toContain('CREATE TABLE "UserModulePrivacy"');
     expect(sql).toContain('"locked" BOOLEAN NOT NULL DEFAULT false');
     expect(sql).toContain('"hidden" BOOLEAN NOT NULL DEFAULT false');
-    expect(sql).not.toContain('"enabled" BOOLEAN');
+    expect(sql).not.toContain('"enabled" BOOLEAN NOT NULL DEFAULT false');
   });
 
   it('stores workspace state per user, module, and workspace key', () => {
-    const schemaDir = fileURLToPath(
-      new URL('../../prisma/schema/', import.meta.url),
-    );
-    const schema = readdirSync(schemaDir)
-      .filter((name) => name.endsWith('.prisma'))
-      .map((name) => readFileSync(join(schemaDir, name), 'utf8'))
-      .join('\n');
-    const workspace = modelBlock(schema, 'WorkspaceState');
+    const workspace = modelBlock(schemaText(), 'WorkspaceState');
     expect(workspace).toMatch(/userId\s+String/);
     expect(workspace).toMatch(/moduleId\s+String/);
     expect(workspace).toMatch(/workspaceKey\s+String\s+@default\("default"\)/);
@@ -406,14 +282,7 @@ describe('Prisma migrations', () => {
     expect(workspace).not.toMatch(/householdId/);
     expect(workspace).not.toMatch(/deletedAt/);
 
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261221120000_add_workspace_state',
-        'migration.sql',
-      ),
-      'utf8',
-    );
+    const sql = baselineSql();
     expect(sql).toContain('CREATE TABLE "WorkspaceState"');
     expect(sql).toContain('"workspaceKey" TEXT NOT NULL DEFAULT \'default\'');
     expect(sql).toContain('"schemaVersion" INTEGER NOT NULL');
@@ -424,28 +293,19 @@ describe('Prisma migrations', () => {
   });
 
   it('stores append-only audit events without update or delete', () => {
-    const sql = readFileSync(
-      join(migrationsDir, '20261225110000_add_audit_event', 'migration.sql'),
-      'utf8',
-    );
+    const sql = baselineSql();
     expect(sql).toContain('CREATE TABLE "AuditEvent"');
     expect(sql).toContain('"occurredAt" TIMESTAMPTZ(6)');
     expect(sql).toContain('audit_event_append_only');
     expect(sql).toContain('BEFORE UPDATE ON "AuditEvent"');
     expect(sql).toContain('BEFORE DELETE ON "AuditEvent"');
-    expect(sql).not.toContain('"updatedAt"');
-    expect(sql).not.toContain('"deletedAt"');
+    const audit = modelBlock(schemaText(), 'AuditEvent');
+    expect(audit).not.toMatch(/^\s*updatedAt\s/m);
+    expect(audit).not.toMatch(/^\s*deletedAt\s/m);
   });
 
   it('adds Core v2 sharing grants and management relationships', () => {
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261225130000_authorization_v2_grants',
-        'migration.sql',
-      ),
-      'utf8',
-    );
+    const sql = baselineSql();
     expect(sql).toContain(
       `CREATE TYPE "OwnershipScope" AS ENUM ('PERSONAL', 'HOUSEHOLD')`,
     );
@@ -459,53 +319,75 @@ describe('Prisma migrations', () => {
     expect(sql).not.toContain('COLLABORATIVE');
   });
 
-  it('records kitchen household ownership and the Food Log Personal migration', () => {
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261225140000_kitchen_ownership_privacy',
-        'migration.sql',
-      ),
-      'utf8',
-    );
+  it('records kitchen household ownership and the Food Log Personal policy', () => {
+    const sql = baselineSql();
     expect(sql).toContain(
       `CREATE TYPE "FoodLogExistingAccessPolicy" AS ENUM ('PERSONAL', 'HOUSEHOLD')`,
     );
     expect(sql).toContain('CREATE TABLE "FoodLogAccessMigration"');
-    expect(sql).toContain(
-      `UPDATE "FoodLogEntry" SET "ownershipScope" = 'PERSONAL'`,
-    );
+    expect(sql).toContain(`INSERT INTO "FoodLogAccessMigration"`);
     expect(sql).toContain(`'PERSONAL'`);
     expect(sql).toContain('"privacyControllerUserId"');
+    expect(sql).toContain(
+      '"ownershipScope" "OwnershipScope" NOT NULL DEFAULT \'PERSONAL\'',
+    );
   });
 
-  it('adds canonical nutrient display metadata without dropping existing columns', () => {
-    const sql = readFileSync(
-      join(migrationsDir, '20261225220000_nutrient_taxonomy', 'migration.sql'),
-      'utf8',
-    );
+  it('stores canonical nutrient display metadata', () => {
+    const sql = baselineSql();
     expect(sql).toContain(
       `CREATE TYPE "NutrientDisplayTier" AS ENUM ('core', 'vitamin_mineral', 'detailed')`,
     );
-    expect(sql).toContain('ADD COLUMN "displayTier"');
-    expect(sql).toContain('ADD COLUMN "parentCode"');
-    expect(sql).toContain('ADD COLUMN "displayOrder"');
-    expect(sql).toContain(`code = 'calories'`);
+    expect(sql).toContain(
+      '"displayTier" "NutrientDisplayTier" NOT NULL DEFAULT \'detailed\'',
+    );
+    expect(sql).toContain('"parentCode" TEXT');
+    expect(sql).toContain('"displayOrder" INTEGER NOT NULL DEFAULT 100000');
+    const nutrient = modelBlock(schemaText(), 'Nutrient');
+    expect(nutrient).toMatch(/displayTier\s+NutrientDisplayTier/);
+    expect(nutrient).toMatch(/parentCode\s+String\?/);
+    expect(nutrient).toMatch(/displayOrder\s+Int/);
   });
 
-  it('makes existing food log photos personal to the entry user', () => {
-    const sql = readFileSync(
-      join(
-        migrationsDir,
-        '20261225120000_food_log_photos_personal',
-        'migration.sql',
-      ),
-      'utf8',
-    );
-    expect(sql).toContain('UPDATE "FileAsset"');
-    expect(sql).toContain('FROM "FoodLogEntry"');
-    expect(sql).toContain('entry."photoAssetId" = asset.id');
-    expect(sql).toContain('entry."userId"');
+  it('keeps food log photos personal to the entry user', () => {
+    const fileAsset = modelBlock(schemaText(), 'FileAsset');
+    expect(fileAsset).toMatch(/userId\s+String\?/);
+    const foodLog = modelBlock(schemaText(), 'FoodLogEntry');
+    expect(foodLog).toMatch(/photoAssetId\s+String\?/);
+    expect(foodLog).toMatch(/userId\s+String/);
+  });
+
+  it('adds Core reference-data tables with string kinds and sources', () => {
+    const sql = baselineSql();
+    expect(sql).toContain('CREATE TABLE "DataSource"');
+    expect(sql).toContain('CREATE TABLE "ReferenceImport"');
+    expect(sql).toContain('CREATE TABLE "ReferenceEntity"');
+    expect(sql).toContain('CREATE TABLE "SourceRecord"');
+    expect(sql).toContain('CREATE TABLE "EntityIdentifier"');
+    expect(sql).toContain('CREATE TABLE "EntityAlias"');
+    expect(sql).toContain('CREATE TABLE "ClassificationScheme"');
+    expect(sql).toContain('CREATE TABLE "ClassificationTerm"');
+    expect(sql).toContain('CREATE TABLE "EntityClassification"');
+    expect(sql).toContain('CREATE TABLE "EntityRelationship"');
+    expect(sql).toContain('CREATE TABLE "EntityClaim"');
+    expect(sql).toContain('CREATE TABLE "EntityMatch"');
+    expect(sql).toContain('CREATE TABLE "EntityMatchMember"');
+    expect(sql).toContain('CREATE TABLE "FoodProfile"');
+    expect(sql).toContain('"entityKind" TEXT NOT NULL');
+    expect(sql).toContain('"sourceCode" TEXT NOT NULL');
+    expect(sql).toContain('CREATE EXTENSION IF NOT EXISTS pg_trgm');
+    expect(sql).toContain('CREATE TRIGGER reference_entity_search_vector');
+    expect(sql).toContain('EntityClassification_unsourced_key');
+    expect(sql).toContain('EntityMatchMember_confirmed_source_record_key');
+    expect(sql).toContain(`INSERT INTO "DataSource"`);
+    expect(sql).toContain(`'USDA_FDC'`);
+    expect(sql).toContain(`'OPEN_FOOD_FACTS'`);
+    expect(sql).not.toMatch(/CREATE TYPE "EntityKind"/);
+    expect(sql).not.toMatch(/CREATE TYPE "DataSourceCode"/);
+    const entity = modelBlock(schemaText(), 'ReferenceEntity');
+    expect(entity).toMatch(/entityKind\s+String/);
+    expect(entity).toMatch(/domain\s+String/);
+    expect(entity).toMatch(/householdId\s+String\?/);
   });
 });
 
