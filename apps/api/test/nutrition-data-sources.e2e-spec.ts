@@ -13,6 +13,11 @@ import { SESSION_COOKIE_NAME } from '../src/auth/session-cookie.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
+import {
+  catalogFoods,
+  createCatalogFood,
+  deleteCatalogFoods,
+} from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -114,7 +119,7 @@ describe('nutrition data sources', () => {
   afterAll(async () => {
     if (prisma !== undefined) {
       if (foodIds.length > 0) {
-        await prisma.food.deleteMany({ where: { id: { in: foodIds } } });
+        await deleteCatalogFoods(prisma, { where: { id: { in: foodIds } } });
       }
       if (importIds.length > 0) {
         await prisma.referenceImport.deleteMany({
@@ -143,7 +148,7 @@ describe('nutrition data sources', () => {
   });
 
   it('lets a member and an admin read source status without admin import details', async () => {
-    const usda = await prisma.food.create({
+    const usda = await createCatalogFood(prisma, {
       data: {
         name: `Sources butter ${run}`,
         source: 'USDA_FDC',
@@ -217,7 +222,7 @@ describe('nutrition data sources', () => {
     expect(usdaStatus?.imported).toBe(true);
     expect(usdaStatus?.foodCount).toBeGreaterThan(0);
     expect(usdaStatus?.datasetVersion).toBe(`FoodData Central fixture ${run}`);
-    const cnfCount = await prisma.food.count({
+    const cnfCount = await catalogFoods(prisma).count({
       where: { source: 'CNF', deletedAt: null },
     });
     const cnfStatus = body.sources.find((row) => row.source === 'CNF');
@@ -236,7 +241,7 @@ describe('nutrition data sources', () => {
   });
 
   it('finds an Open Food Facts product and hides another household custom food', async () => {
-    const off = await prisma.food.create({
+    const off = await createCatalogFood(prisma, {
       data: {
         name: `Hazelnut spread ${run}`,
         brand: 'Sample',

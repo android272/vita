@@ -1,6 +1,6 @@
 -- Fresh baseline for a new Vita database.
--- Generated from the schema produced by the previous migration history,
--- then extended with Core reference-data tables. Pre-release installs
+-- Generated from the Prisma schema, then extended with checks, triggers,
+-- and registry seeds that Prisma does not emit. Pre-release installs
 -- start from this file. It does not copy user data or third-party datasets.
 
 -- Search indexes need pg_trgm before GIN gin_trgm_ops indexes are created.
@@ -32,9 +32,6 @@ CREATE TYPE "NotificationDeliveryKind" AS ENUM ('FULL', 'DISCREET');
 
 -- CreateEnum
 CREATE TYPE "FileAssetStatus" AS ENUM ('PENDING', 'READY');
-
--- CreateEnum
-CREATE TYPE "FoodSource" AS ENUM ('USDA_FDC', 'VITA', 'USER', 'CNF', 'OPEN_FOOD_FACTS');
 
 -- CreateEnum
 CREATE TYPE "AuditActorKind" AS ENUM ('USER', 'SYSTEM');
@@ -300,52 +297,6 @@ CREATE TABLE "FileAsset" (
     "deletedAt" TIMESTAMPTZ(6),
 
     CONSTRAINT "FileAsset_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "Food" (
-    "id" UUID NOT NULL DEFAULT gen_random_uuid(),
-    "householdId" UUID,
-    "name" TEXT NOT NULL,
-    "description" TEXT,
-    "source" "FoodSource" NOT NULL,
-    "sourceId" TEXT NOT NULL,
-    "category" TEXT,
-    "brand" TEXT,
-    "sourceDataset" TEXT,
-    "searchVector" tsvector,
-    "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMPTZ(6) NOT NULL,
-    "deletedAt" TIMESTAMPTZ(6),
-    "createdById" UUID,
-    "updatedById" UUID,
-
-    CONSTRAINT "Food_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "FoodNutrient" (
-    "id" UUID NOT NULL DEFAULT gen_random_uuid(),
-    "foodId" UUID NOT NULL,
-    "nutrientId" UUID NOT NULL,
-    "amountPer100g" DECIMAL(16,6) NOT NULL,
-
-    CONSTRAINT "FoodNutrient_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "FoodPortion" (
-    "id" UUID NOT NULL DEFAULT gen_random_uuid(),
-    "foodId" UUID NOT NULL,
-    "position" INTEGER NOT NULL,
-    "description" TEXT NOT NULL,
-    "gramWeight" DECIMAL(16,6) NOT NULL,
-    "volumeAmount" DECIMAL(16,6),
-    "volumeUnit" TEXT,
-    "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMPTZ(6) NOT NULL,
-
-    CONSTRAINT "FoodPortion_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -784,7 +735,7 @@ CREATE TABLE "LinkedFoodMember" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),
     "linkedFoodId" UUID NOT NULL,
     "foodId" UUID NOT NULL,
-    "source" "FoodSource" NOT NULL,
+    "source" TEXT NOT NULL,
     "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMPTZ(6) NOT NULL,
 
@@ -797,7 +748,7 @@ CREATE TABLE "LinkedFoodNutrient" (
     "linkedFoodId" UUID NOT NULL,
     "nutrientId" UUID NOT NULL,
     "amountPer100g" DECIMAL(16,6) NOT NULL,
-    "suppliedSource" "FoodSource" NOT NULL,
+    "suppliedSource" TEXT NOT NULL,
     "suppliedFoodId" UUID NOT NULL,
     "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMPTZ(6) NOT NULL,
@@ -814,7 +765,7 @@ CREATE TABLE "LinkedFoodPortion" (
     "gramWeight" DECIMAL(16,6) NOT NULL,
     "volumeAmount" DECIMAL(16,6),
     "volumeUnit" TEXT,
-    "suppliedSource" "FoodSource" NOT NULL,
+    "suppliedSource" TEXT NOT NULL,
     "suppliedFoodId" UUID NOT NULL,
     "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMPTZ(6) NOT NULL,
@@ -913,6 +864,35 @@ CREATE TABLE "Nutrient" (
     "updatedAt" TIMESTAMPTZ(6) NOT NULL,
 
     CONSTRAINT "Nutrient_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "FoodNutrient" (
+    "id" UUID NOT NULL DEFAULT gen_random_uuid(),
+    "entityId" UUID NOT NULL,
+    "nutrientId" UUID NOT NULL,
+    "amountPer100g" DECIMAL(16,6) NOT NULL,
+    "suppliedSourceCode" TEXT,
+    "suppliedSourceRecordId" UUID,
+
+    CONSTRAINT "FoodNutrient_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "FoodPortion" (
+    "id" UUID NOT NULL DEFAULT gen_random_uuid(),
+    "entityId" UUID NOT NULL,
+    "position" INTEGER NOT NULL,
+    "description" TEXT NOT NULL,
+    "gramWeight" DECIMAL(16,6) NOT NULL,
+    "volumeAmount" DECIMAL(16,6),
+    "volumeUnit" TEXT,
+    "suppliedSourceCode" TEXT,
+    "suppliedSourceRecordId" UUID,
+    "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(6) NOT NULL,
+
+    CONSTRAINT "FoodPortion_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -1525,42 +1505,6 @@ CREATE INDEX "FileAsset_updatedById_idx" ON "FileAsset"("updatedById");
 CREATE INDEX "FileAsset_ownerResourceType_ownerResourceId_idx" ON "FileAsset"("ownerResourceType", "ownerResourceId");
 
 -- CreateIndex
-CREATE INDEX "Food_householdId_idx" ON "Food"("householdId");
-
--- CreateIndex
-CREATE INDEX "Food_deletedAt_idx" ON "Food"("deletedAt");
-
--- CreateIndex
-CREATE INDEX "Food_createdById_idx" ON "Food"("createdById");
-
--- CreateIndex
-CREATE INDEX "Food_updatedById_idx" ON "Food"("updatedById");
-
--- CreateIndex
-CREATE INDEX "Food_source_idx" ON "Food"("source");
-
--- CreateIndex
-CREATE INDEX "Food_name_trgm_idx" ON "Food" USING GIN ("name" gin_trgm_ops);
-
--- CreateIndex
-CREATE INDEX "Food_searchVector_idx" ON "Food" USING GIN ("searchVector");
-
--- CreateIndex
-CREATE UNIQUE INDEX "Food_source_sourceId_key" ON "Food"("source", "sourceId");
-
--- CreateIndex
-CREATE INDEX "FoodNutrient_nutrientId_idx" ON "FoodNutrient"("nutrientId");
-
--- CreateIndex
-CREATE UNIQUE INDEX "FoodNutrient_foodId_nutrientId_key" ON "FoodNutrient"("foodId", "nutrientId");
-
--- CreateIndex
-CREATE INDEX "FoodPortion_foodId_idx" ON "FoodPortion"("foodId");
-
--- CreateIndex
-CREATE UNIQUE INDEX "FoodPortion_foodId_position_key" ON "FoodPortion"("foodId", "position");
-
--- CreateIndex
 CREATE INDEX "AuditEvent_actorUserId_occurredAt_idx" ON "AuditEvent"("actorUserId", "occurredAt");
 
 -- CreateIndex
@@ -1576,7 +1520,13 @@ CREATE INDEX "AuditEvent_resourceType_resourceId_idx" ON "AuditEvent"("resourceT
 CREATE INDEX "AuditEvent_moduleId_occurredAt_idx" ON "AuditEvent"("moduleId", "occurredAt");
 
 -- CreateIndex
+CREATE INDEX "UsdaFood_importId_idx" ON "UsdaFood"("importId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "UsdaFood_importId_fdcId_key" ON "UsdaFood"("importId", "fdcId");
+
+-- CreateIndex
+CREATE INDEX "UsdaNutrient_importId_idx" ON "UsdaNutrient"("importId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "UsdaNutrient_importId_usdaId_key" ON "UsdaNutrient"("importId", "usdaId");
@@ -1585,16 +1535,28 @@ CREATE UNIQUE INDEX "UsdaNutrient_importId_usdaId_key" ON "UsdaNutrient"("import
 CREATE INDEX "UsdaFoodNutrient_importId_fdcId_idx" ON "UsdaFoodNutrient"("importId", "fdcId");
 
 -- CreateIndex
+CREATE INDEX "UsdaFoodNutrient_importId_idx" ON "UsdaFoodNutrient"("importId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "UsdaFoodNutrient_importId_usdaId_key" ON "UsdaFoodNutrient"("importId", "usdaId");
 
 -- CreateIndex
 CREATE INDEX "UsdaFoodPortion_importId_fdcId_idx" ON "UsdaFoodPortion"("importId", "fdcId");
 
 -- CreateIndex
+CREATE INDEX "UsdaFoodPortion_importId_idx" ON "UsdaFoodPortion"("importId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "UsdaFoodPortion_importId_usdaId_key" ON "UsdaFoodPortion"("importId", "usdaId");
 
 -- CreateIndex
+CREATE INDEX "UsdaMeasureUnit_importId_idx" ON "UsdaMeasureUnit"("importId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "UsdaMeasureUnit_importId_usdaId_key" ON "UsdaMeasureUnit"("importId", "usdaId");
+
+-- CreateIndex
+CREATE INDEX "UsdaFoodCategory_importId_idx" ON "UsdaFoodCategory"("importId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "UsdaFoodCategory_importId_usdaId_key" ON "UsdaFoodCategory"("importId", "usdaId");
@@ -1672,28 +1634,55 @@ CREATE INDEX "GuardianshipArrangement_deletedAt_idx" ON "GuardianshipArrangement
 CREATE INDEX "AuthorizationConflict_subjectUserId_idx" ON "AuthorizationConflict"("subjectUserId");
 
 -- CreateIndex
+CREATE INDEX "UsdaBrandedFood_importId_idx" ON "UsdaBrandedFood"("importId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "UsdaBrandedFood_importId_fdcId_key" ON "UsdaBrandedFood"("importId", "fdcId");
+
+-- CreateIndex
+CREATE INDEX "UsdaSkippedFood_importId_idx" ON "UsdaSkippedFood"("importId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "UsdaSkippedFood_importId_fdcId_key" ON "UsdaSkippedFood"("importId", "fdcId");
 
 -- CreateIndex
+CREATE INDEX "CnfFood_importId_idx" ON "CnfFood"("importId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "CnfFood_importId_foodCode_key" ON "CnfFood"("importId", "foodCode");
+
+-- CreateIndex
+CREATE INDEX "CnfFoodGroup_importId_idx" ON "CnfFoodGroup"("importId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "CnfFoodGroup_importId_foodGroupCode_key" ON "CnfFoodGroup"("importId", "foodGroupCode");
 
 -- CreateIndex
+CREATE INDEX "CnfNutrient_importId_idx" ON "CnfNutrient"("importId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "CnfNutrient_importId_nutrientCode_key" ON "CnfNutrient"("importId", "nutrientCode");
+
+-- CreateIndex
+CREATE INDEX "CnfNutrientAmount_importId_idx" ON "CnfNutrientAmount"("importId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "CnfNutrientAmount_importId_foodCode_nutrientCode_key" ON "CnfNutrientAmount"("importId", "foodCode", "nutrientCode");
 
 -- CreateIndex
+CREATE INDEX "CnfMeasureWeightConversion_importId_idx" ON "CnfMeasureWeightConversion"("importId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "CnfMeasureWeightConversion_importId_foodCode_measureTypeCod_key" ON "CnfMeasureWeightConversion"("importId", "foodCode", "measureTypeCode", "measureCode");
 
 -- CreateIndex
+CREATE INDEX "CnfMeasureType_importId_idx" ON "CnfMeasureType"("importId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "CnfMeasureType_importId_measureTypeCode_key" ON "CnfMeasureType"("importId", "measureTypeCode");
+
+-- CreateIndex
+CREATE INDEX "CnfMeasureName_importId_idx" ON "CnfMeasureName"("importId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "CnfMeasureName_importId_measureCode_key" ON "CnfMeasureName"("importId", "measureCode");
@@ -1784,6 +1773,24 @@ CREATE INDEX "Nutrient_displayOrder_idx" ON "Nutrient"("displayOrder");
 
 -- CreateIndex
 CREATE INDEX "Nutrient_parentCode_idx" ON "Nutrient"("parentCode");
+
+-- CreateIndex
+CREATE INDEX "FoodNutrient_nutrientId_idx" ON "FoodNutrient"("nutrientId");
+
+-- CreateIndex
+CREATE INDEX "FoodNutrient_suppliedSourceRecordId_idx" ON "FoodNutrient"("suppliedSourceRecordId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "FoodNutrient_entityId_nutrientId_key" ON "FoodNutrient"("entityId", "nutrientId");
+
+-- CreateIndex
+CREATE INDEX "FoodPortion_entityId_idx" ON "FoodPortion"("entityId");
+
+-- CreateIndex
+CREATE INDEX "FoodPortion_suppliedSourceRecordId_idx" ON "FoodPortion"("suppliedSourceRecordId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "FoodPortion_entityId_position_key" ON "FoodPortion"("entityId", "position");
 
 -- CreateIndex
 CREATE INDEX "PantryLocation_householdId_idx" ON "PantryLocation"("householdId");
@@ -2110,24 +2117,6 @@ ALTER TABLE "FileAsset" ADD CONSTRAINT "FileAsset_createdById_fkey" FOREIGN KEY 
 ALTER TABLE "FileAsset" ADD CONSTRAINT "FileAsset_updatedById_fkey" FOREIGN KEY ("updatedById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Food" ADD CONSTRAINT "Food_householdId_fkey" FOREIGN KEY ("householdId") REFERENCES "Household"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "Food" ADD CONSTRAINT "Food_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "Food" ADD CONSTRAINT "Food_updatedById_fkey" FOREIGN KEY ("updatedById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "FoodNutrient" ADD CONSTRAINT "FoodNutrient_foodId_fkey" FOREIGN KEY ("foodId") REFERENCES "Food"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "FoodNutrient" ADD CONSTRAINT "FoodNutrient_nutrientId_fkey" FOREIGN KEY ("nutrientId") REFERENCES "Nutrient"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "FoodPortion" ADD CONSTRAINT "FoodPortion_foodId_fkey" FOREIGN KEY ("foodId") REFERENCES "Food"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "AccessGrant" ADD CONSTRAINT "AccessGrant_householdId_fkey" FOREIGN KEY ("householdId") REFERENCES "Household"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -2173,7 +2162,7 @@ ALTER TABLE "GuardianshipArrangement" ADD CONSTRAINT "GuardianshipArrangement_su
 ALTER TABLE "LinkedFoodMember" ADD CONSTRAINT "LinkedFoodMember_linkedFoodId_fkey" FOREIGN KEY ("linkedFoodId") REFERENCES "LinkedFood"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "LinkedFoodMember" ADD CONSTRAINT "LinkedFoodMember_foodId_fkey" FOREIGN KEY ("foodId") REFERENCES "Food"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "LinkedFoodMember" ADD CONSTRAINT "LinkedFoodMember_foodId_fkey" FOREIGN KEY ("foodId") REFERENCES "ReferenceEntity"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "LinkedFoodNutrient" ADD CONSTRAINT "LinkedFoodNutrient_linkedFoodId_fkey" FOREIGN KEY ("linkedFoodId") REFERENCES "LinkedFood"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2182,19 +2171,28 @@ ALTER TABLE "LinkedFoodNutrient" ADD CONSTRAINT "LinkedFoodNutrient_linkedFoodId
 ALTER TABLE "LinkedFoodNutrient" ADD CONSTRAINT "LinkedFoodNutrient_nutrientId_fkey" FOREIGN KEY ("nutrientId") REFERENCES "Nutrient"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "LinkedFoodNutrient" ADD CONSTRAINT "LinkedFoodNutrient_suppliedFoodId_fkey" FOREIGN KEY ("suppliedFoodId") REFERENCES "Food"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "LinkedFoodNutrient" ADD CONSTRAINT "LinkedFoodNutrient_suppliedFoodId_fkey" FOREIGN KEY ("suppliedFoodId") REFERENCES "ReferenceEntity"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "LinkedFoodPortion" ADD CONSTRAINT "LinkedFoodPortion_linkedFoodId_fkey" FOREIGN KEY ("linkedFoodId") REFERENCES "LinkedFood"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "LinkedFoodPortion" ADD CONSTRAINT "LinkedFoodPortion_suppliedFoodId_fkey" FOREIGN KEY ("suppliedFoodId") REFERENCES "Food"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "LinkedFoodPortion" ADD CONSTRAINT "LinkedFoodPortion_suppliedFoodId_fkey" FOREIGN KEY ("suppliedFoodId") REFERENCES "ReferenceEntity"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "MealPlanEntry" ADD CONSTRAINT "MealPlanEntry_slotId_fkey" FOREIGN KEY ("slotId") REFERENCES "MealSlot"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "FoodProfile" ADD CONSTRAINT "FoodProfile_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "ReferenceEntity"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FoodNutrient" ADD CONSTRAINT "FoodNutrient_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "FoodProfile"("entityId") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FoodNutrient" ADD CONSTRAINT "FoodNutrient_nutrientId_fkey" FOREIGN KEY ("nutrientId") REFERENCES "Nutrient"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FoodPortion" ADD CONSTRAINT "FoodPortion_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "FoodProfile"("entityId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "PantryLocation" ADD CONSTRAINT "PantryLocation_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "PantryLocation"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2310,24 +2308,8 @@ ALTER TABLE "ShoppingItem" ADD CONSTRAINT "ShoppingItem_listId_fkey" FOREIGN KEY
 -- AddForeignKey
 ALTER TABLE "ShoppingItemVisibleUser" ADD CONSTRAINT "ShoppingItemVisibleUser_itemId_fkey" FOREIGN KEY ("itemId") REFERENCES "ShoppingItem"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
-
-
 -- Extensions, checks, functions, and triggers that Prisma does not generate.
 -- These match the objects produced by the previous migration history.
-
--- USER foods belong to one household. Imported foods are instance-wide and
--- are not soft-deleted.
-ALTER TABLE "Food" ADD CONSTRAINT "Food_source_household_check" CHECK (
-  (
-    "source" = 'USER'
-    AND "householdId" IS NOT NULL
-  )
-  OR (
-    "source" IN ('USDA_FDC', 'VITA', 'CNF', 'OPEN_FOOD_FACTS')
-    AND "householdId" IS NULL
-    AND "deletedAt" IS NULL
-  )
-);
 
 ALTER TABLE "FoodNutrient" ADD CONSTRAINT "FoodNutrient_amount_non_negative_check" CHECK (
   "amountPer100g" >= 0
@@ -2396,28 +2378,6 @@ ALTER TABLE "AccessGrant"
 ALTER TABLE "ManagementRelationship"
   ADD CONSTRAINT "ManagementRelationship_not_self_check"
   CHECK ("managerUserId" <> "subjectUserId");
-
-CREATE OR REPLACE FUNCTION food_search_vector()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  NEW."searchVector" := to_tsvector(
-    'simple',
-    coalesce(NEW."name", '') || ' ' ||
-    coalesce(NEW."description", '') || ' ' ||
-    coalesce(NEW."brand", '') || ' ' ||
-    coalesce(NEW."category", '')
-  );
-  RETURN NEW;
-END;
-$$;
-
-CREATE TRIGGER food_search_vector
-BEFORE INSERT OR UPDATE OF "name", "description", "brand", "category"
-ON "Food"
-FOR EACH ROW
-EXECUTE FUNCTION food_search_vector();
 
 CREATE OR REPLACE FUNCTION audit_event_append_only()
 RETURNS trigger
@@ -2776,33 +2736,3 @@ INSERT INTO "DataSource" (
   CURRENT_TIMESTAMP,
   CURRENT_TIMESTAMP
 );
-
-CREATE INDEX "UsdaFood_importId_idx" ON "UsdaFood"("importId");
-
-CREATE INDEX "UsdaNutrient_importId_idx" ON "UsdaNutrient"("importId");
-
-CREATE INDEX "UsdaFoodNutrient_importId_idx" ON "UsdaFoodNutrient"("importId");
-
-CREATE INDEX "UsdaFoodPortion_importId_idx" ON "UsdaFoodPortion"("importId");
-
-CREATE INDEX "UsdaMeasureUnit_importId_idx" ON "UsdaMeasureUnit"("importId");
-
-CREATE INDEX "UsdaFoodCategory_importId_idx" ON "UsdaFoodCategory"("importId");
-
-CREATE INDEX "UsdaBrandedFood_importId_idx" ON "UsdaBrandedFood"("importId");
-
-CREATE INDEX "UsdaSkippedFood_importId_idx" ON "UsdaSkippedFood"("importId");
-
-CREATE INDEX "CnfFood_importId_idx" ON "CnfFood"("importId");
-
-CREATE INDEX "CnfFoodGroup_importId_idx" ON "CnfFoodGroup"("importId");
-
-CREATE INDEX "CnfNutrient_importId_idx" ON "CnfNutrient"("importId");
-
-CREATE INDEX "CnfNutrientAmount_importId_idx" ON "CnfNutrientAmount"("importId");
-
-CREATE INDEX "CnfMeasureWeightConversion_importId_idx" ON "CnfMeasureWeightConversion"("importId");
-
-CREATE INDEX "CnfMeasureType_importId_idx" ON "CnfMeasureType"("importId");
-
-CREATE INDEX "CnfMeasureName_importId_idx" ON "CnfMeasureName"("importId");

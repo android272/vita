@@ -14,6 +14,8 @@ import type {
   PlannedNutrient,
   PlannedPortion,
 } from './catalog-plan.js';
+import { USDA_FOOD_CATEGORY_SCHEME } from './catalog-plan.js';
+import { hashFoodPayload } from './food-payload-hash.js';
 import {
   isPositiveDecimal,
   normalizeDecimal,
@@ -145,18 +147,17 @@ export function buildUsdaTranslationPlan(
       portionsByFood.get(food.fdcId) ?? [],
       measures,
     );
-    foods.push({
-      sourceId: food.fdcId,
-      name: boundedText(
-        food.description,
-        `USDA food ${food.fdcId} description`,
+    foods.push(
+      plannedUsdaFood(
+        food,
+        category,
+        brand,
+        foodNutrients,
+        portions,
+        categories,
+        branded,
       ),
-      category,
-      brand,
-      sourceDataset: food.dataType,
-      nutrients: foodNutrients,
-      portions,
-    });
+    );
   }
 
   addParentNutrients(nutrientPlans);
@@ -205,27 +206,26 @@ export function translateUsdaFoodGroup(
     }
     const category = categoryFor(food, categories, branded);
     const brand = brandFor(food, branded, options.includeBranded);
-    foods.push({
-      sourceId: food.fdcId,
-      name: boundedText(
-        food.description,
-        `USDA food ${food.fdcId} description`,
+    foods.push(
+      plannedUsdaFood(
+        food,
+        category,
+        brand,
+        nutrientsForFood(
+          food.fdcId,
+          nutrientsByFood.get(food.fdcId) ?? [],
+          nutrients,
+          nutrientPlans,
+        ),
+        portionsForFood(
+          food.fdcId,
+          portionsByFood.get(food.fdcId) ?? [],
+          measures,
+        ),
+        categories,
+        branded,
       ),
-      category,
-      brand,
-      sourceDataset: food.dataType,
-      nutrients: nutrientsForFood(
-        food.fdcId,
-        nutrientsByFood.get(food.fdcId) ?? [],
-        nutrients,
-        nutrientPlans,
-      ),
-      portions: portionsForFood(
-        food.fdcId,
-        portionsByFood.get(food.fdcId) ?? [],
-        measures,
-      ),
-    });
+    );
   }
   return foods;
 }
@@ -324,6 +324,61 @@ function assertReferences(
       );
     }
   }
+}
+
+function plannedUsdaFood(
+  food: UsdaFoodRow,
+  category: string | null,
+  brand: string | null,
+  nutrients: PlannedFoodNutrient[],
+  portions: PlannedPortion[],
+  categories: ReadonlyMap<string, UsdaFoodCategoryRow>,
+  branded: ReadonlyMap<string, UsdaBrandedFoodRow>,
+): PlannedFood {
+  const name = boundedText(
+    food.description,
+    `USDA food ${food.fdcId} description`,
+  );
+  const categoryCode =
+    food.foodCategoryId ??
+    (branded.get(food.fdcId)?.brandedFoodCategory === undefined ||
+    branded.get(food.fdcId)?.brandedFoodCategory === null
+      ? null
+      : `branded:${branded.get(food.fdcId)?.brandedFoodCategory}`);
+  const categoryRow =
+    food.foodCategoryId === null
+      ? undefined
+      : categories.get(food.foodCategoryId);
+  return {
+    sourceId: food.fdcId,
+    name,
+    category,
+    brand,
+    isPackaged: food.dataType === USDA_BRANDED_DATA_TYPE,
+    sourceDataset: food.dataType,
+    rawPayloadHash: hashFoodPayload({
+      fdcId: food.fdcId,
+      dataType: food.dataType,
+      description: food.description,
+      foodCategoryId: food.foodCategoryId,
+      publicationDate: food.publicationDate,
+    }),
+    transformations: ['usda-fdc', 'canonical-nutrients', 'per-100g'],
+    identifiers: [
+      { sourceLocalKey: 'fdc_id', scheme: 'fdc_id', value: food.fdcId },
+    ],
+    classification:
+      category === null || categoryCode === null
+        ? null
+        : {
+            sourceLocalKey: 'category',
+            schemeCode: USDA_FOOD_CATEGORY_SCHEME,
+            termCode: categoryRow?.code ?? categoryCode,
+            termName: category,
+          },
+    nutrients,
+    portions,
+  };
 }
 
 function categoryFor(

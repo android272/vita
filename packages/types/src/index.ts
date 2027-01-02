@@ -491,6 +491,7 @@ export {
   type FoodNutrientInput,
   type FoodPortionInput,
   type FoodPortionRecord,
+  type FoodProvenance,
   type FoodRecord,
   type FoodRecordSource,
   type FoodSearchPage,

@@ -12,6 +12,11 @@ import {
 } from '../src/nutrition/nutrition-write.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
+import {
+  catalogFoods,
+  createCatalogFood,
+  deleteCatalogFoods,
+} from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -52,7 +57,7 @@ describe('nutrition catalog sources', () => {
       role: 'MEMBER',
     });
 
-    const usda = await prisma.food.create({
+    const usda = await createCatalogFood(prisma, {
       data: {
         name: `Existing USDA ${run}`,
         source: 'USDA_FDC',
@@ -61,7 +66,7 @@ describe('nutrition catalog sources', () => {
       },
     });
     existingUsdaId = usda.id;
-    const custom = await prisma.food.create({
+    const custom = await createCatalogFood(prisma, {
       data: {
         name: `Existing custom ${run}`,
         source: 'USER',
@@ -75,7 +80,7 @@ describe('nutrition catalog sources', () => {
 
   afterAll(async () => {
     if (prisma !== undefined) {
-      await prisma.food.deleteMany({
+      await deleteCatalogFoods(prisma, {
         where: {
           OR: [
             { sourceId: { contains: run } },
@@ -98,10 +103,10 @@ describe('nutrition catalog sources', () => {
   });
 
   it('keeps existing USDA and custom foods after the source migration', async () => {
-    const usda = await prisma.food.findUniqueOrThrow({
+    const usda = await catalogFoods(prisma).findUniqueOrThrow({
       where: { id: existingUsdaId },
     });
-    const custom = await prisma.food.findUniqueOrThrow({
+    const custom = await catalogFoods(prisma).findUniqueOrThrow({
       where: { id: existingUserFoodId },
     });
     expect(usda).toMatchObject({
@@ -122,7 +127,7 @@ describe('nutrition catalog sources', () => {
 
   it('rejects a CNF or Open Food Facts food that has a household id', async () => {
     await expect(
-      prisma.food.create({
+      createCatalogFood(prisma, {
         data: {
           name: `Bad CNF ${run}`,
           source: 'CNF',
@@ -132,7 +137,7 @@ describe('nutrition catalog sources', () => {
       }),
     ).rejects.toThrow();
     await expect(
-      prisma.food.create({
+      createCatalogFood(prisma, {
         data: {
           name: `Bad OFF ${run}`,
           source: 'OPEN_FOOD_FACTS',
@@ -166,7 +171,7 @@ describe('nutrition catalog sources', () => {
       ],
     });
 
-    const rows = await prisma.food.findMany({
+    const rows = await catalogFoods(prisma).findMany({
       where: { sourceId },
       orderBy: { source: 'asc' },
     });
@@ -221,7 +226,7 @@ describe('nutrition catalog sources', () => {
         food(sourceId, `OFF shared ${run}`, `${nutrientPrefix}KCAL`, '12'),
       ],
     });
-    const before = await prisma.food.findMany({
+    const before = await catalogFoods(prisma).findMany({
       where: { sourceId },
     });
     const cnfBefore = before.find((row) => row.source === 'CNF');
@@ -249,7 +254,7 @@ describe('nutrition catalog sources', () => {
       ],
     });
 
-    const after = await prisma.food.findMany({
+    const after = await catalogFoods(prisma).findMany({
       where: { sourceId },
       include: { nutrients: true },
     });
@@ -349,7 +354,7 @@ describe('nutrition catalog sources', () => {
       where: { code: `${nutrientPrefix}KCAL` },
     });
     expect(unchanged).toMatchObject({ name: 'Calories', unit: 'kcal' });
-    const missing = await prisma.food.findUnique({
+    const missing = await catalogFoods(prisma).findUnique({
       where: {
         source_sourceId: {
           source: 'OPEN_FOOD_FACTS',
@@ -370,7 +375,11 @@ async function writePlan(
     writeCatalogNutrientDefinitions(tx, source, plan.nutrients),
   );
   await prisma.$transaction((tx) =>
-    writeCatalogFoodGroup(tx, source, plan.foods, nutrientIds),
+    writeCatalogFoodGroup(tx, source, plan.foods, nutrientIds, {
+      importId: null,
+      datasetVersion: 'catalog-sources-fixture',
+      transformationVersion: 'test-1',
+    }),
   );
 }
 

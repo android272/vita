@@ -18,11 +18,15 @@ export class NutritionDataSourcesService {
 
   async list(): Promise<NutritionDataSourcesResponse> {
     const [counts, versions] = await Promise.all([
-      this.prisma.food.groupBy({
-        by: ['source'],
+      this.prisma.sourceRecord.groupBy({
+        by: ['sourceCode'],
         where: {
-          source: { in: [...NUTRITION_DATA_SOURCES] },
-          deletedAt: null,
+          sourceCode: { in: [...NUTRITION_DATA_SOURCES] },
+          canonicalEntity: {
+            deletedAt: null,
+            entityKind: 'food',
+            foodProfile: { isNot: null },
+          },
         },
         _count: { _all: true },
       }),
@@ -31,7 +35,7 @@ export class NutritionDataSourcesService {
       ),
     ]);
     const countBySource = new Map(
-      counts.map((row) => [row.source, row._count._all]),
+      counts.map((row) => [row.sourceCode, row._count._all]),
     );
     const versionBySource = new Map(versions);
     return {

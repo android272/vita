@@ -10,6 +10,7 @@ import { ReferenceImportCoreService } from '../src/reference-data/pipeline/refer
 import { UsdaBulkImportService } from '../src/nutrition/usda-bulk-import.service.js';
 import { NutritionIngestionService } from '../src/nutrition/nutrition-ingestion.service.js';
 import { writeStoredZip } from '../src/nutrition/usda-zip-write.js';
+import { catalogFoods, deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -66,12 +67,15 @@ describe('CNF nutrition import', () => {
     expect(first.datasets).toHaveLength(1);
     expect(first.datasets[0]?.foodCount).toBe(2);
     expect(first.datasets[0]?.stagingPurgedAt).not.toBeNull();
-    const food = await prisma.food.findUniqueOrThrow({
+    const food = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'CNF', sourceId: '10' } },
     });
     expect(food.name).toBe('Cheese souffle');
-    expect(food.description).toBe('Soufflé au fromage');
-    const usdaFood = await prisma.food.findUnique({
+    const french = await prisma.entityAlias.findFirst({
+      where: { entityId: food.id, locale: 'fr' },
+    });
+    expect(french?.alias).toBe('Soufflé au fromage');
+    const usdaFood = await catalogFoods(prisma).findUnique({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '321358' } },
     });
     expect(usdaFood).not.toBeNull();
@@ -81,13 +85,15 @@ describe('CNF nutrition import', () => {
       datasetVersion: 'Canadian Nutrient File fixture reimport',
       keepStaging: false,
     });
-    const again = await prisma.food.findUniqueOrThrow({
+    const again = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'CNF', sourceId: '10' } },
     });
     expect(again.id).toBe(food.id);
     expect(second.datasets[0]?.foodCount).toBe(2);
     expect(
-      await prisma.food.count({ where: { source: 'CNF', sourceId: '10' } }),
+      await catalogFoods(prisma).count({
+        where: { source: 'CNF', sourceId: '10' },
+      }),
     ).toBe(1);
     expect(await prisma.cnfFood.count()).toBe(0);
   });
@@ -154,10 +160,13 @@ describe('CNF nutrition import', () => {
       encoding: 'windows-1252',
     });
     expect(imported.datasets[0]?.foodCount).toBe(2);
-    const food = await prisma.food.findUniqueOrThrow({
+    const food = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'CNF', sourceId: '10' } },
     });
-    expect(food.description).toBe('Soufflé au fromage');
+    const frenchAgain = await prisma.entityAlias.findFirst({
+      where: { entityId: food.id, locale: 'fr' },
+    });
+    expect(frenchAgain?.alias).toBe('Soufflé au fromage');
   });
 });
 
@@ -221,7 +230,7 @@ function encodeWindows1252(text: string): Buffer {
 }
 
 async function removeRows(prisma: PrismaService): Promise<void> {
-  await prisma.food.deleteMany({
+  await deleteCatalogFoods(prisma, {
     where: {
       OR: [
         { source: 'CNF', sourceId: { in: ['10', '11', '12'] } },

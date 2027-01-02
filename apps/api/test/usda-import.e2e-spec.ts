@@ -15,6 +15,7 @@ import {
   usdaFixtureBadAmount,
   usdaFixtureManyFoods,
 } from '../src/nutrition/usda-fixture.js';
+import { catalogFoods, deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -127,7 +128,7 @@ describe('USDA bulk import', () => {
     expect(JSON.stringify(report)).not.toContain('Hummus');
     expect(JSON.stringify(report)).not.toContain('BANANA CHIPS');
 
-    const hummus = await prisma.food.findUniqueOrThrow({
+    const hummus = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '321358' } },
     });
     expect(hummus).toMatchObject({
@@ -145,7 +146,7 @@ describe('USDA bulk import', () => {
       keepStaging: false,
       requireImportRoot: false,
     });
-    const again = await prisma.food.findUniqueOrThrow({
+    const again = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '321358' } },
     });
     expect(again.id).toBe(hummus.id);
@@ -217,7 +218,7 @@ describe('USDA bulk import', () => {
     });
     expect(branded.datasets[0]?.skippedBrandedFoods).toBe(0);
     expect(branded.datasets[0]?.includeBranded).toBe(true);
-    const chips = await prisma.food.findUniqueOrThrow({
+    const chips = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '555001' } },
     });
     expect(chips).toMatchObject({
@@ -226,12 +227,12 @@ describe('USDA bulk import', () => {
       brand: 'Nice Bananas',
       householdId: null,
     });
-    const sample = await prisma.food.findUnique({
+    const sample = await catalogFoods(prisma).findUnique({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '777001' } },
     });
     expect(sample).toBeNull();
     expect(
-      await prisma.food.count({
+      await catalogFoods(prisma).count({
         where: { source: 'USDA_FDC', sourceId: '321358' },
       }),
     ).toBe(1);
@@ -254,7 +255,7 @@ describe('USDA bulk import', () => {
       expect(result.skippedDirectories[0]?.reason).toMatch(
         /only Branded Foods/,
       );
-      const onlyBranded = await prisma.food.findUnique({
+      const onlyBranded = await catalogFoods(prisma).findUnique({
         where: { source_sourceId: { source: 'USDA_FDC', sourceId: '555901' } },
       });
       expect(onlyBranded).toBeNull();
@@ -289,7 +290,7 @@ describe('USDA bulk import', () => {
     expect(failed.errorMessage).toMatch(/9000102/);
     expect(await stagingCount(prisma, failed.id)).toBe(0);
     expect(
-      await prisma.food.findMany({
+      await catalogFoods(prisma).findMany({
         where: { sourceId: { in: ['9000101', '9000102'] } },
       }),
     ).toEqual([]);
@@ -557,7 +558,7 @@ describe('USDA bulk import', () => {
       await writeFile(join(directory, name), text);
     }
     const lastId = String(9_100_001 + GROUP_FOOD_COUNT - 1);
-    await prisma.food.deleteMany({
+    await deleteCatalogFoods(prisma, {
       where: {
         source: 'USDA_FDC',
         sourceId: { gte: '9100001', lte: lastId },
@@ -581,14 +582,14 @@ describe('USDA bulk import', () => {
     expect(failed.translationStatus).toBe('FAILED');
     expect(failed.stagingPurgedAt).toBeInstanceOf(Date);
     expect(await stagingCount(prisma, failed.id)).toBe(0);
-    const kept = await prisma.food.findUniqueOrThrow({
+    const kept = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9100001' } },
       include: { nutrients: true, portions: true },
     });
     expect(kept.nutrients).toHaveLength(1);
     expect(kept.portions).toHaveLength(1);
     expect(
-      await prisma.food.findUnique({
+      await catalogFoods(prisma).findUnique({
         where: { source_sourceId: { source: 'USDA_FDC', sourceId: lastId } },
       }),
     ).toBeNull();
@@ -601,12 +602,12 @@ describe('USDA bulk import', () => {
       requireImportRoot: false,
     });
     expect(retried.datasets[0]?.foodCount).toBe(GROUP_FOOD_COUNT);
-    const again = await prisma.food.findUniqueOrThrow({
+    const again = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9100001' } },
     });
     expect(again.id).toBe(kept.id);
     expect(
-      await prisma.food.count({
+      await catalogFoods(prisma).count({
         where: {
           source: 'USDA_FDC',
           sourceId: { gte: '9100001', lte: lastId },
@@ -634,7 +635,7 @@ describe('USDA bulk import', () => {
     expect(first.datasets[0]?.stagingRowCount ?? 0).toBeGreaterThan(
       BATCH_FOOD_COUNT,
     );
-    const firstId = await prisma.food.findUniqueOrThrow({
+    const firstId = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9100001' } },
     });
     const second = await imports.importFromPath({
@@ -645,12 +646,12 @@ describe('USDA bulk import', () => {
       requireImportRoot: false,
     });
     expect(second.datasets[0]?.foodCount).toBe(BATCH_FOOD_COUNT);
-    const again = await prisma.food.findUniqueOrThrow({
+    const again = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9100001' } },
     });
     expect(again.id).toBe(firstId.id);
     expect(
-      await prisma.food.count({
+      await catalogFoods(prisma).count({
         where: {
           source: 'USDA_FDC',
           sourceId: { gte: '9100001', lte: '9199999' },
@@ -717,7 +718,7 @@ async function failOnCatalogFoodGroup(
 }
 
 async function catalogIds(prisma: PrismaService): Promise<string[]> {
-  const rows = await prisma.food.findMany({
+  const rows = await catalogFoods(prisma).findMany({
     where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
     select: { sourceId: true },
     orderBy: { sourceId: 'asc' },
@@ -758,7 +759,7 @@ async function stagingCount(
 }
 
 async function removeRows(prisma: PrismaService): Promise<void> {
-  await prisma.food.deleteMany({
+  await deleteCatalogFoods(prisma, {
     where: {
       source: 'USDA_FDC',
       OR: [

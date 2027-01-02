@@ -19,6 +19,7 @@ import {
   ensureTestStagingTable,
   testStagingCount,
 } from './nutrition-test-adapter.js';
+import { catalogFoods, deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -78,7 +79,7 @@ describe('shared nutrition import core', () => {
       },
       keepStaging: false,
     });
-    const food = await prisma.food.findUniqueOrThrow({
+    const food = await catalogFoods(prisma).findUniqueOrThrow({
       where: {
         source_sourceId: {
           source: TEST_ADAPTER_SOURCE,
@@ -96,7 +97,7 @@ describe('shared nutrition import core', () => {
       datasetVersion: 'Test CNF fixture success',
       keepStaging: false,
     });
-    const again = await prisma.food.findUniqueOrThrow({
+    const again = await catalogFoods(prisma).findUniqueOrThrow({
       where: {
         source_sourceId: {
           source: TEST_ADAPTER_SOURCE,
@@ -132,7 +133,7 @@ describe('shared nutrition import core', () => {
     expect(failed.report).not.toBeNull();
     expect(failed.stagingPurgedAt).toBeInstanceOf(Date);
     expect(
-      await prisma.food.findUnique({
+      await catalogFoods(prisma).findUnique({
         where: {
           source_sourceId: {
             source: TEST_ADAPTER_SOURCE,
@@ -167,7 +168,7 @@ describe('shared nutrition import core', () => {
     expect(failed.stagingPurgedAt).toBeInstanceOf(Date);
     expect(await testStagingCount(prisma, failed.id)).toBe(0);
     expect(
-      await prisma.food.findUnique({
+      await catalogFoods(prisma).findUnique({
         where: {
           source_sourceId: {
             source: TEST_ADAPTER_SOURCE,
@@ -204,7 +205,7 @@ describe('shared nutrition import core', () => {
     });
     expect(after.translationStatus).toBe('SUCCEEDED');
     expect(
-      await prisma.food.findUnique({
+      await catalogFoods(prisma).findUnique({
         where: {
           source_sourceId: {
             source: TEST_ADAPTER_SOURCE,
@@ -268,7 +269,7 @@ describe('shared nutrition import core', () => {
       requireImportRoot: false,
     });
     const usdaImportId = usdaKeep.datasets[0]?.importId ?? '';
-    const usdaFood = await prisma.food.findUniqueOrThrow({
+    const usdaFood = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '321358' } },
     });
     const usdaStaging = await prisma.usdaFood.count({
@@ -291,7 +292,7 @@ describe('shared nutrition import core', () => {
     await usda.pruneStaging();
     expect(await testStagingCount(prisma, cnfImportId)).toBeGreaterThan(0);
     expect(
-      await prisma.food.findUnique({
+      await catalogFoods(prisma).findUnique({
         where: {
           source_sourceId: {
             source: TEST_ADAPTER_SOURCE,
@@ -319,7 +320,7 @@ describe('shared nutrition import core', () => {
     expect(
       await prisma.usdaFood.count({ where: { importId: usdaKeepAgainId } }),
     ).toBe(usdaKeepAgainCount);
-    const usdaAfter = await prisma.food.findUniqueOrThrow({
+    const usdaAfter = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '321358' } },
     });
     expect(usdaAfter.id).toBe(usdaFood.id);
@@ -363,7 +364,7 @@ describe('shared nutrition import core', () => {
       keepStaging: false,
     });
     const baselineFoods = await catalogSnapshot(prisma);
-    await prisma.food.deleteMany({
+    await deleteCatalogFoods(prisma, {
       where: {
         source: TEST_ADAPTER_SOURCE,
         sourceId: { startsWith: 'resume-' },
@@ -397,7 +398,7 @@ describe('shared nutrition import core', () => {
     expect(failed.translationStatus).toBe('FAILED');
     expect(failed.stagingPurgedAt).toBeInstanceOf(Date);
     expect(failed.checkpointOrdinal).toBeGreaterThan(0);
-    const writtenAfterFail = await prisma.food.count({
+    const writtenAfterFail = await catalogFoods(prisma).count({
       where: {
         source: TEST_ADAPTER_SOURCE,
         sourceId: { startsWith: 'resume-' },
@@ -405,7 +406,7 @@ describe('shared nutrition import core', () => {
     });
     expect(writtenAfterFail).toBeGreaterThan(0);
     expect(writtenAfterFail).toBeLessThan(260);
-    const committed = await prisma.food.findMany({
+    const committed = await catalogFoods(prisma).findMany({
       where: {
         source: TEST_ADAPTER_SOURCE,
         sourceId: { startsWith: 'resume-' },
@@ -428,7 +429,7 @@ describe('shared nutrition import core', () => {
     expect(after.translationStatus).toBe('SUCCEEDED');
     expect(after.stagingPurgedAt).toBeInstanceOf(Date);
     expect(await catalogSnapshot(prisma)).toEqual(baselineFoods);
-    const afterResume = await prisma.food.findMany({
+    const afterResume = await catalogFoods(prisma).findMany({
       where: {
         source: TEST_ADAPTER_SOURCE,
         sourceId: { in: [...committedAt.keys()] },
@@ -440,7 +441,7 @@ describe('shared nutrition import core', () => {
     }
     expect(baseline.datasets[0]?.totalImportedCount).toBe(260);
     expect(
-      await prisma.food.count({
+      await catalogFoods(prisma).count({
         where: {
           source: TEST_ADAPTER_SOURCE,
           sourceId: { startsWith: 'resume-' },
@@ -510,7 +511,7 @@ describe('shared nutrition import core', () => {
     expect(after.translationStatus).toBe('SUCCEEDED');
     expect(after.stagingPurgedAt).toBeInstanceOf(Date);
     expect(
-      await prisma.food.count({
+      await catalogFoods(prisma).count({
         where: {
           source: TEST_ADAPTER_SOURCE,
           sourceId: { in: ['resume-stage-a', 'resume-stage-b'] },
@@ -570,7 +571,7 @@ describe('shared nutrition import core', () => {
     const failed = await prisma.referenceImport.findFirstOrThrow({
       where: { datasetVersion: 'Test CNF fixture resume reject' },
     });
-    const before = await prisma.food.count({
+    const before = await catalogFoods(prisma).count({
       where: { source: TEST_ADAPTER_SOURCE },
     });
     await writeFile(
@@ -589,7 +590,9 @@ describe('shared nutrition import core', () => {
       }),
     ).rejects.toThrow(/do not match|checkpoint was left unchanged/);
     expect(
-      await prisma.food.count({ where: { source: TEST_ADAPTER_SOURCE } }),
+      await catalogFoods(prisma).count({
+        where: { source: TEST_ADAPTER_SOURCE },
+      }),
     ).toBe(before);
 
     await writeFoodsAt(directory, [
@@ -709,7 +712,7 @@ async function catalogSnapshot(prisma: PrismaService): Promise<
     portions: number;
   }>
 > {
-  const foods = await prisma.food.findMany({
+  const foods = await catalogFoods(prisma).findMany({
     where: {
       source: TEST_ADAPTER_SOURCE,
       sourceId: { startsWith: 'resume-' },
@@ -742,7 +745,7 @@ async function writeFoods(
 }
 
 async function removeRows(prisma: PrismaService): Promise<void> {
-  await prisma.food.deleteMany({
+  await deleteCatalogFoods(prisma, {
     where: {
       OR: [
         { source: TEST_ADAPTER_SOURCE },

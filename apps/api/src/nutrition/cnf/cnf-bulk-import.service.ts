@@ -185,12 +185,15 @@ export class CnfBulkImportService {
       where: { sourceCode: 'CNF', translationStatus: 'SUCCEEDED' },
       orderBy: { translatedAt: 'desc' },
     });
-    const foodCount = await this.prisma.food.count({
-      where: { source: 'CNF', deletedAt: null },
+    const foodCount = await this.prisma.sourceRecord.count({
+      where: {
+        sourceCode: 'CNF',
+        canonicalEntity: { deletedAt: null, foodProfile: { isNot: null } },
+      },
     });
     const nutrientCount = await this.prisma.nutrient.count();
     const portionCount = await this.prisma.foodPortion.count({
-      where: { food: { source: 'CNF', deletedAt: null } },
+      where: { suppliedSourceCode: 'CNF' },
     });
     return {
       lastDatasetVersion: latest?.datasetVersion ?? null,

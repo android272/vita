@@ -24,7 +24,7 @@ import { SourceRecordService } from './source-record.service.js';
 
 /**
  * Core reference-data services. Apps read and write through these services.
- * Nutrition catalog code stays on Food until later issues switch it over.
+ * Nutrition catalog foods are ReferenceEntity rows with a FoodProfile.
  */
 @Module({
   imports: [AuthorizationModule],

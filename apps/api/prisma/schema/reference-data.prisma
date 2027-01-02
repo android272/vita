@@ -101,34 +101,37 @@ model ReferenceImport {
 /// custom Food rows: another household cannot read them, and imported rows
 /// are not soft-deleted.
 model ReferenceEntity {
-  id                    String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  entityKind            String
-  domain                String
-  householdId           String?                  @db.Uuid
-  canonicalName         String
-  scientificName        String?
-  description           String?
+  id                      String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityKind              String
+  domain                  String
+  householdId             String?                  @db.Uuid
+  canonicalName           String
+  scientificName          String?
+  description             String?
   /// Full-text document. The reference_entity_search_vector trigger writes it.
-  searchVector          Unsupported("tsvector")?
-  metadata              Json?                    @db.JsonB
-  createdAt             DateTime                 @default(now()) @db.Timestamptz(6)
-  updatedAt             DateTime                 @updatedAt @db.Timestamptz(6)
-  deletedAt             DateTime?                @db.Timestamptz(6)
-  createdById           String?                  @db.Uuid
-  updatedById           String?                  @db.Uuid
-  household             Household?               @relation(fields: [householdId], references: [id], onDelete: Restrict)
-  createdBy             User?                    @relation("ReferenceEntityCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  updatedBy             User?                    @relation("ReferenceEntityUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
-  sourceRecords         SourceRecord[]
-  identifiers           EntityIdentifier[]
-  aliases               EntityAlias[]
-  classifications       EntityClassification[]
-  outgoingRelationships EntityRelationship[]     @relation("RelationshipFrom")
-  incomingRelationships EntityRelationship[]     @relation("RelationshipTo")
-  claims                EntityClaim[]            @relation("ClaimEntity")
-  subjectClaims         EntityClaim[]            @relation("ClaimSubject")
-  match                 EntityMatch?
-  foodProfile           FoodProfile?
+  searchVector            Unsupported("tsvector")?
+  metadata                Json?                    @db.JsonB
+  createdAt               DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime                 @updatedAt @db.Timestamptz(6)
+  deletedAt               DateTime?                @db.Timestamptz(6)
+  createdById             String?                  @db.Uuid
+  updatedById             String?                  @db.Uuid
+  household               Household?               @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  createdBy               User?                    @relation("ReferenceEntityCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy               User?                    @relation("ReferenceEntityUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  sourceRecords           SourceRecord[]
+  identifiers             EntityIdentifier[]
+  aliases                 EntityAlias[]
+  classifications         EntityClassification[]
+  outgoingRelationships   EntityRelationship[]     @relation("RelationshipFrom")
+  incomingRelationships   EntityRelationship[]     @relation("RelationshipTo")
+  claims                  EntityClaim[]            @relation("ClaimEntity")
+  subjectClaims           EntityClaim[]            @relation("ClaimSubject")
+  match                   EntityMatch?
+  foodProfile             FoodProfile?
+  linkedMember            LinkedFoodMember?        @relation("LinkedFoodMemberEntity")
+  suppliedLinkedNutrients LinkedFoodNutrient[]     @relation("LinkedFoodNutrientSupplier")
+  suppliedLinkedPortions  LinkedFoodPortion[]      @relation("LinkedFoodPortionSupplier")
 
   @@index([householdId])
   @@index([deletedAt])

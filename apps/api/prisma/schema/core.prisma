@@ -96,8 +96,6 @@ model User {
   createdRecords           UserDataRecord[]          @relation("UserDataRecordCreator")
   updatedRecords           UserDataRecord[]          @relation("UserDataRecordUpdater")
   sessions                 Session[]
-  createdFoods             Food[]                    @relation("FoodCreator")
-  updatedFoods             Food[]                    @relation("FoodUpdater")
   createdReferenceEntities ReferenceEntity[]         @relation("ReferenceEntityCreator")
   updatedReferenceEntities ReferenceEntity[]         @relation("ReferenceEntityUpdater")
   reviewedMatchMembers     EntityMatchMember[]       @relation("EntityMatchMemberReviewer")
@@ -147,7 +145,6 @@ model Household {
 
   members            HouseholdMember[]
   sessions           Session[]
-  foods              Food[]
   referenceEntities  ReferenceEntity[]
   householdSettings  HouseholdSetting[]
   userSettings       UserSetting[]
@@ -444,105 +441,6 @@ model FileAsset {
   @@index([ownerResourceType, ownerResourceId])
 }
 
-/// Where a catalog row came from.
-/// USDA_FDC, CNF, OPEN_FOOD_FACTS, and VITA are instance-wide imports.
-/// USER is a household custom item.
-enum FoodSource {
-  USDA_FDC
-  VITA
-  USER
-  CNF
-  OPEN_FOOD_FACTS
-}
-
-/// Shared item catalog.
-/// USER rows belong to one household and may omit nutrition.
-/// USDA_FDC, CNF, OPEN_FOOD_FACTS, and VITA rows are instance-wide
-/// (`householdId` null) and are read-only through the API. `category` is
-/// free-form text. A row is not assumed to be edible. Domain tags are added
-/// later (issue #30), not here. `deletedAt` soft-deletes a USER food.
-/// Imports are replaced by their translator and are not soft-deleted.
-model Food {
-  id                      String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  /// Set for USER. Null for USDA_FDC, CNF, OPEN_FOOD_FACTS, and VITA.
-  householdId             String?                  @db.Uuid
-  name                    String
-  description             String?
-  source                  FoodSource
-  /// Stable id within `source`. The API generates one for USER.
-  /// Unique together with `source`. Importers set the source's own id.
-  sourceId                String
-  /// Free-form label such as "herbs" or "cleaning supplies". Not an enum.
-  category                String?
-  brand                   String?
-  /// Source dataset within `source`, such as USDA `foundation_food`.
-  /// Null when the translator does not record one. Staging is purged, so
-  /// this catalog column is what linked-food priority reads.
-  sourceDataset           String?
-  /// Full-text document for food search. `simple` config over name,
-  /// description, brand, and category. The food_search_vector trigger
-  /// writes it. The API does not.
-  searchVector            Unsupported("tsvector")?
-  createdAt               DateTime                 @default(now()) @db.Timestamptz(6)
-  updatedAt               DateTime                 @updatedAt @db.Timestamptz(6)
-  deletedAt               DateTime?                @db.Timestamptz(6)
-  createdById             String?                  @db.Uuid
-  updatedById             String?                  @db.Uuid
-  household               Household?               @relation(fields: [householdId], references: [id], onDelete: Restrict)
-  createdBy               User?                    @relation("FoodCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  updatedBy               User?                    @relation("FoodUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
-  nutrients               FoodNutrient[]
-  portions                FoodPortion[]
-  linkedMember            LinkedFoodMember?
-  suppliedLinkedNutrients LinkedFoodNutrient[]     @relation("LinkedFoodNutrientSupplier")
-  suppliedLinkedPortions  LinkedFoodPortion[]      @relation("LinkedFoodPortionSupplier")
-
-  @@unique([source, sourceId])
-  @@index([householdId])
-  @@index([deletedAt])
-  @@index([createdById])
-  @@index([updatedById])
-  @@index([source])
-  @@index([name(ops: raw("gin_trgm_ops"))], map: "Food_name_trgm_idx", type: Gin)
-  @@index([searchVector], map: "Food_searchVector_idx", type: Gin)
-}
-
-/// Amount of one nutrient in 100 g of a food. Absent rows mean the food has no nutrition data.
-/// Nutrient lives in nutrition.prisma. FoodNutrient stays attached to Food until issue #263.
-model FoodNutrient {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  foodId        String   @db.Uuid
-  nutrientId    String   @db.Uuid
-  amountPer100g Decimal  @db.Decimal(16, 6)
-  food          Food     @relation(fields: [foodId], references: [id], onDelete: Cascade)
-  nutrient      Nutrient @relation(fields: [nutrientId], references: [id], onDelete: Restrict)
-
-  @@unique([foodId, nutrientId])
-  @@index([nutrientId])
-}
-
-/// A measured amount of a food.
-/// `gramWeight` is the mass in grams. `volumeAmount` and `volumeUnit` are set
-/// together when the portion is a volume, so mass and volume can be converted
-/// with an explicit density. Vita does not assume a density.
-model FoodPortion {
-  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  foodId       String   @db.Uuid
-  /// Order within the food, matching the order the API stored.
-  position     Int
-  description  String
-  gramWeight   Decimal  @db.Decimal(16, 6)
-  volumeAmount Decimal? @db.Decimal(16, 6)
-  /// Volume unit id from @vita/units, such as cup or mL.
-  volumeUnit   String?
-  createdAt    DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
-  food         Food     @relation(fields: [foodId], references: [id], onDelete: Cascade)
-
-  @@unique([foodId, position])
-  @@index([foodId])
-}
-
 /// Who caused an audit event. USER is a signed-in or attributed identity.
 /// SYSTEM is a background job, subscriber, or other automated process.
 enum AuditActorKind {
@@ -618,8 +516,8 @@ model AuditEvent {
 /// marketCountry, tradeChannel, and microbeData are null when that CSV column
 /// was not in the file. This table has no householdId and no deletedAt.
 model UsdaFood {
-  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId        String          @db.Uuid
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId        String   @db.Uuid
   /// food.csv fdc_id
   fdcId           String
   /// food.csv data_type
@@ -636,8 +534,8 @@ model UsdaFood {
   tradeChannel    String?
   /// food.csv microbe_data, present on the full download
   microbeData     String?
-  createdAt       DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, fdcId])
   @@index([importId])
@@ -645,8 +543,8 @@ model UsdaFood {
 
 /// USDA nutrient.csv. `usdaId` is nutrient.id. `nutrientNbr` is nutrient_nbr.
 model UsdaNutrient {
-  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId    String          @db.Uuid
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId    String   @db.Uuid
   usdaId      String
   name        String
   /// nutrient.csv unit_name
@@ -655,8 +553,8 @@ model UsdaNutrient {
   nutrientNbr String?
   /// nutrient.csv rank
   rank        String?
-  createdAt   DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, usdaId])
   @@index([importId])
@@ -665,8 +563,8 @@ model UsdaNutrient {
 /// USDA food_nutrient.csv. Amounts stay text until the USDA translator runs.
 /// `nutrientId` is USDA's nutrient id, not Vita's Nutrient.id.
 model UsdaFoodNutrient {
-  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId        String          @db.Uuid
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId        String   @db.Uuid
   /// food_nutrient.csv id
   usdaId          String
   fdcId           String
@@ -680,8 +578,8 @@ model UsdaFoodNutrient {
   median          String?
   footnote        String?
   minYearAcquired String?
-  createdAt       DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, usdaId])
   @@index([importId, fdcId])
@@ -690,8 +588,8 @@ model UsdaFoodNutrient {
 
 /// USDA food_portion.csv. Gram weight stays text until translation.
 model UsdaFoodPortion {
-  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId           String          @db.Uuid
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId           String   @db.Uuid
   usdaId             String
   fdcId              String
   seqNum             String?
@@ -703,8 +601,8 @@ model UsdaFoodPortion {
   dataPoints         String?
   footnote           String?
   minYearAcquired    String?
-  createdAt          DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt          DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt          DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, usdaId])
   @@index([importId, fdcId])
@@ -713,12 +611,12 @@ model UsdaFoodPortion {
 
 /// USDA measure_unit.csv.
 model UsdaMeasureUnit {
-  id        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId  String          @db.Uuid
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId  String   @db.Uuid
   usdaId    String
   name      String
-  createdAt DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, usdaId])
   @@index([importId])
@@ -726,13 +624,13 @@ model UsdaMeasureUnit {
 
 /// USDA food_category.csv.
 model UsdaFoodCategory {
-  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId    String          @db.Uuid
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId    String   @db.Uuid
   usdaId      String
   code        String?
   description String
-  createdAt   DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, usdaId])
   @@index([importId])
@@ -974,8 +872,8 @@ model AuthorizationConflict {
 /// The translator writes these foods only when includeBranded is set.
 /// materialCode is null when that column is absent from the file.
 model UsdaBrandedFood {
-  id                       String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId                 String          @db.Uuid
+  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId                 String   @db.Uuid
   fdcId                    String
   brandOwner               String?
   brandName                String?
@@ -997,8 +895,8 @@ model UsdaBrandedFood {
   tradeChannel             String?
   shortDescription         String?
   materialCode             String?
-  createdAt                DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt                DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt                DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, fdcId])
   @@index([importId])
@@ -1008,12 +906,12 @@ model UsdaBrandedFood {
 /// branded while includeBranded is false, or inactive Foundation Foods.
 /// Related nutrient and portion rows consult this table in bounded batches.
 model UsdaSkippedFood {
-  id        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId  String          @db.Uuid
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId  String   @db.Uuid
   fdcId     String
   reason    String
-  createdAt DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, fdcId])
   @@index([importId])
@@ -1022,8 +920,8 @@ model UsdaSkippedFood {
 /// CNF Food_Name.csv. Cells stay text in Health Canada's columns.
 /// This table has no householdId and no deletedAt.
 model CnfFood {
-  id                     String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId               String          @db.Uuid
+  id                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId               String   @db.Uuid
   foodCode               String
   foodDescriptionEn      String
   foodDescriptionFr      String?
@@ -1036,8 +934,8 @@ model CnfFood {
   commentFr              String?
   scientificName         String?
   foodLastUpdatedDate    String?
-  createdAt              DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt              DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt              DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, foodCode])
   @@index([importId])
@@ -1045,13 +943,13 @@ model CnfFood {
 
 /// CNF CNF_Food_Group.csv.
 model CnfFoodGroup {
-  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId      String          @db.Uuid
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId      String   @db.Uuid
   foodGroupCode String
   descriptionEn String
   descriptionFr String?
-  createdAt     DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt     DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, foodGroupCode])
   @@index([importId])
@@ -1059,8 +957,8 @@ model CnfFoodGroup {
 
 /// CNF Nutrient_Name.csv.
 model CnfNutrient {
-  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId         String          @db.Uuid
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId         String   @db.Uuid
   nutrientCode     String
   nutrientSymbol   String?
   nutrientUnit     String
@@ -1068,8 +966,8 @@ model CnfNutrient {
   nutrientNameFr   String?
   tagname          String?
   nutrientDecimals String?
-  createdAt        DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt        DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, nutrientCode])
   @@index([importId])
@@ -1077,8 +975,8 @@ model CnfNutrient {
 
 /// CNF Nutrient_Amount.csv. Amounts stay text until the CNF translator runs.
 model CnfNutrientAmount {
-  id                      String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId                String          @db.Uuid
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId                String   @db.Uuid
   foodCode                String
   nutrientCode            String
   nutrientAmount          String?
@@ -1086,8 +984,8 @@ model CnfNutrientAmount {
   observations            String?
   nutrientSourceCode      String?
   nutrientLastUpdatedDate String?
-  createdAt               DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt               DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt               DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, foodCode, nutrientCode])
   @@index([importId])
@@ -1095,15 +993,15 @@ model CnfNutrientAmount {
 
 /// CNF Measure_Weight_Conversion.csv. The conversion value is grams in CNF 2026.
 model CnfMeasureWeightConversion {
-  id                                     String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId                               String          @db.Uuid
+  id                                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId                               String   @db.Uuid
   foodCode                               String
   measureTypeCode                        String
   measureCode                            String
   measureWeightConversion                String?
   measureWeightConversionLastUpdatedDate String?
-  createdAt                              DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt                              DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt                              DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt                              DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, foodCode, measureTypeCode, measureCode])
   @@index([importId])
@@ -1111,13 +1009,13 @@ model CnfMeasureWeightConversion {
 
 /// CNF Measure_Type.csv.
 model CnfMeasureType {
-  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId        String          @db.Uuid
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId        String   @db.Uuid
   measureTypeCode String
   descriptionEn   String
   descriptionFr   String?
-  createdAt       DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, measureTypeCode])
   @@index([importId])
@@ -1125,20 +1023,21 @@ model CnfMeasureType {
 
 /// CNF Measure_Name.csv.
 model CnfMeasureName {
-  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId      String          @db.Uuid
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId      String   @db.Uuid
   measureCode   String
   descriptionEn String
   descriptionFr String?
-  createdAt     DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt     DateTime        @updatedAt @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(6)
 
   @@unique([importId, measureCode])
   @@index([importId])
 }
 
-// Linked foods are instance-wide catalog data.
-// Source Food, FoodNutrient, and FoodPortion rows stay intact.
+// Linked foods are instance-wide catalog data until #264 generalizes matching.
+// Source food entities, nutrients, and portions stay intact.
+// `foodId` and `suppliedFoodId` identify the food's ReferenceEntity.
 
 /// One combined catalog food built from linked source foods.
 /// Name, description, and category come from the current primary member.
@@ -1156,18 +1055,18 @@ model LinkedFood {
   portions    LinkedFoodPortion[]
 }
 
-/// One source food inside a linked food. Each Food belongs to at most one
-/// LinkedFood. CNF and Open Food Facts contribute at most one food. USDA
+/// One source food inside a linked food. Each food entity belongs to at most
+/// one LinkedFood. CNF and Open Food Facts contribute at most one food. USDA
 /// may contribute one food per dataset so Foundation can outrank SR Legacy.
 model LinkedFoodMember {
-  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  linkedFoodId String     @db.Uuid
-  foodId       String     @unique @db.Uuid
-  source       FoodSource
-  createdAt    DateTime   @default(now()) @db.Timestamptz(6)
-  updatedAt    DateTime   @updatedAt @db.Timestamptz(6)
-  linkedFood   LinkedFood @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
-  food         Food       @relation(fields: [foodId], references: [id], onDelete: Restrict)
+  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  linkedFoodId String          @db.Uuid
+  foodId       String          @unique @db.Uuid
+  source       String
+  createdAt    DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime        @updatedAt @db.Timestamptz(6)
+  linkedFood   LinkedFood      @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
+  food         ReferenceEntity @relation("LinkedFoodMemberEntity", fields: [foodId], references: [id], onDelete: Restrict)
 
   @@index([linkedFoodId])
   @@index([linkedFoodId, source])
@@ -1176,17 +1075,17 @@ model LinkedFoodMember {
 /// Combined nutrient amount for one linked food.
 /// The value is copied from the highest-priority member that has that nutrient.
 model LinkedFoodNutrient {
-  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  linkedFoodId   String     @db.Uuid
-  nutrientId     String     @db.Uuid
-  amountPer100g  Decimal    @db.Decimal(16, 6)
-  suppliedSource FoodSource
-  suppliedFoodId String     @db.Uuid
-  createdAt      DateTime   @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime   @updatedAt @db.Timestamptz(6)
-  linkedFood     LinkedFood @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
-  nutrient       Nutrient   @relation(fields: [nutrientId], references: [id], onDelete: Restrict)
-  suppliedFood   Food       @relation("LinkedFoodNutrientSupplier", fields: [suppliedFoodId], references: [id], onDelete: Restrict)
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  linkedFoodId   String          @db.Uuid
+  nutrientId     String          @db.Uuid
+  amountPer100g  Decimal         @db.Decimal(16, 6)
+  suppliedSource String
+  suppliedFoodId String          @db.Uuid
+  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
+  linkedFood     LinkedFood      @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
+  nutrient       Nutrient        @relation(fields: [nutrientId], references: [id], onDelete: Restrict)
+  suppliedFood   ReferenceEntity @relation("LinkedFoodNutrientSupplier", fields: [suppliedFoodId], references: [id], onDelete: Restrict)
 
   @@unique([linkedFoodId, nutrientId])
   @@index([nutrientId])
@@ -1195,19 +1094,19 @@ model LinkedFoodNutrient {
 
 /// Combined portion for one linked food, with the source food that supplied it.
 model LinkedFoodPortion {
-  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  linkedFoodId   String     @db.Uuid
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  linkedFoodId   String          @db.Uuid
   position       Int
   description    String
-  gramWeight     Decimal    @db.Decimal(16, 6)
-  volumeAmount   Decimal?   @db.Decimal(16, 6)
+  gramWeight     Decimal         @db.Decimal(16, 6)
+  volumeAmount   Decimal?        @db.Decimal(16, 6)
   volumeUnit     String?
-  suppliedSource FoodSource
-  suppliedFoodId String     @db.Uuid
-  createdAt      DateTime   @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime   @updatedAt @db.Timestamptz(6)
-  linkedFood     LinkedFood @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
-  suppliedFood   Food       @relation("LinkedFoodPortionSupplier", fields: [suppliedFoodId], references: [id], onDelete: Restrict)
+  suppliedSource String
+  suppliedFoodId String          @db.Uuid
+  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
+  linkedFood     LinkedFood      @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
+  suppliedFood   ReferenceEntity @relation("LinkedFoodPortionSupplier", fields: [suppliedFoodId], references: [id], onDelete: Restrict)
 
   @@unique([linkedFoodId, position])
   @@index([linkedFoodId])

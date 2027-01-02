@@ -40,6 +40,9 @@ export interface StoredFood {
   portions: StoredPortion[];
   createdAt: Date;
   updatedAt: Date;
+  scientificName?: string | null;
+  isPackaged?: boolean;
+  provenance?: FoodRecord['provenance'];
 }
 
 export function toFoodRecord(food: StoredFood): FoodRecord {
@@ -73,5 +76,8 @@ export function toFoodRecord(food: StoredFood): FoodRecord {
     })),
     createdAt: food.createdAt.toISOString(),
     updatedAt: food.updatedAt.toISOString(),
+    scientificName: food.scientificName ?? null,
+    isPackaged: food.isPackaged === true,
+    provenance: food.provenance ?? null,
   };
 }

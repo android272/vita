@@ -67,6 +67,24 @@ export interface FoodPortionRecord {
  * and `VITA` foods.
  * Soft-deleted foods are not returned.
  */
+/** Provenance for a catalog food, read from DataSource and SourceRecord. */
+export interface FoodProvenance {
+  sourceCode: string | null;
+  sourceDisplayName: string | null;
+  sourceRecordId: string | null;
+  dataset: string | null;
+  datasetVersion: string | null;
+  importId: string | null;
+  transformationVersion: string | null;
+  transformations: unknown;
+  attribution: string | null;
+  licenseName: string | null;
+  licenseUrl: string | null;
+  extraLicenseName: string | null;
+  extraLicenseUrl: string | null;
+  redistributionPolicy: string | null;
+}
+
 export interface FoodRecord {
   id: string;
   householdId: string | null;
@@ -81,6 +99,9 @@ export interface FoodRecord {
   portions: FoodPortionRecord[];
   createdAt: string;
   updatedAt: string;
+  scientificName?: string | null;
+  isPackaged?: boolean;
+  provenance?: FoodProvenance | null;
 }
 
 /** Nutrient amount on create or update. `name` and `unit` define a new code. */

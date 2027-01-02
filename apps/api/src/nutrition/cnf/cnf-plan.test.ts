@@ -16,9 +16,10 @@ describe('CNF translation plan', () => {
     expect(plan.foods[0]).toMatchObject({
       sourceId: '10',
       name: 'Cheese souffle',
-      description: 'Soufflé au fromage',
+      description: null,
       category: 'Mixed Dishes',
       brand: null,
+      scientificName: null,
     });
   });
 

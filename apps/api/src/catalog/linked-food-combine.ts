@@ -1,5 +1,3 @@
-import type { FoodSource } from '../generated/prisma/client.js';
-
 export const LINKED_FOOD_MEMBER_SOURCES = [
   'USDA_FDC',
   'CNF',
@@ -240,7 +238,7 @@ export function combineLinkedFoodPortions(
 export function combineLinkedFoodProfile(
   members: readonly CombineMember[],
   sourceOrder: readonly LinkedFoodMemberSource[],
-  withdrawn: readonly FoodSource[] | readonly LinkedFoodMemberSource[],
+  withdrawn: readonly LinkedFoodMemberSource[],
 ): CombinedLinkedFood | null {
   const available = sortLinkedFoodMembers(
     members.filter((member) => !withdrawn.includes(member.source)),

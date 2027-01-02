@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import type { FoodRecordSource, FoodSource } from '@vita/types';
+import { isFoodSource } from '@vita/types';
 import { Prisma } from '../generated/prisma/client.js';
-import type { FoodSource } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { provenanceFrom } from '../reference-data/provenance.service.js';
 import {
   isUniqueConstraintError,
   uniqueConstraintFields,
@@ -13,24 +15,35 @@ import type {
   FoodPortionDraft,
   UpdateFoodDraft,
 } from './food-body.js';
+import type { StoredFood } from './food-record.js';
 import { FOOD_SEARCH_WORD_SIMILARITY_THRESHOLD_TEXT } from './food-search-rank.js';
 import type { ParsedFoodSearch } from './food-search-query.js';
 import { foodSearchPageSql } from './food-search-sql.js';
 import { IMPORTED_FOOD_SOURCES, assertCustomFood } from './food-source.js';
 
 export const foodInclude = {
-  nutrients: {
-    include: { nutrient: true },
-    orderBy: { nutrient: { code: 'asc' as const } },
+  foodProfile: {
+    include: {
+      nutrients: {
+        include: { nutrient: true },
+        orderBy: { nutrient: { code: 'asc' as const } },
+      },
+      portions: {
+        orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
+      },
+    },
   },
-  portions: {
-    orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
+  sourceRecords: {
+    include: { source: true, import: true },
+    orderBy: { importedAt: 'asc' as const },
   },
-} satisfies Prisma.FoodInclude;
+} satisfies Prisma.ReferenceEntityInclude;
 
-export type FoodWithDetails = Prisma.FoodGetPayload<{
+export type FoodEntityWithDetails = Prisma.ReferenceEntityGetPayload<{
   include: typeof foodInclude;
 }>;
+
+export type FoodWithDetails = StoredFood;
 
 export class FoodNotFoundError extends Error {
   readonly id: string;
@@ -91,19 +104,31 @@ interface FoodSearchHitRow {
 /**
  * Foods visible to one household: its own custom foods, plus instance-wide
  * imports that have not been soft-deleted. Another household's USER rows
- * are not in this filter.
+ * are not in this filter. Non-food entities are excluded by requiring a
+ * FoodProfile.
  */
 export function visibleFoodWhere(
   id: string,
   householdId: string,
-): Prisma.FoodWhereInput {
+): Prisma.ReferenceEntityWhereInput {
   return whereNotDeleted({
     id,
+    entityKind: 'food',
+    foodProfile: { isNot: null },
     OR: [
-      { source: 'USER', householdId },
       {
-        source: { in: [...IMPORTED_FOOD_SOURCES] satisfies FoodSource[] },
+        householdId,
+        sourceRecords: { some: { sourceCode: 'USER' } },
+      },
+      {
         householdId: null,
+        sourceRecords: {
+          some: {
+            sourceCode: {
+              in: [...IMPORTED_FOOD_SOURCES] satisfies FoodSource[],
+            },
+          },
+        },
       },
     ],
   });
@@ -117,51 +142,72 @@ export class FoodRepository {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const nutrientIds = await resolveNutrients(tx, input.nutrients);
-        return tx.food.create({
+        const entity = await tx.referenceEntity.create({
           data: {
+            entityKind: 'food',
+            domain: 'nutrition',
             householdId: input.householdId,
+            canonicalName: input.name,
+            description: input.description,
             createdById: input.createdById,
             updatedById: input.createdById,
-            name: input.name,
-            description: input.description,
-            source: 'USER',
-            sourceId: input.sourceId,
-            category: input.category,
-            brand: input.brand,
-            nutrients: {
-              create: input.nutrients.map((nutrient, index) => ({
-                nutrientId: idAt(nutrientIds, index, nutrient.code),
-                amountPer100g: nutrient.amountPer100g,
-              })),
+            foodProfile: {
+              create: {
+                brand: input.brand,
+                isPackaged: false,
+                foodCategory: input.category,
+                nutrients: {
+                  create: input.nutrients.map((nutrient, index) => ({
+                    nutrientId: idAt(nutrientIds, index, nutrient.code),
+                    amountPer100g: nutrient.amountPer100g,
+                    suppliedSourceCode: 'USER',
+                  })),
+                },
+                portions: {
+                  create: input.portions.map((portion, position) =>
+                    portionData(portion, position, 'USER'),
+                  ),
+                },
+              },
             },
-            portions: {
-              create: input.portions.map((portion, position) =>
-                portionData(portion, position),
-              ),
+            sourceRecords: {
+              create: {
+                sourceCode: 'USER',
+                sourceRecordId: input.sourceId,
+                entityKind: 'food',
+                datasetVersion: 'custom',
+                rawName: input.name,
+                transformationVersion: 'custom-food',
+                transformations: ['custom-food'],
+                importedAt: new Date(),
+              },
             },
           },
           include: foodInclude,
         });
+        return toStoredFood(entity);
       });
     } catch (error: unknown) {
       throw mapSourceIdConflict(error, input.sourceId);
     }
   }
 
-  findVisible(
+  async findVisible(
     id: string,
     householdId: string,
   ): Promise<FoodWithDetails | null> {
-    return this.prisma.food.findFirst({
+    const food = await this.prisma.referenceEntity.findFirst({
       where: visibleFoodWhere(id, householdId),
       include: foodInclude,
     });
+    return food === null ? null : toStoredFood(food);
   }
 
   /**
    * Foods the household can read that match the query.
    * Custom rows from another household are excluded. Soft-deleted rows
-   * are excluded. The text config and source ranks live in food-search-rank.
+   * are excluded. Non-food entities are excluded. The text config and
+   * source ranks live in food-search-rank.
    */
   async searchVisible(
     householdId: string,
@@ -182,7 +228,7 @@ export class FoodRepository {
       if (ids.length === 0) {
         return { total, foods: [] };
       }
-      const loaded = await tx.food.findMany({
+      const loaded = await tx.referenceEntity.findMany({
         where: { id: { in: ids } },
         include: foodInclude,
       });
@@ -193,7 +239,7 @@ export class FoodRepository {
         if (food === undefined) {
           throw new Error(`Food search result ${id} was not loaded.`);
         }
-        foods.push(food);
+        foods.push(toStoredFood(food));
       }
       return { total, foods };
     });
@@ -206,46 +252,66 @@ export class FoodRepository {
     updatedById: string,
   ): Promise<FoodWithDetails> {
     return this.prisma.$transaction(async (tx) => {
-      const existing = await tx.food.findFirst({
+      const existing = await tx.referenceEntity.findFirst({
         where: visibleFoodWhere(id, householdId),
+        include: foodInclude,
       });
       if (existing === null) {
         throw new FoodNotFoundError(id);
       }
-      assertCustomFood(existing.source, 'update');
+      const stored = toStoredFood(existing);
+      assertCustomFood(stored.source, 'update');
       const nutrientIds =
         input.nutrients === undefined
           ? []
           : await resolveNutrients(tx, input.nutrients);
-      return tx.food.update({
+      if (input.nutrients !== undefined) {
+        await tx.foodNutrient.deleteMany({ where: { entityId: existing.id } });
+        await tx.foodNutrient.createMany({
+          data: input.nutrients.map((nutrient, index) => ({
+            entityId: existing.id,
+            nutrientId: idAt(nutrientIds, index, nutrient.code),
+            amountPer100g: nutrient.amountPer100g,
+            suppliedSourceCode: 'USER',
+          })),
+        });
+      }
+      if (input.portions !== undefined) {
+        await tx.foodPortion.deleteMany({ where: { entityId: existing.id } });
+        await tx.foodPortion.createMany({
+          data: input.portions.map((portion, position) => ({
+            entityId: existing.id,
+            ...portionData(portion, position, 'USER'),
+          })),
+        });
+      }
+      await tx.foodProfile.update({
+        where: { entityId: existing.id },
+        data: {
+          ...(input.category === undefined
+            ? {}
+            : { foodCategory: input.category }),
+          ...(input.brand === undefined ? {} : { brand: input.brand }),
+        },
+      });
+      const updated = await tx.referenceEntity.update({
         where: { id: existing.id },
         data: {
-          ...scalarUpdate(input),
+          ...(input.name === undefined ? {} : { canonicalName: input.name }),
+          ...(input.description === undefined
+            ? {}
+            : { description: input.description }),
           updatedBy: { connect: { id: updatedById } },
-          ...(input.nutrients === undefined
-            ? {}
-            : {
-                nutrients: {
-                  deleteMany: {},
-                  create: input.nutrients.map((nutrient, index) => ({
-                    nutrientId: idAt(nutrientIds, index, nutrient.code),
-                    amountPer100g: nutrient.amountPer100g,
-                  })),
-                },
-              }),
-          ...(input.portions === undefined
-            ? {}
-            : {
-                portions: {
-                  deleteMany: {},
-                  create: input.portions.map((portion, position) =>
-                    portionData(portion, position),
-                  ),
-                },
-              }),
         },
         include: foodInclude,
       });
+      if (input.name !== undefined) {
+        await tx.sourceRecord.updateMany({
+          where: { canonicalEntityId: existing.id, sourceCode: 'USER' },
+          data: { rawName: input.name },
+        });
+      }
+      return toStoredFood(updated);
     });
   }
 
@@ -259,7 +325,7 @@ export class FoodRepository {
       throw new FoodNotFoundError(id);
     }
     assertCustomFood(existing.source, 'delete');
-    await this.prisma.food.update({
+    await this.prisma.referenceEntity.update({
       where: { id: existing.id },
       data: {
         deletedAt: new Date(),
@@ -268,6 +334,64 @@ export class FoodRepository {
     });
     return existing;
   }
+}
+
+export function toStoredFood(food: FoodEntityWithDetails): FoodWithDetails {
+  const profile = food.foodProfile;
+  if (profile === null) {
+    throw new Error(`Food ${food.id} has no FoodProfile.`);
+  }
+  const record = food.sourceRecords[0];
+  const source = readFoodSource(
+    record?.sourceCode ?? (food.householdId === null ? 'VITA' : 'USER'),
+  );
+  const provenance =
+    record === undefined
+      ? null
+      : provenanceFrom(record, record.source, record.import);
+  return {
+    id: food.id,
+    householdId: food.householdId,
+    name: food.canonicalName,
+    description: food.description,
+    source,
+    sourceId: record?.sourceRecordId ?? food.id,
+    category: profile.foodCategory,
+    brand: profile.brand,
+    createdById: food.createdById,
+    nutrients: profile.nutrients,
+    portions: profile.portions,
+    createdAt: food.createdAt,
+    updatedAt: food.updatedAt,
+    scientificName: food.scientificName,
+    isPackaged: profile.isPackaged,
+    provenance:
+      provenance === null
+        ? null
+        : {
+            sourceCode: provenance.sourceCode,
+            sourceDisplayName: provenance.sourceDisplayName,
+            sourceRecordId: provenance.externalSourceId,
+            dataset: provenance.dataset,
+            datasetVersion: provenance.datasetVersion,
+            importId: provenance.importId,
+            transformationVersion: provenance.transformationVersion,
+            transformations: provenance.transformations,
+            attribution: provenance.attribution,
+            licenseName: provenance.licenseName,
+            licenseUrl: provenance.licenseUrl,
+            extraLicenseName: provenance.extraLicenseName,
+            extraLicenseUrl: provenance.extraLicenseUrl,
+            redistributionPolicy: provenance.redistributionPolicy,
+          },
+  };
+}
+
+function readFoodSource(source: string): FoodRecordSource {
+  if (source === 'LINKED' || isFoodSource(source)) {
+    return source;
+  }
+  throw new Error(`Unknown food source ${source}.`);
 }
 
 function readSearchHits(rows: readonly FoodSearchHitRow[]): {
@@ -311,31 +435,16 @@ function readSearchTotal(value: unknown): number {
 function portionData(
   portion: FoodPortionDraft,
   position: number,
-): Prisma.FoodPortionCreateWithoutFoodInput {
+  source: string,
+): Prisma.FoodPortionCreateWithoutProfileInput {
   return {
     position,
     description: portion.description,
     gramWeight: portion.gramWeight,
     volumeAmount: portion.volumeAmount,
     volumeUnit: portion.volumeUnit,
+    suppliedSourceCode: source,
   };
-}
-
-function scalarUpdate(input: UpdateFoodDraft): Prisma.FoodUpdateInput {
-  const data: Prisma.FoodUpdateInput = {};
-  if (input.name !== undefined) {
-    data.name = input.name;
-  }
-  if (input.description !== undefined) {
-    data.description = input.description;
-  }
-  if (input.category !== undefined) {
-    data.category = input.category;
-  }
-  if (input.brand !== undefined) {
-    data.brand = input.brand;
-  }
-  return data;
 }
 
 async function resolveNutrients(
@@ -409,7 +518,11 @@ function mapSourceIdConflict(error: unknown, sourceId: string): unknown {
   }
   const fields = uniqueConstraintFields(error);
   const matchesSource = fields.some(
-    (field) => field.includes('sourceId') || field.includes('source'),
+    (field) =>
+      field.includes('sourceRecordId') ||
+      field.includes('sourceCode') ||
+      field.includes('sourceId') ||
+      field.includes('source'),
   );
   if (!matchesSource && fields.length > 0) {
     return error;

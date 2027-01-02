@@ -9,6 +9,11 @@ import { SESSION_COOKIE_NAME } from '../src/auth/session-cookie.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
+import {
+  catalogFoods,
+  createCatalogFood,
+  deleteCatalogFoods,
+} from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -122,7 +127,7 @@ describe('food catalog', () => {
       }
     }
     if (prisma !== undefined) {
-      await prisma.food.deleteMany({
+      await deleteCatalogFoods(prisma, {
         where: {
           OR: [
             {
@@ -230,7 +235,7 @@ describe('food catalog', () => {
       .set('Cookie', memberCookie);
     expect(again.status).toBe(404);
 
-    const stored = await prisma.food.findUniqueOrThrow({
+    const stored = await catalogFoods(prisma).findUniqueOrThrow({
       where: { id: food.id },
     });
     expect(stored.deletedAt).toBeInstanceOf(Date);
@@ -310,7 +315,7 @@ describe('food catalog', () => {
   });
 
   it('rejects edits and deletes of imported USDA, CNF, Open Food Facts, and Vita foods', async () => {
-    const usda = await prisma.food.create({
+    const usda = await createCatalogFood(prisma, {
       data: {
         name: `Butter ${run}`,
         source: 'USDA_FDC',
@@ -318,21 +323,21 @@ describe('food catalog', () => {
         category: 'Dairy',
       },
     });
-    const cnf = await prisma.food.create({
+    const cnf = await createCatalogFood(prisma, {
       data: {
         name: `CNF butter ${run}`,
         source: 'CNF',
         sourceId: `import-${run}-cnf`,
       },
     });
-    const off = await prisma.food.create({
+    const off = await createCatalogFood(prisma, {
       data: {
         name: `OFF butter ${run}`,
         source: 'OPEN_FOOD_FACTS',
         sourceId: `import-${run}-off`,
       },
     });
-    const vita = await prisma.food.create({
+    const vita = await createCatalogFood(prisma, {
       data: {
         name: `Vita oil ${run}`,
         source: 'VITA',
@@ -437,16 +442,16 @@ describe('food catalog', () => {
       'Imported VITA foods cannot be deleted.',
     );
 
-    const storedUsda = await prisma.food.findUniqueOrThrow({
+    const storedUsda = await catalogFoods(prisma).findUniqueOrThrow({
       where: { id: usda.id },
     });
-    const storedCnf = await prisma.food.findUniqueOrThrow({
+    const storedCnf = await catalogFoods(prisma).findUniqueOrThrow({
       where: { id: cnf.id },
     });
-    const storedOff = await prisma.food.findUniqueOrThrow({
+    const storedOff = await catalogFoods(prisma).findUniqueOrThrow({
       where: { id: off.id },
     });
-    const storedVita = await prisma.food.findUniqueOrThrow({
+    const storedVita = await catalogFoods(prisma).findUniqueOrThrow({
       where: { id: vita.id },
     });
     expect(storedUsda.name).toBe(`Butter ${run}`);
@@ -493,7 +498,7 @@ describe('food catalog', () => {
     expect(mismatch.body.message).toBe(
       'The household does not match the active household.',
     );
-    const leaked = await prisma.food.findFirst({
+    const leaked = await catalogFoods(prisma).findFirst({
       where: { name: 'Should not save', householdId: otherId },
     });
     expect(leaked).toBeNull();
@@ -507,7 +512,7 @@ describe('food catalog', () => {
       'The household does not match the active household.',
     );
 
-    const still = await prisma.food.findUniqueOrThrow({
+    const still = await catalogFoods(prisma).findUniqueOrThrow({
       where: { id: food.id },
     });
     expect(still.name).toBe(`Secret herb ${run}`);
@@ -556,7 +561,7 @@ describe('food catalog', () => {
       expect(blocked.status).toBe(404);
       expect(blocked.body.message).toBe('The food catalog is not available.');
 
-      const stored = await prisma.food.findUniqueOrThrow({
+      const stored = await catalogFoods(prisma).findUniqueOrThrow({
         where: { id: foodId },
       });
       expect(stored.deletedAt).toBeNull();
@@ -584,19 +589,19 @@ describe('food catalog', () => {
 
   it('enforces source ownership and a unique source id in the database', async () => {
     const sourceId = `import-${run}-shared`;
-    await prisma.food.create({
+    await createCatalogFood(prisma, {
       data: { name: `Shared ${run}`, source: 'VITA', sourceId },
     });
-    await prisma.food.create({
+    await createCatalogFood(prisma, {
       data: { name: `Same id ${run}`, source: 'USDA_FDC', sourceId },
     });
     await expect(
-      prisma.food.create({
+      createCatalogFood(prisma, {
         data: { name: `Duplicate ${run}`, source: 'VITA', sourceId },
       }),
     ).rejects.toMatchObject({ code: 'P2002' });
     await expect(
-      prisma.food.create({
+      createCatalogFood(prisma, {
         data: {
           name: `Owned import ${run}`,
           source: 'USDA_FDC',
@@ -604,16 +609,16 @@ describe('food catalog', () => {
           householdId: homeId,
         },
       }),
-    ).rejects.toThrow(/Food_source_household_check/);
+    ).rejects.toThrow(/ReferenceEntity_household_scope_check/);
     await expect(
-      prisma.food.create({
+      createCatalogFood(prisma, {
         data: {
           name: `Homeless custom ${run}`,
           source: 'USER',
           sourceId: `import-${run}-homeless`,
         },
       }),
-    ).rejects.toThrow(/Food_source_household_check/);
+    ).rejects.toThrow(/ReferenceEntity_household_scope_check/);
   });
 
   it('rejects a custom food that pretends to be an import', async () => {

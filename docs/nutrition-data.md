@@ -6,35 +6,22 @@ Imports use the three layers in [DESIGN.md](../DESIGN.md) section 7.1: staging i
 
 ## Tables
 
-Catalog models live in `apps/api/prisma/schema/core.prisma`. Linked-food models live in `apps/api/prisma/schema/core.prisma`. The catalog is Core data. A module does not get its own food table. The migration is in `apps/api/prisma/migrations`, applied by the single Core runner.
+Food entities live in `reference-data.prisma`. `FoodProfile`, `Nutrient`, `FoodNutrient`, and `FoodPortion` live in `nutrition.prisma`. Linked-food models stay in `core.prisma` until #264. The catalog is Core data. An App does not get its own food table. The migration is in `apps/api/prisma/migrations`, applied by the single Core runner.
 
 | Model                | Scope                                                     | Role                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Food`               | Household for `USER`. Instance-wide for imported sources. | One catalog item. Not every row is edible, and a row does not need nutrition.                                                                                                |
+| `ReferenceEntity`    | Household for `USER`. Instance-wide for imported sources. | One catalog food when `entityKind` is `food` and a `FoodProfile` exists. The food id used by recipes, pantry, shopping, and the food log is this entity id.                  |
+| `FoodProfile`        | Follows the entity                                        | Brand, `isPackaged`, `foodCategory`, and default serving.                                                                                                                    |
+| `SourceRecord`       | Follows the entity                                        | Provenance keyed by `(sourceCode, sourceRecordId)`. Dataset, version, payload hash, and transformation details survive staging purge.                                        |
 | `Nutrient`           | Instance                                                  | Reference row: `code`, `name`, unit of the amount (`g`, `kcal`, `mg`, `mcg`), `displayTier`, optional `parentCode`, and `displayOrder`. No `householdId` and no `deletedAt`. |
-| `FoodNutrient`       | Follows the food                                          | Links one food to one nutrient with `amountPer100g` (`DECIMAL(16, 6)`).                                                                                                      |
-| `FoodPortion`        | Follows the food                                          | `description`, `gramWeight` in grams, and optional `volumeAmount` plus `volumeUnit`.                                                                                         |
+| `FoodNutrient`       | Follows the food                                          | Links one food to one nutrient with `amountPer100g` (`DECIMAL(16, 6)`). Optional supplying source fields.                                                                    |
+| `FoodPortion`        | Follows the food                                          | `description`, `gramWeight` in grams, and optional `volumeAmount` plus `volumeUnit`. Optional supplying source fields.                                                       |
 | `LinkedFood`         | Instance                                                  | Combined food built from linked imported foods. Unlinked foods stay separate.                                                                                                |
-| `LinkedFoodMember`   | Instance                                                  | One imported food inside a linked food.                                                                                                                                      |
+| `LinkedFoodMember`   | Instance                                                  | One imported food inside a linked food. `foodId` is the food entity id. `source` is a string source code.                                                                    |
 | `LinkedFoodNutrient` | Follows the linked food                                   | Combined `amountPer100g` and the source food that supplied it.                                                                                                               |
 | `LinkedFoodPortion`  | Follows the linked food                                   | Combined portion and the source food that supplied it.                                                                                                                       |
 
-`Food` columns:
-
-| Column                   | Rule                                                                                                                                           |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                     | UUID from PostgreSQL.                                                                                                                          |
-| `householdId`            | Required for `source = USER`. Null for imported sources. A check constraint enforces that split.                                               |
-| `name`                   | Required.                                                                                                                                      |
-| `description`            | Optional.                                                                                                                                      |
-| `source`                 | `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, or `USER`.                                                                                       |
-| `sourceId`               | Stable id within `source`. The pair `(source, sourceId)` is unique. The API generates a UUID for `USER`. Translators set the source's own id.  |
-| `category`               | Free-form text, nullable. It is not a closed enum. A household can file herbs, vinegar, baking soda, or cleaning supplies in the same catalog. |
-| `brand`                  | Optional.                                                                                                                                      |
-| `sourceDataset`          | Optional source dataset, such as USDA `foundation_food`. Other adapters may leave it null.                                                     |
-| `deletedAt`              | Set when a household soft-deletes a `USER` food. Imported rows cannot have `deletedAt`.                                                        |
-| `createdById`            | The member who created a `USER` food. Null for imports.                                                                                        |
-| `createdAt`, `updatedAt` | `timestamptz`.                                                                                                                                 |
+The `/foods` API still returns the food-specific record. `id` is the `ReferenceEntity` id. `name` is `canonicalName`. `category` is `FoodProfile.foodCategory`. `brand` and `isPackaged` come from `FoodProfile`. `source` and `sourceId` come from `SourceRecord`. Provenance is read from `DataSource` and `SourceRecord`. USDA and CNF categories are also stored in separate `ClassificationScheme` rows. CNF French names are `EntityAlias` rows. Scientific names are stored on `ReferenceEntity.scientificName`.
 
 `FoodPortion.volumeUnit` is a volume unit id from `@vita/units` (`cup`, `mL`, and the rest). `volumeAmount` and `volumeUnit` are stored together or not at all. Gram weight is always required and is greater than zero. Density is that mass over that volume. Vita does not assume a density. `@vita/units` `convert` takes the portion as an explicit density when a caller turns volume into mass.
 
@@ -46,7 +33,7 @@ Catalog models live in `apps/api/prisma/schema/core.prisma`. Linked-food models 
 
 `USER` is a custom item owned by the active household. It may omit nutrients and portions. Creating one does not require a nutrition source to be loaded first. When a nutrient `code` is new, the request includes `name` and `unit` and the catalog adds that reference row. When the code already exists, a different name or unit is rejected. Codes are stored uppercase.
 
-Domain and edibility tags (`food`, `edible`, `apothecary`, `cleaning`, and the rest) are not columns on `Food`. Issue #30 adds them. Kitchen views will default to edible items then. This catalog does not guess that a row is food.
+Domain and edibility tags (`food`, `edible`, `apothecary`, `cleaning`, and the rest) are not columns on the food entity. Issue #30 adds them. Kitchen views will default to edible items then. This catalog does not guess that a row is food.
 
 ## Who can change a row
 
@@ -92,7 +79,7 @@ Shared HTTP types are `FoodRecord`, `FoodSearchQuery`, `FoodSearchPage`, `Create
 
 The body is `{ query, source, limit, offset, total, foods }`. `source` is null when the request did not filter. `foods` is that page of `FoodRecord` values, including nutrients and portions. A page past the end has `foods: []` and the real `total`.
 
-Matching uses PostgreSQL full-text search and trigram search. The text config is `simple`, over `name`, `description`, `brand`, and `category`. The `food_search_vector` trigger stores that document on `Food.searchVector`. A GIN index covers the document. A GIN trigram index on `name` (`pg_trgm`) covers substrings and typos. Migration `20261221233000_add_food_search` creates the extension, the column, the indexes, and the trigger. The API does not write `searchVector`.
+Matching uses PostgreSQL full-text search and trigram search. The text config is `simple`, over the food entity name, description, scientific name, brand, category, and aliases. The `reference_entity_search_vector` trigger stores the entity document. Food search returns only entities that have a `FoodProfile`.
 
 A higher text score sorts first. When the text score ties, `USER` and `VITA` sort before imported reference rows such as `USDA_FDC`, `CNF`, and `OPEN_FOOD_FACTS`, then by name, then by id. A closer text match still beats a custom food. The weights are `FOOD_SOURCE_SEARCH_RANK` and `FOOD_SEARCH_WEIGHT` in `apps/api/src/catalog/food-search-rank.ts`.
 
@@ -112,7 +99,7 @@ The result status is `complete` or `partial`. `complete` means every ingredient 
 
 ## Recipe nutrition endpoint
 
-`GET /recipes/:id/nutrition` is the kitchen HTTP wrapper. It loads the recipe for the session household and `moduleId = recipes`, loads each linked `Food` through the catalog service, and calls `calculateRecipeNutrition`. It does not read staging and does not call USDA. An ingredient with no `foodId`, or a `foodId` the household can no longer read, is passed through as a missing food.
+`GET /recipes/:id/nutrition` is the kitchen HTTP wrapper. It loads the recipe for the session household and `moduleId = recipes`, loads each linked food through the catalog service, and calls `calculateRecipeNutrition`. It does not read staging and does not call USDA. An ingredient with no `foodId`, or a `foodId` the household can no longer read, is passed through as a missing food.
 
 `perRecipe` is the ingredient total. It does not change when servings change. `perServing` is `perRecipe` divided by the servings count. With no query, that count is the stored `Recipe.servings`. A `servings` query uses that value instead and does not write the recipe or its ingredient quantities. The response names both: `storedServings` is the row, `servings` is the divisor, and `servingsSource` is `stored` or `query`. Updating the recipe's servings and calling the endpoint again uses the new stored count.
 

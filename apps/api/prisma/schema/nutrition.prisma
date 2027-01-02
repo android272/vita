@@ -1,7 +1,7 @@
 // Vita Core owns this file. Nutrition extension of the shared reference
 // catalog. Per-100 g amounts and portion density stay in Nutrition.
-// FoodNutrient and FoodPortion stay on Food in core.prisma until #263
-// moves them here and points them at FoodProfile.entityId.
+// Each food is a ReferenceEntity with a FoodProfile. Nutrients and
+// portions attach to FoodProfile.entityId.
 
 /// Display group for a nutrient. `core` is the Nutrition Facts panel.
 /// `vitamin_mineral` is vitamins and minerals. `detailed` is everything else.
@@ -23,6 +23,8 @@ model FoodProfile {
   createdAt                 DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt                 DateTime        @updatedAt @db.Timestamptz(6)
   entity                    ReferenceEntity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  nutrients                 FoodNutrient[]
+  portions                  FoodPortion[]
 
   @@index([foodCategory])
   @@index([isPackaged])
@@ -46,4 +48,46 @@ model Nutrient {
 
   @@index([displayOrder])
   @@index([parentCode])
+}
+
+/// Amount of one nutrient in 100 g of a food. Absent rows mean the food has no nutrition data.
+/// `entityId` is FoodProfile.entityId, which is also the food's ReferenceEntity id.
+model FoodNutrient {
+  id                     String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityId               String      @db.Uuid
+  nutrientId             String      @db.Uuid
+  amountPer100g          Decimal     @db.Decimal(16, 6)
+  suppliedSourceCode     String?
+  suppliedSourceRecordId String?     @db.Uuid
+  profile                FoodProfile @relation(fields: [entityId], references: [entityId], onDelete: Cascade)
+  nutrient               Nutrient    @relation(fields: [nutrientId], references: [id], onDelete: Restrict)
+
+  @@unique([entityId, nutrientId])
+  @@index([nutrientId])
+  @@index([suppliedSourceRecordId])
+}
+
+/// A measured amount of a food.
+/// `gramWeight` is the mass in grams. `volumeAmount` and `volumeUnit` are set
+/// together when the portion is a volume, so mass and volume can be converted
+/// with an explicit density. Vita does not assume a density.
+model FoodPortion {
+  id                     String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityId               String      @db.Uuid
+  /// Order within the food, matching the order the API stored.
+  position               Int
+  description            String
+  gramWeight             Decimal     @db.Decimal(16, 6)
+  volumeAmount           Decimal?    @db.Decimal(16, 6)
+  /// Volume unit id from @vita/units, such as cup or mL.
+  volumeUnit             String?
+  suppliedSourceCode     String?
+  suppliedSourceRecordId String?     @db.Uuid
+  createdAt              DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime    @updatedAt @db.Timestamptz(6)
+  profile                FoodProfile @relation(fields: [entityId], references: [entityId], onDelete: Cascade)
+
+  @@unique([entityId, position])
+  @@index([entityId])
+  @@index([suppliedSourceRecordId])
 }
