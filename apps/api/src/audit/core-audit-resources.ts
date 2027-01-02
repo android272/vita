@@ -89,9 +89,11 @@ export class CoreAuditResources implements OnModuleInit {
         if (principal.activeHouseholdId === null) {
           return { status: 'unauthorized', href: null };
         }
-        const visible = await this.prisma.food.findFirst({
+        const visible = await this.prisma.referenceEntity.findFirst({
           where: {
             id: resourceId,
+            entityKind: 'food',
+            foodProfile: { isNot: null },
             ...whereNotDeleted(),
             OR: [
               { householdId: principal.activeHouseholdId },
@@ -100,7 +102,7 @@ export class CoreAuditResources implements OnModuleInit {
           },
         });
         if (visible === null) {
-          const existing = await this.prisma.food.findUnique({
+          const existing = await this.prisma.referenceEntity.findUnique({
             where: { id: resourceId },
           });
           if (existing === null) {

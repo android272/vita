@@ -9,6 +9,7 @@ import { SESSION_COOKIE_NAME } from '../src/auth/session-cookie.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
+import { createCatalogFood, deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -174,11 +175,11 @@ describe('recipes', () => {
         await prisma.recipe.deleteMany({
           where: { householdId: { in: householdIds } },
         });
-        await prisma.food.deleteMany({
+        await deleteCatalogFoods(prisma, {
           where: { householdId: { in: householdIds } },
         });
       }
-      await prisma.food.deleteMany({
+      await deleteCatalogFoods(prisma, {
         where: { sourceId: { startsWith: `vita-${run}` } },
       });
       const userIds = [
@@ -424,7 +425,7 @@ describe('recipes', () => {
         category: 'cleaning supplies',
       });
     expect(soda.status).toBe(201);
-    const honey = await prisma.food.create({
+    const honey = await createCatalogFood(prisma, {
       data: {
         name: `${run} imported honey`,
         source: 'VITA',

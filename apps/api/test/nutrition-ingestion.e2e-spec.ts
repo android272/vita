@@ -12,6 +12,7 @@ import {
   usdaFixtureManyFoods,
   usdaFixtureMissingDescription,
 } from '../src/nutrition/usda-fixture.js';
+import { catalogFoods, deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -137,7 +138,7 @@ describe('nutrition staging and USDA translation', () => {
     expect(first.nutrientCount).toBe(2);
     expect(first.portionCount).toBe(3);
 
-    const hummus = await prisma.food.findUniqueOrThrow({
+    const hummus = await catalogFoods(prisma).findUniqueOrThrow({
       where: {
         source_sourceId: { source: 'USDA_FDC', sourceId: '321358' },
       },
@@ -194,7 +195,7 @@ describe('nutrition staging and USDA translation', () => {
       },
     ]);
 
-    const milk = await prisma.food.findUniqueOrThrow({
+    const milk = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '167512' } },
       include: { portions: true },
     });
@@ -206,21 +207,21 @@ describe('nutrition staging and USDA translation', () => {
     });
     expect(milk.portions[0]?.gramWeight.toString()).toBe('244');
 
-    const hidden = await prisma.food.findMany({
+    const hidden = await catalogFoods(prisma).findMany({
       where: { source: 'USDA_FDC', sourceId: { in: ['555001', '777001'] } },
     });
     expect(hidden).toEqual([]);
 
     const second = await ingestion.translateUsdaImport(imported.id);
     expect(second.foodCount).toBe(2);
-    const again = await prisma.food.findUniqueOrThrow({
+    const again = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '321358' } },
       include: { nutrients: true, portions: true },
     });
     expect(again.id).toBe(hummus.id);
     expect(again.nutrients).toHaveLength(2);
     expect(again.portions).toHaveLength(2);
-    const catalogCount = await prisma.food.count({
+    const catalogCount = await catalogFoods(prisma).count({
       where: { source: 'USDA_FDC', sourceId: { in: ['321358', '167512'] } },
     });
     expect(catalogCount).toBe(2);
@@ -238,7 +239,7 @@ describe('nutrition staging and USDA translation', () => {
       data: { description: 'Hummus, revised' },
     });
     await ingestion.translateUsdaImport(imported.id);
-    const revised = await prisma.food.findUniqueOrThrow({
+    const revised = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '321358' } },
       include: { portions: true },
     });
@@ -247,7 +248,7 @@ describe('nutrition staging and USDA translation', () => {
     expect(revised.portions).toHaveLength(2);
 
     await ingestion.translateUsdaImport(imported.id, { includeBranded: true });
-    const branded = await prisma.food.findUniqueOrThrow({
+    const branded = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '555001' } },
     });
     expect(branded).toMatchObject({
@@ -258,18 +259,18 @@ describe('nutrition staging and USDA translation', () => {
       category: 'Legumes and Legume Products',
       householdId: null,
     });
-    const sample = await prisma.food.findUnique({
+    const sample = await catalogFoods(prisma).findUnique({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '777001' } },
     });
     expect(sample).toBeNull();
-    const foundationStillOne = await prisma.food.count({
+    const foundationStillOne = await catalogFoods(prisma).count({
       where: { source: 'USDA_FDC', sourceId: '321358' },
     });
     expect(foundationStillOne).toBe(1);
   });
 
   it('rejects a missing required column and writes no food or staging rows', async () => {
-    const beforeFoods = await prisma.food.count({
+    const beforeFoods = await catalogFoods(prisma).count({
       where: { sourceId: '9000999' },
     });
     const beforeImports = await prisma.referenceImport.count({
@@ -289,9 +290,9 @@ describe('nutrition staging and USDA translation', () => {
     ).rejects.toThrow(
       'USDA food.csv is missing required column "description".',
     );
-    expect(await prisma.food.count({ where: { sourceId: '9000999' } })).toBe(
-      beforeFoods,
-    );
+    expect(
+      await catalogFoods(prisma).count({ where: { sourceId: '9000999' } }),
+    ).toBe(beforeFoods);
     expect(await prisma.usdaFood.count({ where: { fdcId: '9000999' } })).toBe(
       0,
     );
@@ -303,7 +304,7 @@ describe('nutrition staging and USDA translation', () => {
   });
 
   it('rejects a bad amount, records the failure, and writes neither food', async () => {
-    const kept = await prisma.food.findUniqueOrThrow({
+    const kept = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '167512' } },
     });
     const imported = await ingestion.loadUsdaStaging({
@@ -319,11 +320,11 @@ describe('nutrition staging and USDA translation', () => {
     expect(failed.translationStatus).toBe('FAILED');
     expect(failed.errorMessage).toMatch(/9000102 nutrient 208 amount/);
     expect(failed.errorDetails).toMatch(/nope/);
-    const partial = await prisma.food.findMany({
+    const partial = await catalogFoods(prisma).findMany({
       where: { sourceId: { in: ['9000101', '9000102'] } },
     });
     expect(partial).toEqual([]);
-    const stillThere = await prisma.food.findUniqueOrThrow({
+    const stillThere = await catalogFoods(prisma).findUniqueOrThrow({
       where: { id: kept.id },
     });
     expect(stillThere.name).toBe('Milk, whole, 3.25% milkfat');
@@ -376,7 +377,7 @@ describe('nutrition staging and USDA translation', () => {
     expect(
       await prisma.nutrient.findUnique({ where: { code: '957' } }),
     ).toBeNull();
-    const food = await prisma.food.findUniqueOrThrow({
+    const food = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9000957' } },
       include: { nutrients: { include: { nutrient: true } } },
     });
@@ -404,7 +405,7 @@ describe('nutrition staging and USDA translation', () => {
     });
     const second = await ingestion.translateUsdaImport(imported.id);
     expect(second.import.translationStatus).toBe('SUCCEEDED');
-    const again = await prisma.food.findUniqueOrThrow({
+    const again = await catalogFoods(prisma).findUniqueOrThrow({
       where: { id: food.id },
       include: { nutrients: { include: { nutrient: true } } },
     });
@@ -471,7 +472,7 @@ describe('nutrition staging and USDA translation', () => {
     expect(revised.portions).toHaveLength(1);
     expect((await catalogFood(prisma, firstId)).id).toBe(firstFood.id);
     expect(
-      await prisma.food.count({
+      await catalogFoods(prisma).count({
         where: {
           source: 'USDA_FDC',
           sourceId: { gte: '9100001', lte: lastId },
@@ -482,7 +483,7 @@ describe('nutrition staging and USDA translation', () => {
 
   it('rolls back a failed catalog group, keeps earlier groups, and retries without duplicates', async () => {
     const lastId = String(9_100_001 + GROUP_FOOD_COUNT - 1);
-    await prisma.food.deleteMany({
+    await deleteCatalogFoods(prisma, {
       where: {
         source: 'USDA_FDC',
         sourceId: { gte: '9100001', lte: lastId },
@@ -510,12 +511,12 @@ describe('nutrition staging and USDA translation', () => {
     expect(kept.nutrients).toHaveLength(1);
     expect(kept.portions).toHaveLength(1);
     expect(
-      await prisma.food.findUnique({
+      await catalogFoods(prisma).findUnique({
         where: { source_sourceId: { source: 'USDA_FDC', sourceId: lastId } },
       }),
     ).toBeNull();
     expect(
-      await prisma.food.count({
+      await catalogFoods(prisma).count({
         where: {
           source: 'USDA_FDC',
           sourceId: { gte: '9100001', lte: lastId },
@@ -534,7 +535,7 @@ describe('nutrition staging and USDA translation', () => {
     expect(finished.nutrients).toHaveLength(1);
     expect(finished.portions).toHaveLength(1);
     expect(
-      await prisma.food.count({
+      await catalogFoods(prisma).count({
         where: {
           source: 'USDA_FDC',
           sourceId: { gte: '9100001', lte: lastId },
@@ -544,9 +545,16 @@ describe('nutrition staging and USDA translation', () => {
     expect(
       await prisma.foodNutrient.count({
         where: {
-          food: {
-            source: 'USDA_FDC',
-            sourceId: { gte: '9100001', lte: lastId },
+          suppliedSourceCode: 'USDA_FDC',
+          profile: {
+            entity: {
+              sourceRecords: {
+                some: {
+                  sourceCode: 'USDA_FDC',
+                  sourceRecordId: { gte: '9100001', lte: lastId },
+                },
+              },
+            },
           },
         },
       }),
@@ -554,9 +562,16 @@ describe('nutrition staging and USDA translation', () => {
     expect(
       await prisma.foodPortion.count({
         where: {
-          food: {
-            source: 'USDA_FDC',
-            sourceId: { gte: '9100001', lte: lastId },
+          suppliedSourceCode: 'USDA_FDC',
+          profile: {
+            entity: {
+              sourceRecords: {
+                some: {
+                  sourceCode: 'USDA_FDC',
+                  sourceRecordId: { gte: '9100001', lte: lastId },
+                },
+              },
+            },
           },
         },
       }),
@@ -618,10 +633,10 @@ describe('nutrition staging and USDA translation', () => {
     expect(first.foodCount).toBe(BATCH_FOOD_COUNT);
     const firstId = '9100001';
     const lastId = String(9_100_001 + BATCH_FOOD_COUNT - 1);
-    const firstFood = await prisma.food.findUniqueOrThrow({
+    const firstFood = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: firstId } },
     });
-    const lastFood = await prisma.food.findUniqueOrThrow({
+    const lastFood = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: lastId } },
     });
 
@@ -631,7 +646,7 @@ describe('nutrition staging and USDA translation', () => {
     });
     const second = await ingestion.translateUsdaImport(imported.id);
     expect(second.foodCount).toBe(BATCH_FOOD_COUNT);
-    const revised = await prisma.food.findUniqueOrThrow({
+    const revised = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: firstId } },
       include: { nutrients: true, portions: true },
     });
@@ -639,12 +654,12 @@ describe('nutrition staging and USDA translation', () => {
     expect(revised.name).toBe('Batch food revised');
     expect(revised.nutrients).toHaveLength(1);
     expect(revised.portions).toHaveLength(1);
-    const againLast = await prisma.food.findUniqueOrThrow({
+    const againLast = await catalogFoods(prisma).findUniqueOrThrow({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: lastId } },
     });
     expect(againLast.id).toBe(lastFood.id);
     expect(
-      await prisma.food.count({
+      await catalogFoods(prisma).count({
         where: {
           source: 'USDA_FDC',
           sourceId: { gte: '9100001', lte: lastId },
@@ -690,7 +705,7 @@ describe('nutrition staging and USDA translation', () => {
     });
     expect(stored.translationStatus).toBe('LOADING');
     expect(
-      await prisma.food.findUnique({
+      await catalogFoods(prisma).findUnique({
         where: { source_sourceId: { source: 'USDA_FDC', sourceId: '9200001' } },
       }),
     ).toBeNull();
@@ -735,7 +750,7 @@ describe('nutrition staging and USDA translation', () => {
 });
 
 async function removeFixtureRows(prisma: PrismaService): Promise<void> {
-  await prisma.food.deleteMany({
+  await deleteCatalogFoods(prisma, {
     where: {
       source: 'USDA_FDC',
       OR: [
@@ -799,7 +814,7 @@ async function catalogFood(
   nutrients: { amountPer100g: { toString(): string } }[];
   portions: unknown[];
 }> {
-  return prisma.food.findUniqueOrThrow({
+  return catalogFoods(prisma).findUniqueOrThrow({
     where: { source_sourceId: { source: 'USDA_FDC', sourceId } },
     include: { nutrients: true, portions: true },
   });

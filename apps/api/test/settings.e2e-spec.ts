@@ -13,6 +13,7 @@ import {
 import { SettingsService } from '../src/settings/settings.service.js';
 import { UserModulePrivacyRepository } from '../src/settings/user-module-privacy.repository.js';
 import { VOLUME_UNIT_SYSTEM_KEY } from '../src/units/unit-system-key.js';
+import { deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -444,7 +445,7 @@ async function resetAccounts(prisma: PrismaService): Promise<void> {
   });
   const ids = users.map((user) => user.id);
   await prisma.session.deleteMany();
-  await prisma.food.deleteMany();
+  await deleteCatalogFoods(prisma);
   await prisma.householdMember.deleteMany();
   await prisma.household.deleteMany();
   if (ids.length > 0) {

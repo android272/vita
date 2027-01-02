@@ -168,13 +168,15 @@ describe('food search text', () => {
     );
     expect(sql).toContain(`to_tsvector(\n    '${FOOD_SEARCH_TEXT_CONFIG}'`);
     expect(sql).toContain('CREATE EXTENSION IF NOT EXISTS pg_trgm');
-    expect(sql).toContain('Food_name_trgm_idx');
+    expect(sql).toContain('ReferenceEntity_canonicalName_trgm_idx');
     expect(sql).toContain('gin_trgm_ops');
-    expect(sql).toContain('Food_searchVector_idx');
-    expect(sql).toContain('CREATE TRIGGER food_search_vector');
+    expect(sql).toContain('ReferenceEntity_searchVector_idx');
+    expect(sql).toContain('CREATE TRIGGER reference_entity_search_vector');
     const searchFn = sql.slice(
-      sql.indexOf('CREATE OR REPLACE FUNCTION food_search_vector()'),
-      sql.indexOf('CREATE TRIGGER food_search_vector'),
+      sql.indexOf(
+        'CREATE OR REPLACE FUNCTION reference_entity_search_vector()',
+      ),
+      sql.indexOf('CREATE TRIGGER reference_entity_search_vector'),
     );
     expect(searchFn.toLowerCase()).not.toContain('http');
   });

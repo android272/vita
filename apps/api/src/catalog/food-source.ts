@@ -1,4 +1,4 @@
-import type { FoodSource } from '../generated/prisma/client.js';
+import type { FoodSource } from '@vita/types';
 
 export const IMPORTED_FOOD_SOURCES = [
   'USDA_FDC',
@@ -10,7 +10,7 @@ export const IMPORTED_FOOD_SOURCES = [
 export type ImportedFoodSource = (typeof IMPORTED_FOOD_SOURCES)[number];
 
 export function isImportedFoodSource(
-  source: FoodSource,
+  source: string,
 ): source is ImportedFoodSource {
   return (IMPORTED_FOOD_SOURCES as readonly string[]).includes(source);
 }
@@ -36,7 +36,7 @@ export class FoodReadOnlyError extends Error {
 }
 
 export function assertCustomFood(
-  source: FoodSource,
+  source: FoodSource | string,
   action: 'update' | 'delete',
 ): void {
   if (source === 'USER') {

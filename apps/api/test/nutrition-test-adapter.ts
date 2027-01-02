@@ -186,6 +186,13 @@ export class NutritionTestAdapter implements ReferenceSourceAdapter {
         name: row.name,
         category: null,
         brand: null,
+        identifiers: [
+          {
+            sourceLocalKey: 'source_id',
+            scheme: 'gtin',
+            value: row.sourceId,
+          },
+        ],
         nutrients: [{ code: 'protein', amountPer100g: row.amount }],
         portions: [
           {

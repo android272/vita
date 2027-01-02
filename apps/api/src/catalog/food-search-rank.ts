@@ -47,13 +47,13 @@ export const FOOD_SEARCH_WORD_SIMILARITY_THRESHOLD_TEXT = '0.5';
 export const FOOD_SEARCH_TRIGRAM_MIN_LENGTH = 5;
 
 /**
- * PostgreSQL text search config for the food_search_vector trigger and
- * for `to_tsquery`. `simple` keeps prefix tokens predictable.
+ * PostgreSQL text search config for the reference_entity_search_vector
+ * trigger and for `to_tsquery`. `simple` keeps prefix tokens predictable.
  */
 export const FOOD_SEARCH_TEXT_CONFIG = 'simple';
 
-export const FOOD_NAME_TRGM_INDEX = 'Food_name_trgm_idx';
-export const FOOD_SEARCH_VECTOR_INDEX = 'Food_searchVector_idx';
+export const FOOD_NAME_TRGM_INDEX = 'ReferenceEntity_canonicalName_trgm_idx';
+export const FOOD_SEARCH_VECTOR_INDEX = 'ReferenceEntity_searchVector_idx';
 
 export function foodSourceSearchRank(source: FoodSource): number {
   return FOOD_SOURCE_SEARCH_RANK[source];

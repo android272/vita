@@ -8,6 +8,7 @@ import { SESSION_COOKIE_NAME } from '../src/auth/session-cookie.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
+import { deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -108,7 +109,7 @@ describe('recipe sub-recipes', () => {
           data: { subRecipeId: null },
         });
         await prisma.recipe.deleteMany({ where: { householdId: homeId } });
-        await prisma.food.deleteMany({ where: { householdId: homeId } });
+        await deleteCatalogFoods(prisma, { where: { householdId: homeId } });
         await prisma.householdMember.deleteMany({
           where: { householdId: homeId },
         });

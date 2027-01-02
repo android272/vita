@@ -6,10 +6,13 @@ import {
 import type {
   CatalogTranslationPlan,
   PlannedFood,
+  PlannedFoodAlias,
   PlannedFoodNutrient,
   PlannedNutrient,
   PlannedPortion,
 } from '../catalog-plan.js';
+import { CNF_FOOD_GROUP_SCHEME } from '../catalog-plan.js';
+import { hashFoodPayload } from '../food-payload-hash.js';
 import { isPositiveDecimal, normalizeNutrientAmount } from '../decimal.js';
 import { NutritionIngestionError } from '../nutrition-ingestion.error.js';
 import type {
@@ -70,21 +73,51 @@ export function buildCnfTranslationPlan(
     if (category === undefined) {
       continue;
     }
+    const name = boundedText(
+      food.foodDescriptionEn,
+      `CNF food ${food.foodCode} Food_Description_EN`,
+    );
     foods.push({
       sourceId: food.foodCode,
-      name: boundedText(
-        food.foodDescriptionEn,
-        `CNF food ${food.foodCode} Food_Description_EN`,
-      ),
-      description:
-        food.foodDescriptionFr === null
+      name,
+      description: null,
+      scientificName:
+        food.scientificName === null || food.scientificName.trim() === ''
           ? null
           : boundedText(
-              food.foodDescriptionFr,
-              `CNF food ${food.foodCode} Food_Description_FR`,
+              food.scientificName,
+              `CNF food ${food.foodCode} ScientificName`,
             ),
       category,
       brand: null,
+      isPackaged: false,
+      rawPayloadHash: hashFoodPayload({
+        foodCode: food.foodCode,
+        foodDescriptionEn: food.foodDescriptionEn,
+        foodDescriptionFr: food.foodDescriptionFr,
+        alternateDescriptionEn: food.alternateDescriptionEn,
+        alternateDescriptionFr: food.alternateDescriptionFr,
+        scientificName: food.scientificName,
+        cnfFoodGroupCode: food.cnfFoodGroupCode,
+      }),
+      transformations: ['cnf', 'canonical-nutrients', 'per-100g'],
+      identifiers: [
+        {
+          sourceLocalKey: 'cnf_food_code',
+          scheme: 'cnf_food_code',
+          value: food.foodCode,
+        },
+      ],
+      aliases: cnfAliases(food),
+      classification:
+        food.cnfFoodGroupCode === null || category === null
+          ? null
+          : {
+              sourceLocalKey: 'food_group',
+              schemeCode: CNF_FOOD_GROUP_SCHEME,
+              termCode: food.cnfFoodGroupCode,
+              termName: category,
+            },
       nutrients: nutrientsForFood(
         food.foodCode,
         amountsByFood.get(food.foodCode) ?? [],
@@ -129,6 +162,54 @@ export function cnfVolumeForMeasure(
     return null;
   }
   return { amount, unit };
+}
+
+function cnfAliases(food: CnfFoodRow): PlannedFoodAlias[] {
+  const aliases: PlannedFoodAlias[] = [];
+  pushAlias(
+    aliases,
+    food.foodDescriptionFr,
+    'description_fr',
+    'translation',
+    'fr',
+    `CNF food ${food.foodCode} Food_Description_FR`,
+  );
+  pushAlias(
+    aliases,
+    food.alternateDescriptionEn,
+    'alternate_en',
+    'alternate',
+    'en',
+    `CNF food ${food.foodCode} Alternate_Description_EN`,
+  );
+  pushAlias(
+    aliases,
+    food.alternateDescriptionFr,
+    'alternate_fr',
+    'alternate',
+    'fr',
+    `CNF food ${food.foodCode} Alternate_Description_FR`,
+  );
+  return aliases;
+}
+
+function pushAlias(
+  aliases: PlannedFoodAlias[],
+  value: string | null,
+  sourceLocalKey: string,
+  aliasType: string,
+  locale: string,
+  label: string,
+): void {
+  if (value === null || value.trim() === '') {
+    return;
+  }
+  aliases.push({
+    sourceLocalKey,
+    alias: boundedText(value, label),
+    aliasType,
+    locale,
+  });
 }
 
 function categoryFor(

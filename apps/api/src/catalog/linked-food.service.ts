@@ -93,8 +93,7 @@ export class LinkedFoodService {
     }
     const withdrawn = await this.readWithdrawn();
     const available = linked.members.filter(
-      (member) =>
-        !withdrawn.includes(member.food.source as LinkedFoodMemberSource),
+      (member) => !withdrawn.includes(member.source as LinkedFoodMemberSource),
     );
     if (available.length === 0) {
       throw new LinkedFoodUnavailableError(id);
@@ -227,7 +226,6 @@ export class LinkedFoodService {
       distinct: ['linkedFoodId'],
     });
     if (linkedIds.length === 0) {
-      await this.backfillUsdaDatasets();
       return {
         linkedFoodCount: 0,
         rebuiltCount: 0,
@@ -287,7 +285,7 @@ export class LinkedFoodService {
   }
 
   /**
-   * Detach a source food, rebuild its linked food, then delete the Food.
+   * Detach a source food, rebuild its linked food, then delete the food entity.
    * Derived nutrients and portions that food supplied are removed first.
    */
   async removeImportedFood(foodId: string): Promise<void> {
@@ -305,9 +303,13 @@ export class LinkedFoodService {
         if (member !== null) {
           await tx.linkedFoodMember.delete({ where: { id: member.id } });
         }
-        await tx.foodNutrient.deleteMany({ where: { foodId } });
-        await tx.foodPortion.deleteMany({ where: { foodId } });
-        await tx.food.delete({ where: { id: foodId } });
+        await tx.foodNutrient.deleteMany({ where: { entityId: foodId } });
+        await tx.foodPortion.deleteMany({ where: { entityId: foodId } });
+        await tx.foodProfile.deleteMany({ where: { entityId: foodId } });
+        await tx.sourceRecord.deleteMany({
+          where: { canonicalEntityId: foodId },
+        });
+        await tx.referenceEntity.delete({ where: { id: foodId } });
         if (member !== null) {
           await this.rebuildOneInTransaction(tx, member.linkedFoodId);
         }
@@ -335,7 +337,6 @@ export class LinkedFoodService {
       result: null,
     });
     try {
-      await this.backfillUsdaDatasets();
       const ids =
         linkedFoodId === null
           ? (
@@ -420,8 +421,13 @@ export class LinkedFoodService {
           include: {
             food: {
               include: {
-                nutrients: true,
-                portions: { orderBy: { position: 'asc' } },
+                foodProfile: {
+                  include: {
+                    nutrients: true,
+                    portions: { orderBy: { position: 'asc' } },
+                  },
+                },
+                sourceRecords: { take: 1 },
               },
             },
           },
@@ -437,25 +443,29 @@ export class LinkedFoodService {
       this.readPriority(),
       this.readWithdrawn(),
     ]);
-    const members: CombineMember[] = linked.members.map((member) => ({
-      foodId: member.food.id,
-      source: member.food.source as CombineMember['source'],
-      sourceDataset: member.food.sourceDataset,
-      name: member.food.name,
-      description: member.food.description,
-      category: member.food.category,
-      nutrients: member.food.nutrients.map((row) => ({
-        nutrientId: row.nutrientId,
-        amountPer100g: row.amountPer100g.toString(),
-      })),
-      portions: member.food.portions.map((row) => ({
-        description: row.description,
-        gramWeight: row.gramWeight.toString(),
-        volumeAmount:
-          row.volumeAmount === null ? null : row.volumeAmount.toString(),
-        volumeUnit: row.volumeUnit,
-      })),
-    }));
+    const members: CombineMember[] = linked.members.map((member) => {
+      const profile = member.food.foodProfile;
+      const record = member.food.sourceRecords[0];
+      return {
+        foodId: member.food.id,
+        source: member.source as CombineMember['source'],
+        sourceDataset: record?.sourceDataset ?? null,
+        name: member.food.canonicalName,
+        description: member.food.description,
+        category: profile?.foodCategory ?? null,
+        nutrients: (profile?.nutrients ?? []).map((row) => ({
+          nutrientId: row.nutrientId,
+          amountPer100g: row.amountPer100g.toString(),
+        })),
+        portions: (profile?.portions ?? []).map((row) => ({
+          description: row.description,
+          gramWeight: row.gramWeight.toString(),
+          volumeAmount:
+            row.volumeAmount === null ? null : row.volumeAmount.toString(),
+          volumeUnit: row.volumeUnit,
+        })),
+      };
+    });
     const combined = combineLinkedFoodProfile(members, priority, withdrawn);
     if (combined === null) {
       const alreadyEmpty =
@@ -499,27 +509,33 @@ export class LinkedFoodService {
     return 'changed';
   }
 
-  private async backfillUsdaDatasets(): Promise<void> {
-    await this.prisma.$executeRaw`
-      UPDATE "Food" AS food
-      SET "sourceDataset" = staging."dataType",
-          "updatedAt" = NOW()
-      FROM "UsdaFood" AS staging
-      WHERE food.source = 'USDA_FDC'
-        AND food."sourceDataset" IS NULL
-        AND food."sourceId" = staging."fdcId"
-    `;
-  }
-
   private async loadLinkableFoods(ids: readonly string[]) {
-    const foods = await this.prisma.food.findMany({
-      where: { id: { in: [...ids] }, deletedAt: null },
+    const entities = await this.prisma.referenceEntity.findMany({
+      where: {
+        id: { in: [...ids] },
+        deletedAt: null,
+        entityKind: 'food',
+        foodProfile: { isNot: null },
+      },
+      include: { sourceRecords: { take: 1 }, foodProfile: true },
     });
-    if (foods.length !== ids.length) {
+    if (entities.length !== ids.length) {
       throw new LinkedFoodError(
         'Every linked food id must be an imported catalog food.',
       );
     }
+    const foods = entities.map((entity) => {
+      const record = entity.sourceRecords[0];
+      return {
+        id: entity.id,
+        name: entity.canonicalName,
+        description: entity.description,
+        category: entity.foodProfile?.foodCategory ?? null,
+        householdId: entity.householdId,
+        source: record?.sourceCode ?? '',
+        sourceDataset: record?.sourceDataset ?? null,
+      };
+    });
     for (const food of foods) {
       if (food.householdId !== null || !isLinkedFoodMemberSource(food.source)) {
         throw new LinkedFoodError(
@@ -555,11 +571,16 @@ export class LinkedFoodService {
   ): Promise<void> {
     const members = await this.prisma.linkedFoodMember.findMany({
       where: { linkedFoodId },
-      include: { food: { select: { source: true, sourceDataset: true } } },
+      include: {
+        food: { include: { sourceRecords: { take: 1 } } },
+      },
     });
     const seen = new Set(
       members.map((member) =>
-        membershipSlot(member.food.source, member.food.sourceDataset),
+        membershipSlot(
+          member.source,
+          member.food.sourceRecords[0]?.sourceDataset ?? null,
+        ),
       ),
     );
     for (const food of foods) {
@@ -653,7 +674,7 @@ export class LinkedFoodService {
 
 const linkedFoodInclude = {
   members: {
-    include: { food: { select: { source: true } } },
+    include: { food: { select: { id: true } } },
   },
   nutrients: {
     include: { nutrient: true },

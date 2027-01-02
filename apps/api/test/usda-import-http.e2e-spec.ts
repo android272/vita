@@ -10,6 +10,7 @@ import { SESSION_COOKIE_NAME } from '../src/auth/session-cookie.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
+import { catalogFoods, deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -45,7 +46,7 @@ describe('USDA import HTTP', () => {
     process.env.USDA_IMPORT_ROOT = fixtures;
     prisma = new PrismaService();
     await prisma.$connect();
-    await prisma.food.deleteMany({
+    await deleteCatalogFoods(prisma, {
       where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
     });
     await prisma.referenceImport.deleteMany({
@@ -102,7 +103,7 @@ describe('USDA import HTTP', () => {
       await app.close();
     }
     if (prisma !== undefined) {
-      await prisma.food.deleteMany({
+      await deleteCatalogFoods(prisma, {
         where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
       });
       await prisma.nutrient.deleteMany({
@@ -217,7 +218,7 @@ describe('USDA import HTTP', () => {
     expect(memberRead.status).toBe(403);
     expect(memberRead.body.message).toBe('Admin role is required.');
 
-    const chips = await prisma.food.findUnique({
+    const chips = await catalogFoods(prisma).findUnique({
       where: { source_sourceId: { source: 'USDA_FDC', sourceId: '555001' } },
     });
     expect(chips).toBeNull();

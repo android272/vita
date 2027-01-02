@@ -17,6 +17,7 @@ import {
 } from '../src/nutrition/usda-download.js';
 import { usdaFixtureFiles } from '../src/nutrition/usda-fixture.js';
 import { writeStoredZip } from '../src/nutrition/usda-zip-write.js';
+import { deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -56,7 +57,7 @@ describe('USDA admin download and upload', () => {
 
     prisma = new PrismaService();
     await prisma.$connect();
-    await prisma.food.deleteMany({
+    await deleteCatalogFoods(prisma, {
       where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
     });
 
@@ -115,7 +116,7 @@ describe('USDA admin download and upload', () => {
       await app.close();
     }
     if (prisma !== undefined) {
-      await prisma.food.deleteMany({
+      await deleteCatalogFoods(prisma, {
         where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
       });
       const userIds = [adminId, memberId].filter((id) => id !== '');

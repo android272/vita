@@ -179,28 +179,31 @@ describe('Prisma migrations', () => {
 
   it('keeps the shared food catalog and its checks', () => {
     const sql = baselineSql();
-    expect(sql).toContain(
-      `CREATE TYPE "FoodSource" AS ENUM ('USDA_FDC', 'VITA', 'USER', 'CNF', 'OPEN_FOOD_FACTS')`,
-    );
-    expect(sql).toContain('CREATE TABLE "Food"');
+    expect(sql).not.toContain('CREATE TABLE "Food"');
+    expect(sql).not.toContain('CREATE TYPE "FoodSource"');
+    expect(sql).toContain('CREATE TABLE "FoodProfile"');
     expect(sql).toContain('CREATE TABLE "Nutrient"');
     expect(sql).toContain('CREATE TABLE "FoodNutrient"');
     expect(sql).toContain('CREATE TABLE "FoodPortion"');
-    expect(sql).toContain('"householdId" UUID');
-    expect(sql).toContain('"category" TEXT');
+    expect(sql).toContain('"entityId" UUID NOT NULL');
+    expect(sql).toContain('"foodCategory" TEXT');
     expect(sql).toContain('"amountPer100g" DECIMAL(16,6) NOT NULL');
     expect(sql).toContain('"gramWeight" DECIMAL(16,6) NOT NULL');
     expect(sql).toContain('"volumeAmount" DECIMAL(16,6)');
     expect(sql).toContain('"volumeUnit" TEXT');
     expect(sql).toContain(
-      'CREATE UNIQUE INDEX "Food_source_sourceId_key" ON "Food"("source", "sourceId")',
+      'CREATE UNIQUE INDEX "FoodNutrient_entityId_nutrientId_key" ON "FoodNutrient"("entityId", "nutrientId")',
     );
-    expect(sql).toContain('Food_source_household_check');
-    expect(sql).toContain('"source" = \'USER\'');
+    expect(sql).toContain(
+      'CREATE UNIQUE INDEX "SourceRecord_sourceCode_sourceRecordId_key"',
+    );
+    expect(sql).toContain('FoodNutrient_amount_non_negative_check');
+    expect(sql).toContain('FoodPortion_gram_weight_positive_check');
+    expect(sql).toContain('FoodPortion_volume_pair_check');
+    expect(sql).toContain('ReferenceEntity_household_scope_check');
     expect(sql).toContain('"householdId" IS NULL');
     expect(sql).toContain(`'CNF'`);
     expect(sql).toContain(`'OPEN_FOOD_FACTS'`);
-    expect(sql).toContain('FoodPortion_volume_pair_check');
     expect(sql).toContain('"deletedAt" IS NULL');
   });
 

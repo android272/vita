@@ -10,6 +10,11 @@ import { foodSourceSearchRank } from '../src/catalog/food-search-rank.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
+import {
+  catalogFoods,
+  createCatalogFood,
+  deleteCatalogFoods,
+} from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -145,7 +150,7 @@ describe('food search', () => {
       role: 'MEMBER',
     });
 
-    await prisma.food.createMany({
+    await catalogFoods(prisma).createMany({
       data: Array.from({ length: FIXTURE_COUNT }, (_, index) => ({
         name: `${GROUPS[index % GROUPS.length]}, ${FORMS[index % FORMS.length]}, bulk ${run} ${index}`,
         description:
@@ -160,7 +165,7 @@ describe('food search', () => {
     });
 
     const equalName = `Equal${token.equal}`;
-    const equalUser = await prisma.food.create({
+    const equalUser = await createCatalogFood(prisma, {
       data: {
         name: equalName,
         source: 'USER',
@@ -169,14 +174,14 @@ describe('food search', () => {
         createdById: member.id,
       },
     });
-    const equalVita = await prisma.food.create({
+    const equalVita = await createCatalogFood(prisma, {
       data: {
         name: equalName,
         source: 'VITA',
         sourceId: `search-${run}-equal-vita`,
       },
     });
-    const equalUsda = await prisma.food.create({
+    const equalUsda = await createCatalogFood(prisma, {
       data: {
         name: equalName,
         source: 'USDA_FDC',
@@ -187,7 +192,7 @@ describe('food search', () => {
     equalVitaId = equalVita.id;
     equalUsdaId = equalUsda.id;
 
-    const exactGarlic = await prisma.food.create({
+    const exactGarlic = await createCatalogFood(prisma, {
       data: {
         name: `Garlic${token.garlic}`,
         source: 'USDA_FDC',
@@ -195,7 +200,7 @@ describe('food search', () => {
         category: 'produce',
       },
     });
-    const powderGarlic = await prisma.food.create({
+    const powderGarlic = await createCatalogFood(prisma, {
       data: {
         name: `Garlic${token.garlic} powder`,
         source: 'USER',
@@ -208,7 +213,7 @@ describe('food search', () => {
     exactGarlicId = exactGarlic.id;
     powderGarlicId = powderGarlic.id;
 
-    const chicken = await prisma.food.create({
+    const chicken = await createCatalogFood(prisma, {
       data: {
         name: `Chicken${token.chicken}`,
         description: 'Boneless breast, raw',
@@ -216,14 +221,14 @@ describe('food search', () => {
         sourceId: `search-${run}-chicken`,
       },
     });
-    const apple = await prisma.food.create({
+    const apple = await createCatalogFood(prisma, {
       data: {
         name: `Apple${token.apple} juice`,
         source: 'USDA_FDC',
         sourceId: `search-${run}-apple`,
       },
     });
-    const sauce = await prisma.food.create({
+    const sauce = await createCatalogFood(prisma, {
       data: {
         name: `Sauce${token.sauce}`,
         description: `simmered with rosemary${token.sauce}`,
@@ -236,14 +241,14 @@ describe('food search', () => {
     appleId = apple.id;
     sauceId = sauce.id;
 
-    await prisma.food.create({
+    await createCatalogFood(prisma, {
       data: {
         name: `Maple${token.imported}`,
         source: 'CNF',
         sourceId: `search-${run}-cnf`,
       },
     });
-    await prisma.food.create({
+    await createCatalogFood(prisma, {
       data: {
         name: `Maple${token.imported}`,
         source: 'OPEN_FOOD_FACTS',
@@ -252,7 +257,7 @@ describe('food search', () => {
     });
 
     for (let index = 1; index <= 5; index += 1) {
-      const oat = await prisma.food.create({
+      const oat = await createCatalogFood(prisma, {
         data: {
           name: `Oat${token.oat} 0${index}`,
           source: 'USDA_FDC',
@@ -261,7 +266,7 @@ describe('food search', () => {
       });
       oatIds.push(oat.id);
     }
-    const oatUser = await prisma.food.create({
+    const oatUser = await createCatalogFood(prisma, {
       data: {
         name: `Oat${token.oat} custom`,
         source: 'USER',
@@ -271,7 +276,7 @@ describe('food search', () => {
       },
     });
     oatUserId = oatUser.id;
-    await prisma.food.create({
+    await createCatalogFood(prisma, {
       data: {
         name: `Secret${token.secret}`,
         source: 'USER',
@@ -281,7 +286,7 @@ describe('food search', () => {
       },
     });
 
-    await prisma.$executeRawUnsafe('ANALYZE "Food"');
+    await prisma.$executeRawUnsafe('ANALYZE "ReferenceEntity"');
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -310,7 +315,7 @@ describe('food search', () => {
       }
     }
     if (prisma !== undefined) {
-      await prisma.food.deleteMany({
+      await deleteCatalogFoods(prisma, {
         where: {
           OR: [
             {
@@ -693,7 +698,7 @@ describe('food search', () => {
       const blocked = await search(memberCookie, { q: `Kept${token.kept}` });
       expect(blocked.status).toBe(404);
       expect(blocked.body.message).toBe('The food catalog is not available.');
-      const stored = await prisma.food.findUniqueOrThrow({
+      const stored = await catalogFoods(prisma).findUniqueOrThrow({
         where: { id: foodId },
       });
       expect(stored.deletedAt).toBeNull();
@@ -715,17 +720,17 @@ describe('food search', () => {
     const indexes = await prisma.$queryRaw<Array<{ indexname: string }>>`
       SELECT indexname
       FROM pg_indexes
-      WHERE indexname IN ('Food_name_trgm_idx', 'Food_searchVector_idx')
+      WHERE indexname IN ('ReferenceEntity_canonicalName_trgm_idx', 'ReferenceEntity_searchVector_idx')
       ORDER BY indexname
     `;
     expect(indexes.map((row) => row.indexname)).toEqual([
-      'Food_name_trgm_idx',
-      'Food_searchVector_idx',
+      'ReferenceEntity_canonicalName_trgm_idx',
+      'ReferenceEntity_searchVector_idx',
     ]);
     const triggers = await prisma.$queryRaw<Array<{ tgname: string }>>`
       SELECT tgname
       FROM pg_trigger
-      WHERE tgname = 'food_search_vector' AND NOT tgisinternal
+      WHERE tgname = 'reference_entity_search_vector' AND NOT tgisinternal
     `;
     expect(triggers).toHaveLength(1);
 

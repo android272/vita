@@ -21,6 +21,9 @@ export function isCatalogImportFoodSource(
   return (CATALOG_IMPORT_FOOD_SOURCES as readonly string[]).includes(source);
 }
 
+export const USDA_FOOD_CATEGORY_SCHEME = 'usda_fdc_food_category';
+export const CNF_FOOD_GROUP_SCHEME = 'cnf_food_group';
+
 export interface PlannedNutrient {
   code: string;
   name: string;
@@ -49,15 +52,42 @@ export interface PlannedPortion {
   volumeUnit: VolumeUnitId | null;
 }
 
+export interface PlannedFoodIdentifier {
+  sourceLocalKey: string;
+  scheme: string;
+  value: string;
+}
+
+export interface PlannedFoodAlias {
+  sourceLocalKey: string;
+  alias: string;
+  aliasType: string;
+  locale: string | null;
+}
+
+export interface PlannedFoodClassification {
+  sourceLocalKey: string;
+  schemeCode: string;
+  termCode: string;
+  termName: string;
+}
+
 export interface PlannedFood {
   sourceId: string;
   name: string;
   /** Optional. USDA writes null. */
   description?: string | null;
+  scientificName?: string | null;
   category: string | null;
   brand: string | null;
+  isPackaged?: boolean;
   /** Optional source-neutral dataset, such as USDA `foundation_food`. */
   sourceDataset?: string | null;
+  rawPayloadHash?: string | null;
+  transformations?: readonly string[];
+  identifiers?: readonly PlannedFoodIdentifier[];
+  aliases?: readonly PlannedFoodAlias[];
+  classification?: PlannedFoodClassification | null;
   nutrients: PlannedFoodNutrient[];
   portions: PlannedPortion[];
 }
@@ -70,4 +100,10 @@ export interface CatalogTranslationPlan {
   source: CatalogImportFoodSource;
   nutrients: PlannedNutrient[];
   foods: PlannedFood[];
+}
+
+export interface CatalogWriteContext {
+  importId: string | null;
+  datasetVersion: string;
+  transformationVersion: string;
 }

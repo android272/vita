@@ -24,6 +24,7 @@ import { officialCnfDataset } from '../src/nutrition/cnf/cnf-datasets.js';
 import { cnfFixtureFiles } from '../src/nutrition/cnf/cnf-fixture.js';
 import { writeStoredZip } from '../src/nutrition/usda-zip-write.js';
 import { createUsdaTempDir } from '../src/nutrition/usda-temp.js';
+import { catalogFoods, deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -71,7 +72,7 @@ describe('CNF import job', () => {
 
     prisma = new PrismaService();
     await prisma.$connect();
-    await prisma.food.deleteMany({
+    await deleteCatalogFoods(prisma, {
       where: { source: 'CNF', sourceId: { in: SOURCE_IDS } },
     });
     await prisma.referenceImport.deleteMany({
@@ -132,7 +133,7 @@ describe('CNF import job', () => {
       await moduleRef.close();
     }
     if (prisma !== undefined) {
-      await prisma.food.deleteMany({
+      await deleteCatalogFoods(prisma, {
         where: { source: 'CNF', sourceId: { in: SOURCE_IDS } },
       });
       await prisma.referenceImport.deleteMany({
@@ -175,7 +176,7 @@ describe('CNF import job', () => {
     expect(result.datasets[0]?.foodCount).toBe(2);
     expect(result.datasets[0]?.stagingPurgedAt).toEqual(expect.any(String));
     await expect(access(workDir)).rejects.toThrow();
-    const foods = await prisma.food.findMany({
+    const foods = await catalogFoods(prisma).findMany({
       where: { source: 'CNF', sourceId: { in: SOURCE_IDS } },
       select: { sourceId: true },
       orderBy: { sourceId: 'asc' },

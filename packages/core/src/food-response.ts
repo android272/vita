@@ -66,7 +66,53 @@ export function parseFoodRecord(
     portions: readPortions(value.portions, label, url, status),
     createdAt: readString(value.createdAt, 'createdAt', label, url, status),
     updatedAt: readString(value.updatedAt, 'updatedAt', label, url, status),
+    ...(value.scientificName === undefined
+      ? {}
+      : {
+          scientificName: readNullableString(
+            value.scientificName,
+            'scientificName',
+            label,
+            url,
+            status,
+          ),
+        }),
+    ...(value.isPackaged === undefined
+      ? {}
+      : { isPackaged: value.isPackaged === true }),
+    ...(value.provenance === undefined
+      ? {}
+      : { provenance: readProvenance(value.provenance) }),
   };
+}
+
+function readProvenance(value: unknown): FoodRecord['provenance'] {
+  if (value === null) {
+    return null;
+  }
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    sourceCode: nullableText(value.sourceCode),
+    sourceDisplayName: nullableText(value.sourceDisplayName),
+    sourceRecordId: nullableText(value.sourceRecordId),
+    dataset: nullableText(value.dataset),
+    datasetVersion: nullableText(value.datasetVersion),
+    importId: nullableText(value.importId),
+    transformationVersion: nullableText(value.transformationVersion),
+    transformations: value.transformations ?? null,
+    attribution: nullableText(value.attribution),
+    licenseName: nullableText(value.licenseName),
+    licenseUrl: nullableText(value.licenseUrl),
+    extraLicenseName: nullableText(value.extraLicenseName),
+    extraLicenseUrl: nullableText(value.extraLicenseUrl),
+    redistributionPolicy: nullableText(value.redistributionPolicy),
+  };
+}
+
+function nullableText(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
 }
 
 export function parseFoodSearchPage(

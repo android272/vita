@@ -10,12 +10,23 @@ describe('visibleFoodWhere', () => {
   it('hides soft-deleted rows and other households custom foods', () => {
     expect(visibleFoodWhere(FOOD_ID, HOUSEHOLD_ID)).toEqual({
       id: FOOD_ID,
+      entityKind: 'food',
+      foodProfile: { isNot: null },
       deletedAt: null,
       OR: [
-        { source: 'USER', householdId: HOUSEHOLD_ID },
         {
-          source: { in: ['USDA_FDC', 'CNF', 'OPEN_FOOD_FACTS', 'VITA'] },
+          householdId: HOUSEHOLD_ID,
+          sourceRecords: { some: { sourceCode: 'USER' } },
+        },
+        {
           householdId: null,
+          sourceRecords: {
+            some: {
+              sourceCode: {
+                in: ['USDA_FDC', 'CNF', 'OPEN_FOOD_FACTS', 'VITA'],
+              },
+            },
+          },
         },
       ],
     });

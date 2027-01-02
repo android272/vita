@@ -17,6 +17,7 @@ import { shoppingNameKey } from '../src/modules/shopping/shopping.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
+import { deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -157,7 +158,7 @@ describe('shopping', () => {
         await prisma.shoppingStorePreference.deleteMany({
           where: { householdId: { in: householdIds } },
         });
-        await prisma.food.deleteMany({
+        await deleteCatalogFoods(prisma, {
           where: { householdId: { in: householdIds } },
         });
       }

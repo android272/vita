@@ -267,12 +267,15 @@ export class UsdaBulkImportService {
       where: { sourceCode: 'USDA_FDC', translationStatus: 'SUCCEEDED' },
       orderBy: { translatedAt: 'desc' },
     });
-    const foodCount = await this.prisma.food.count({
-      where: { source: 'USDA_FDC', deletedAt: null },
+    const foodCount = await this.prisma.sourceRecord.count({
+      where: {
+        sourceCode: 'USDA_FDC',
+        canonicalEntity: { deletedAt: null, foodProfile: { isNot: null } },
+      },
     });
     const nutrientCount = await this.prisma.nutrient.count();
     const portionCount = await this.prisma.foodPortion.count({
-      where: { food: { source: 'USDA_FDC', deletedAt: null } },
+      where: { suppliedSourceCode: 'USDA_FDC' },
     });
     return {
       lastDatasetVersion: latest?.datasetVersion ?? null,

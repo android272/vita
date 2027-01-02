@@ -11,6 +11,7 @@ import { UserRepository } from '../src/repository/user.repository.js';
 import { readRedisConnection } from '../src/jobs/redis-config.js';
 import { redisErrorMessage } from '../src/jobs/redis-error.js';
 import { pingRedis } from '../src/jobs/redis-ping.js';
+import { catalogFoods, deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -50,7 +51,7 @@ describe('USDA import job', () => {
     }
     prisma = new PrismaService();
     await prisma.$connect();
-    await prisma.food.deleteMany({
+    await deleteCatalogFoods(prisma, {
       where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
     });
     await prisma.referenceImport.deleteMany({
@@ -104,7 +105,7 @@ describe('USDA import job', () => {
       await moduleRef.close();
     }
     if (prisma !== undefined) {
-      await prisma.food.deleteMany({
+      await deleteCatalogFoods(prisma, {
         where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
       });
       await prisma.nutrient.deleteMany({
@@ -144,7 +145,7 @@ describe('USDA import job', () => {
       skippedBrandedFoods: 1,
     });
     expect(result.datasets[0]?.stagingPurgedAt).toEqual(expect.any(String));
-    const foods = await prisma.food.findMany({
+    const foods = await catalogFoods(prisma).findMany({
       where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
       select: { sourceId: true },
       orderBy: { sourceId: 'asc' },

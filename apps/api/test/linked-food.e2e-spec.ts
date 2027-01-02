@@ -9,6 +9,7 @@ import { LinkedFoodService } from '../src/catalog/linked-food.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
+import { createCatalogFood, deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -87,7 +88,7 @@ describe('linked foods', () => {
     proteinId = protein.id;
     vitaminId = vitamin.id;
 
-    const usda = await prisma.food.create({
+    const usda = await createCatalogFood(prisma, {
       data: {
         name: 'Potato, raw',
         source: 'USDA_FDC',
@@ -114,7 +115,7 @@ describe('linked foods', () => {
         },
       },
     });
-    const cnf = await prisma.food.create({
+    const cnf = await createCatalogFood(prisma, {
       data: {
         name: 'Potato, raw, flesh and skin',
         source: 'CNF',
@@ -205,7 +206,7 @@ describe('linked foods', () => {
           },
         },
       });
-      await prisma.food.deleteMany({
+      await deleteCatalogFoods(prisma, {
         where: { id: { in: [usdaFoodId, cnfFoodId] } },
       });
       await prisma.nutrient.deleteMany({

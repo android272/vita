@@ -32,8 +32,8 @@ interface NutritionWriterState {
 }
 
 /**
- * Nutrition writer. USDA and CNF still write the current Food catalog.
- * Issue #263 switches those writes onto ReferenceEntity and FoodProfile.
+ * Nutrition writer. USDA and CNF foods are written as ReferenceEntity,
+ * FoodProfile, and SourceRecord rows, with nutrients and portions.
  */
 export class NutritionTranslationWriter implements DomainTranslationWriter<CatalogTranslationPlan> {
   readonly domain = 'nutrition';
@@ -149,7 +149,14 @@ export class NutritionTranslationWriter implements DomainTranslationWriter<Catal
       source,
       plan.foods.map((food) => food.sourceId),
     );
-    await writeCatalogFoodGroup(tx, source, plan.foods, nutrition.nutrientIds);
+    const writeContext = await catalogWriteContext(tx, context);
+    await writeCatalogFoodGroup(
+      tx,
+      source,
+      plan.foods,
+      nutrition.nutrientIds,
+      writeContext,
+    );
     let importedFoods = 0;
     let updatedFoods = 0;
     let importedNutrients = 0;
@@ -283,16 +290,41 @@ async function existingFoodSourceIds(
   if (sourceIds.length === 0) {
     return new Set();
   }
-  const rows = await prisma.food.findMany({
+  const rows = await prisma.sourceRecord.findMany({
     where: {
-      source,
-      sourceId: { in: [...sourceIds] },
+      sourceCode: source,
+      sourceRecordId: { in: [...sourceIds] },
     },
-    select: { sourceId: true },
+    select: { sourceRecordId: true },
   });
-  return new Set(
-    rows
-      .map((row) => row.sourceId)
-      .filter((sourceId): sourceId is string => sourceId !== null),
-  );
+  return new Set(rows.map((row) => row.sourceRecordId));
+}
+
+async function catalogWriteContext(
+  tx: Prisma.TransactionClient,
+  context: DomainImportContext,
+): Promise<{
+  importId: string | null;
+  datasetVersion: string;
+  transformationVersion: string;
+}> {
+  if (context.importId.trim() === '') {
+    throw new NutritionIngestionError(
+      'Nutrition writer needs an import id to store provenance.',
+    );
+  }
+  const imported = await tx.referenceImport.findUnique({
+    where: { id: context.importId },
+    select: { datasetVersion: true, transformationVersion: true },
+  });
+  if (imported === null) {
+    throw new NutritionIngestionError(
+      `Reference import ${context.importId} was not found.`,
+    );
+  }
+  return {
+    importId: context.importId,
+    datasetVersion: imported.datasetVersion,
+    transformationVersion: imported.transformationVersion,
+  };
 }

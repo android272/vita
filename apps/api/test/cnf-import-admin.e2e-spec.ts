@@ -18,6 +18,7 @@ import {
 import { officialCnfDataset } from '../src/nutrition/cnf/cnf-datasets.js';
 import { cnfFixtureFiles } from '../src/nutrition/cnf/cnf-fixture.js';
 import { writeStoredZip } from '../src/nutrition/usda-zip-write.js';
+import { deleteCatalogFoods } from './catalog-food.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl.trim() === '') {
@@ -51,7 +52,7 @@ describe('CNF admin download and upload', () => {
 
     prisma = new PrismaService();
     await prisma.$connect();
-    await prisma.food.deleteMany({
+    await deleteCatalogFoods(prisma, {
       where: { source: 'CNF', sourceId: { in: SOURCE_IDS } },
     });
 
@@ -112,7 +113,7 @@ describe('CNF admin download and upload', () => {
       await app.close();
     }
     if (prisma !== undefined) {
-      await prisma.food.deleteMany({
+      await deleteCatalogFoods(prisma, {
         where: { source: 'CNF', sourceId: { in: SOURCE_IDS } },
       });
       await prisma.referenceImport.deleteMany({

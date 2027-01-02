@@ -4,8 +4,8 @@ import { NutritionDataSourcesService } from './nutrition-data-sources.service.js
 describe('NutritionDataSourcesService', () => {
   it('marks a source with no foods as not imported and omits admin fields', async () => {
     const prisma = {
-      food: {
-        groupBy: async () => [{ source: 'USDA_FDC', _count: { _all: 4 } }],
+      sourceRecord: {
+        groupBy: async () => [{ sourceCode: 'USDA_FDC', _count: { _all: 4 } }],
       },
       referenceImport: {
         findFirst: async ({

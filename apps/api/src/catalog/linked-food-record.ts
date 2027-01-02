@@ -12,7 +12,7 @@ export interface StoredLinkedFood {
   nutrients: {
     id: string;
     amountPer100g: Prisma.Decimal;
-    suppliedSource: FoodRecord['source'];
+    suppliedSource: string;
     suppliedFoodId: string;
     nutrient: {
       code: string;
@@ -29,7 +29,7 @@ export interface StoredLinkedFood {
     gramWeight: Prisma.Decimal;
     volumeAmount: Prisma.Decimal | null;
     volumeUnit: string | null;
-    suppliedSource: FoodRecord['source'];
+    suppliedSource: string;
     suppliedFoodId: string;
   }[];
 }
@@ -54,7 +54,7 @@ export function toLinkedFoodRecord(food: StoredLinkedFood): FoodRecord {
       displayTier: row.nutrient.displayTier,
       parentCode: row.nutrient.parentCode ?? null,
       displayOrder: row.nutrient.displayOrder,
-      suppliedBySource: row.suppliedSource,
+      suppliedBySource: row.suppliedSource as FoodRecord['source'],
       suppliedByFoodId: row.suppliedFoodId,
     })),
     portions: food.portions.map((row) => ({
@@ -64,7 +64,7 @@ export function toLinkedFoodRecord(food: StoredLinkedFood): FoodRecord {
       volumeAmount:
         row.volumeAmount === null ? null : decimalToApi(row.volumeAmount),
       volumeUnit: row.volumeUnit,
-      suppliedBySource: row.suppliedSource,
+      suppliedBySource: row.suppliedSource as FoodRecord['source'],
       suppliedByFoodId: row.suppliedFoodId,
     })),
     createdAt: food.createdAt.toISOString(),
