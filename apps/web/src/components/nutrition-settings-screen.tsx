@@ -2,8 +2,8 @@
 
 import {
   isAbortError,
-  type NutritionImportReport,
-  type NutritionImportSummary,
+  type ReferenceImportReport,
+  type ReferenceImportSummary,
   type UsdaDatasetId,
   type UsdaNutritionOverview,
   type UsdaUiStatus,
@@ -521,7 +521,7 @@ function ImportHistoryItem({
   onResumeUpload,
   onResumeDownload,
 }: {
-  row: NutritionImportSummary;
+  row: ReferenceImportSummary;
   expanded: boolean;
   locked: boolean;
   resumePath: string;
@@ -548,12 +548,13 @@ function ImportHistoryItem({
       >
         <span className="font-medium">{row.datasetVersion}</span>
         <span className="text-muted">
-          {sourceLabel(row.source)} · {row.translationStatus} · {duration}
+          {sourceLabel(row.sourceCode)} · {row.translationStatus} · {duration}
         </span>
       </button>
       <p>
-        {row.foodCount ?? 0} foods, {row.nutrientCount ?? 0} nutrients,{' '}
-        {row.portionCount ?? 0} portions
+        {row.entityCounts?.foods ?? row.totalImportedCount ?? 0} foods,{' '}
+        {row.entityCounts?.nutrientDefinitions ?? 0} nutrients,{' '}
+        {row.entityCounts?.portions ?? 0} portions
       </p>
       {row.errorMessage === null ? null : (
         <p className="text-danger">{row.errorMessage}</p>
@@ -623,7 +624,7 @@ function ImportHistoryItem({
 function ImportReportDetails({
   report,
 }: {
-  report: NutritionImportReport | null;
+  report: ReferenceImportReport | null;
 }): ReactElement {
   if (report === null) {
     return <p className="mt-3 text-muted">No report available</p>;
@@ -655,19 +656,19 @@ function ImportReportDetails({
         groups={report.rejected}
         other={report.rejectedOtherCount}
       />
-      {report.unmappedNutrients.length === 0 ? null : (
+      {report.unmappedCodes.length === 0 ? null : (
         <div>
           <p className="font-medium">Unmapped nutrients</p>
           <ul className="mt-1 flex flex-col gap-1">
-            {report.unmappedNutrients.map((nutrient) => (
+            {report.unmappedCodes.map((nutrient) => (
               <li key={nutrient.sourceCode}>
                 {nutrient.sourceCode}: {nutrient.count}
               </li>
             ))}
           </ul>
-          {report.unmappedNutrientsOtherCount > 0 ? (
+          {report.unmappedCodesOtherCount > 0 ? (
             <p className="text-muted">
-              Other unmapped nutrients: {report.unmappedNutrientsOtherCount}
+              Other unmapped nutrients: {report.unmappedCodesOtherCount}
             </p>
           ) : null}
         </div>
@@ -692,7 +693,7 @@ function ReasonList({
   other,
 }: {
   title: string;
-  groups: NutritionImportReport['skipped'];
+  groups: ReferenceImportReport['skipped'];
   other: number;
 }): ReactElement | null {
   if (groups.length === 0 && other === 0) {
@@ -830,7 +831,7 @@ function formatDuration(milliseconds: number): string {
   return `${(milliseconds / 1000).toFixed(1)} s`;
 }
 
-function sourceLabel(source: NutritionImportSummary['source']): string {
+function sourceLabel(source: string): string {
   if (source === 'USDA_FDC') {
     return 'USDA FoodData Central';
   }
@@ -860,7 +861,7 @@ function entityLabel(entity: string): string {
 }
 
 function durationRows(
-  report: NutritionImportReport,
+  report: ReferenceImportReport,
 ): Array<{ label: string; value: string }> {
   const rows: Array<{ label: string; value: string }> = [];
   const entries: Array<[string, number | null]> = [

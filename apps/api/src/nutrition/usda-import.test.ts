@@ -226,15 +226,15 @@ describe('USDA import files and paths', () => {
     const sources = [
       'usda-bulk-import.service.ts',
       'usda-source.adapter.ts',
-      'pipeline/nutrition-import-core.service.ts',
+      '../reference-data/pipeline/reference-import-core.service.ts',
       'usda-files.ts',
       'usda-path.ts',
       'usda-import-cli.ts',
       'nutrition-import.controller.ts',
       'nutrition-import.authorizer.ts',
-      '../jobs/usda-import.processor.ts',
-      '../jobs/usda-import-queue.service.ts',
-      '../jobs/usda-import-job.ts',
+      '../jobs/reference-import.processor.ts',
+      '../jobs/reference-import-queue.service.ts',
+      '../jobs/reference-import-job.ts',
     ];
     const combined = sources
       .map((name) => readFileSync(join(here, name), 'utf8'))

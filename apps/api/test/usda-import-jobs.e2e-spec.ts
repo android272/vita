@@ -3,8 +3,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PasswordHasher } from '../src/auth/password-hasher.js';
-import { UsdaImportJobModule } from '../src/jobs/usda-import-job.module.js';
-import { UsdaImportQueueService } from '../src/jobs/usda-import-queue.service.js';
+import { ReferenceImportJobModule } from '../src/jobs/reference-import-job.module.js';
+import { ReferenceImportQueueService } from '../src/jobs/reference-import-queue.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
@@ -35,7 +35,7 @@ const SOURCE_IDS = ['321358', '167512', '555001', '777001'];
 describe('USDA import job', () => {
   let prisma: PrismaService;
   let moduleRef: TestingModule;
-  let queue: UsdaImportQueueService;
+  let queue: ReferenceImportQueueService;
   let adminId = '';
   let memberId = '';
   let householdId = '';
@@ -53,15 +53,15 @@ describe('USDA import job', () => {
     await prisma.food.deleteMany({
       where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
     });
-    await prisma.nutritionImport.deleteMany({
+    await prisma.referenceImport.deleteMany({
       where: { datasetVersion: { startsWith: VERSION } },
     });
 
     moduleRef = await Test.createTestingModule({
-      imports: [UsdaImportJobModule],
+      imports: [ReferenceImportJobModule],
     }).compile();
     await moduleRef.init();
-    queue = moduleRef.get(UsdaImportQueueService);
+    queue = moduleRef.get(ReferenceImportQueueService);
 
     const users = new UserRepository(prisma);
     const households = new HouseholdRepository(prisma);
@@ -110,7 +110,7 @@ describe('USDA import job', () => {
       await prisma.nutrient.deleteMany({
         where: { code: { in: ['203', '208', 'calories', 'protein'] } },
       });
-      await prisma.nutritionImport.deleteMany({
+      await prisma.referenceImport.deleteMany({
         where: { datasetVersion: { startsWith: VERSION } },
       });
       const userIds = [adminId, memberId].filter((id) => id !== '');
@@ -126,6 +126,8 @@ describe('USDA import job', () => {
 
   it('imports the fixture from the worker and does not publish branded foods', async () => {
     const jobId = await queue.enqueue({
+      sourceCode: 'USDA_FDC',
+      domain: 'nutrition',
       path: 'usda-sample',
       datasetVersion: VERSION,
       includeBranded: false,
@@ -154,6 +156,8 @@ describe('USDA import job', () => {
 
   it('fails a member and a path outside the allowed directory', async () => {
     const memberJob = await queue.enqueue({
+      sourceCode: 'USDA_FDC',
+      domain: 'nutrition',
       path: 'usda-sample',
       datasetVersion: `${VERSION} member`,
       includeBranded: false,
@@ -166,6 +170,8 @@ describe('USDA import job', () => {
     );
 
     const outside = await queue.enqueue({
+      sourceCode: 'USDA_FDC',
+      domain: 'nutrition',
       path: '/etc',
       datasetVersion: `${VERSION} outside`,
       includeBranded: true,
@@ -177,7 +183,7 @@ describe('USDA import job', () => {
       /outside the allowed directory/,
     );
     expect(
-      await prisma.nutritionImport.count({
+      await prisma.referenceImport.count({
         where: { datasetVersion: { startsWith: `${VERSION} outside` } },
       }),
     ).toBe(0);

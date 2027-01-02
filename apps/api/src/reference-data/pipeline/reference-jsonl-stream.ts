@@ -1,13 +1,13 @@
-import { NutritionIngestionError } from '../nutrition-ingestion.error.js';
-import { streamNutritionFileText } from './nutrition-file-stream.js';
-import { NUTRITION_RECORD_MAX_BYTES } from './nutrition-stream-limits.js';
+import { ReferenceImportError } from './reference-import.error.js';
+import { streamReferenceFileText } from './reference-file-stream.js';
+import { REFERENCE_RECORD_MAX_BYTES } from './reference-stream-limits.js';
 
-export interface NutritionJsonlRecord {
+export interface ReferenceJsonlRecord {
   readonly recordNumber: number;
   readonly value: unknown;
 }
 
-export interface NutritionJsonlStreamOptions {
+export interface ReferenceJsonlStreamOptions {
   fileName: string;
   maxRecordBytes?: number;
 }
@@ -15,16 +15,16 @@ export interface NutritionJsonlStreamOptions {
 /**
  * Incremental JSON Lines parser. Each non-empty line is one JSON value.
  */
-export async function* streamNutritionJsonlRecords(
+export async function* streamReferenceJsonlRecords(
   path: string,
-  options: NutritionJsonlStreamOptions,
-): AsyncGenerator<NutritionJsonlRecord> {
-  const maxRecordBytes = options.maxRecordBytes ?? NUTRITION_RECORD_MAX_BYTES;
+  options: ReferenceJsonlStreamOptions,
+): AsyncGenerator<ReferenceJsonlRecord> {
+  const maxRecordBytes = options.maxRecordBytes ?? REFERENCE_RECORD_MAX_BYTES;
   let buffer = '';
   let recordNumber = 0;
   let started = false;
 
-  const emitLine = function* (line: string): Generator<NutritionJsonlRecord> {
+  const emitLine = function* (line: string): Generator<ReferenceJsonlRecord> {
     const trimmed = line.endsWith('\r') ? line.slice(0, -1) : line;
     if (trimmed.trim() === '') {
       return;
@@ -32,20 +32,20 @@ export async function* streamNutritionJsonlRecords(
     recordNumber += 1;
     const bytes = Buffer.byteLength(trimmed, 'utf8');
     if (bytes > maxRecordBytes) {
-      throw new NutritionIngestionError(
+      throw new ReferenceImportError(
         `${options.fileName} record ${recordNumber} is larger than ${maxRecordBytes} bytes.`,
       );
     }
     try {
       yield { recordNumber, value: JSON.parse(trimmed) as unknown };
     } catch {
-      throw new NutritionIngestionError(
+      throw new ReferenceImportError(
         `${options.fileName} record ${recordNumber} is not valid JSON.`,
       );
     }
   };
 
-  for await (const chunk of streamNutritionFileText(path, options.fileName)) {
+  for await (const chunk of streamReferenceFileText(path, options.fileName)) {
     let text = chunk;
     if (!started) {
       started = true;
@@ -58,7 +58,7 @@ export async function* streamNutritionJsonlRecords(
       Buffer.byteLength(buffer, 'utf8') > maxRecordBytes &&
       !buffer.includes('\n')
     ) {
-      throw new NutritionIngestionError(
+      throw new ReferenceImportError(
         `${options.fileName} record ${recordNumber + 1} is larger than ${maxRecordBytes} bytes.`,
       );
     }

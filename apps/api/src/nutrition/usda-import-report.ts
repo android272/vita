@@ -4,14 +4,14 @@ import {
 } from './canonical-nutrients.js';
 import { parseCsv } from './csv.js';
 import { normalizeNutrientAmount } from './decimal.js';
-import type { NutritionSourceOptions } from './pipeline/nutrition-source-adapter.js';
+import type { ReferenceSourceOptions } from '../reference-data/pipeline/reference-source-adapter.js';
 import {
   emptyInspection,
-  emptySourceCounts,
   sampleFromSourceId,
-  type NutritionAdapterFailure,
-  type NutritionAdapterInspection,
-} from './pipeline/nutrition-import-report.js';
+  type ReferenceAdapterFailure,
+  type ReferenceAdapterInspection,
+} from '../reference-data/pipeline/reference-import-report.js';
+import { emptyNutritionSourceCounts } from './nutrition-source-counts.js';
 import {
   USDA_BRANDED_DATA_TYPE,
   USDA_DEFAULT_DATA_TYPES,
@@ -37,7 +37,7 @@ export function countUsdaSourceRows(
   | 'referenceData',
   number
 > {
-  const counts = emptySourceCounts();
+  const counts = emptyNutritionSourceCounts();
   const record = asFileMap(files);
   if (record === null) {
     return counts;
@@ -78,8 +78,8 @@ export function countUsdaStagingRows(
 export function inspectUsdaPreparedFiles(
   originalFiles: unknown,
   preparedFiles: unknown,
-  options: NutritionSourceOptions,
-): NutritionAdapterInspection {
+  options: ReferenceSourceOptions,
+): ReferenceAdapterInspection {
   const inspection = emptyInspection();
   const original = asFileMap(originalFiles);
   const prepared = asFileMap(preparedFiles);
@@ -145,8 +145,8 @@ export function inspectUsdaPreparedFiles(
 
 export function inspectUsdaTranslation(
   staging: UsdaStagingRows,
-  options: NutritionSourceOptions,
-): NutritionAdapterInspection {
+  options: ReferenceSourceOptions,
+): ReferenceAdapterInspection {
   const inspection = emptyInspection();
   const includeBranded = options.includeBranded === true;
   const published = new Set(
@@ -233,7 +233,7 @@ export function inspectUsdaTranslation(
       );
     }
   }
-  inspection.unmappedNutrients = [...unmapped.entries()].map(
+  inspection.unmappedCodes = [...unmapped.entries()].map(
     ([sourceCode, count]) => ({ sourceCode, count }),
   );
   return inspection;
@@ -241,7 +241,7 @@ export function inspectUsdaTranslation(
 
 export function classifyUsdaFailure(
   error: unknown,
-): NutritionAdapterFailure | null {
+): ReferenceAdapterFailure | null {
   const message = error instanceof Error ? error.message : '';
   if (message === '') {
     return null;
@@ -284,7 +284,7 @@ export function classifyUsdaFailure(
 }
 
 function skipDroppedRows(
-  inspection: NutritionAdapterInspection,
+  inspection: ReferenceAdapterInspection,
   originalText: string | undefined,
   preparedText: string | undefined,
   entityType: 'foodNutrients' | 'portions',
@@ -317,7 +317,7 @@ function skipDroppedRows(
 }
 
 export function addUsdaSkip(
-  inspection: NutritionAdapterInspection,
+  inspection: ReferenceAdapterInspection,
   entityType: 'foods' | 'foodNutrients' | 'portions' | 'referenceData',
   reason: string,
   sourceId: string,
@@ -379,7 +379,7 @@ function publishes(dataType: string, includeBranded: boolean): boolean {
 function entityFromFile(
   fileName: string | null,
   message: string,
-): NutritionAdapterFailure['entityType'] {
+): ReferenceAdapterFailure['entityType'] {
   if (fileName === 'food.csv' || /USDA food /.test(message)) {
     return 'foods';
   }

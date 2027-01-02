@@ -16,8 +16,8 @@ import { AuthGuard } from '../auth/auth.guard.js';
 import { requireAuthenticatedUser } from '../auth/auth-user.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AdminGuard } from '../registry/admin.guard.js';
-import type { UsdaImportJobStatus } from '../jobs/usda-import-queue.service.js';
-import { UsdaImportQueueService } from '../jobs/usda-import-queue.service.js';
+import type { UsdaImportJobStatus } from '../jobs/reference-import-queue.service.js';
+import { ReferenceImportQueueService } from '../jobs/reference-import-queue.service.js';
 import { NutritionImportAuthorizer } from './nutrition-import.authorizer.js';
 import {
   UsdaImportBusyError,
@@ -34,7 +34,7 @@ import {
   parseUsdaUploadVersion,
   rethrowNutritionImport,
 } from './nutrition-import-http.js';
-import type { NutritionImportRecord } from './nutrition-ingestion.service.js';
+import type { ReferenceImportRecord } from './nutrition-ingestion.service.js';
 import type { UsdaPruneResult } from './usda-bulk-import.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
 import { officialUsdaDataset } from './usda-datasets.js';
@@ -78,12 +78,12 @@ interface QueuedUsdaBatch {
  * and AuthorizationService. Path imports read USDA_IMPORT_ROOT. Download and
  * upload jobs use a managed temporary directory and never run on catalog reads.
  */
-@Controller('nutrition/imports')
+@Controller('reference-data/imports')
 @UseGuards(AuthGuard, AdminGuard)
 export class NutritionImportController {
   constructor(
     private readonly authorizer: NutritionImportAuthorizer,
-    private readonly queue: UsdaImportQueueService,
+    private readonly queue: ReferenceImportQueueService,
     private readonly imports: UsdaBulkImportService,
     private readonly overviewService: UsdaOverviewService,
     private readonly cnfImports: CnfBulkImportService,
@@ -130,6 +130,8 @@ export class NutritionImportController {
         const workDir = await createUsdaTempDir();
         workDirs.push(workDir);
         const jobId = await this.queue.enqueueAcquire({
+          sourceCode: 'USDA_FDC',
+          domain: 'nutrition',
           source: 'download',
           datasetId: dataset.id,
           datasetVersion: dataset.datasetVersion,
@@ -190,6 +192,8 @@ export class NutritionImportController {
       await discoverUsdaDatasetDirectories(extractDir);
       const batchId = crypto.randomUUID();
       const jobId = await this.queue.enqueueAcquire({
+        sourceCode: 'USDA_FDC',
+        domain: 'nutrition',
         source: 'upload',
         datasetId: 'upload',
         datasetVersion: version,
@@ -244,6 +248,8 @@ export class NutritionImportController {
         requireImportRoot: true,
       });
       const jobId = await this.queue.enqueue({
+        sourceCode: 'USDA_FDC',
+        domain: 'nutrition',
         path: parsed.path,
         datasetVersion: parsed.datasetVersion,
         includeBranded: parsed.includeBranded,
@@ -322,6 +328,8 @@ export class NutritionImportController {
         );
       }
       const jobId = await this.queue.enqueue({
+        sourceCode: 'USDA_FDC',
+        domain: 'nutrition',
         path: parsed.path,
         datasetVersion: stored.datasetVersion,
         includeBranded: false,
@@ -369,6 +377,8 @@ export class NutritionImportController {
       await discoverUsdaDatasetDirectories(extractDir);
       const batchId = crypto.randomUUID();
       const jobId = await this.queue.enqueueAcquire({
+        sourceCode: 'USDA_FDC',
+        domain: 'nutrition',
         source: 'upload',
         datasetId: 'upload',
         datasetVersion: stored.datasetVersion,
@@ -433,6 +443,8 @@ export class NutritionImportController {
       workDirs.push(workDir);
       const batchId = crypto.randomUUID();
       const jobId = await this.queue.enqueueAcquire({
+        sourceCode: 'USDA_FDC',
+        domain: 'nutrition',
         source: 'download',
         datasetId: dataset.id,
         datasetVersion: dataset.datasetVersion,
@@ -499,6 +511,8 @@ export class NutritionImportController {
       workDir = await createUsdaTempDir();
       const batchId = crypto.randomUUID();
       const jobId = await this.queue.enqueueCnfAcquire({
+        sourceCode: 'CNF',
+        domain: 'nutrition',
         source: 'download',
         datasetId: dataset.id,
         datasetVersion: dataset.datasetVersion,
@@ -562,6 +576,8 @@ export class NutritionImportController {
       await discoverCnfDatasetDirectories(extractDir);
       const batchId = crypto.randomUUID();
       const jobId = await this.queue.enqueueCnfAcquire({
+        sourceCode: 'CNF',
+        domain: 'nutrition',
         source: 'upload',
         datasetId: 'upload',
         datasetVersion: version,
@@ -614,6 +630,8 @@ export class NutritionImportController {
         requireImportRoot: true,
       });
       const jobId = await this.queue.enqueueCnf({
+        sourceCode: 'CNF',
+        domain: 'nutrition',
         path: parsed.path,
         datasetVersion: parsed.datasetVersion,
         keepStaging: parsed.keepStaging,
@@ -673,7 +691,7 @@ export class NutritionImportController {
   async read(
     @Req() request: { user?: unknown },
     @Param('id') id: string,
-  ): Promise<NutritionImportRecord> {
+  ): Promise<ReferenceImportRecord> {
     try {
       const user = requireAuthenticatedUser(request);
       await this.authorizer.assertCanImport(

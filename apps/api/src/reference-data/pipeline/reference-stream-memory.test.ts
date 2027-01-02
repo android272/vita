@@ -7,13 +7,13 @@ import { dirname, join } from 'node:path';
 import { finished } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { NUTRITION_STREAM_MEMORY_BOUND_BYTES } from './nutrition-stream-limits.js';
+import { REFERENCE_STREAM_MEMORY_BOUND_BYTES } from './reference-stream-limits.js';
 
 const SMALL_ROWS = 4_000;
 const LARGE_ROWS = 16_000;
 const here = dirname(fileURLToPath(import.meta.url));
 
-describe('streamed nutrition memory', () => {
+describe('streamed reference-data memory', () => {
   it('keeps peak heap growth bounded and independent of input size', async () => {
     // Two fixture sizes run in a child process so the measurement is stable.
     const directory = await mkdtemp(join(tmpdir(), 'vita-stream-mem-'));
@@ -24,8 +24,8 @@ describe('streamed nutrition memory', () => {
       await writeFixture(large, LARGE_ROWS);
       const smallHeap = measureHeap(small);
       const largeHeap = measureHeap(large);
-      expect(smallHeap).toBeLessThan(NUTRITION_STREAM_MEMORY_BOUND_BYTES);
-      expect(largeHeap).toBeLessThan(NUTRITION_STREAM_MEMORY_BOUND_BYTES);
+      expect(smallHeap).toBeLessThan(REFERENCE_STREAM_MEMORY_BOUND_BYTES);
+      expect(largeHeap).toBeLessThan(REFERENCE_STREAM_MEMORY_BOUND_BYTES);
       expect(largeHeap).toBeLessThan(smallHeap * 2 + 8 * 1024 * 1024);
     } finally {
       await rm(directory, { recursive: true, force: true });
@@ -46,7 +46,7 @@ async function writeFixture(path: string, rows: number): Promise<void> {
 function measureHeap(path: string): number {
   const probeJs = join(
     here,
-    '../../../dist/nutrition/pipeline/nutrition-stream-memory-probe.js',
+    '../../../dist/reference-data/pipeline/reference-stream-memory-probe.js',
   );
   if (!existsSync(probeJs)) {
     const build = spawnSync(

@@ -3,14 +3,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseCsv } from '../csv.js';
-import { NutritionIngestionError } from '../nutrition-ingestion.error.js';
-import { streamNutritionCsvRecords } from './nutrition-csv-stream.js';
-import { streamNutritionJsonlRecords } from './nutrition-jsonl-stream.js';
+import { ReferenceImportError } from './reference-import.error.js';
+import { streamReferenceCsvRecords } from './reference-csv-stream.js';
+import { streamReferenceJsonlRecords } from './reference-jsonl-stream.js';
 import {
-  batchNutritionRecords,
+  batchReferenceRecords,
   csvRecordBytes,
-} from './nutrition-record-batch.js';
+} from './reference-record-batch.js';
 
 const created: string[] = [];
 
@@ -20,27 +19,25 @@ afterEach(async () => {
   );
 });
 
-describe('streamed nutrition readers', () => {
+describe('streamed reference-data readers', () => {
   it('parses plain and gzip CSV, including records split across chunks', async () => {
     const text =
       '\uFEFFfdc_id,description\r\n321358,"Hummus, commercial"\n167512,"say ""hi""\nstill milk"\n';
-    const expected = parseCsv(text);
+    const expected = [
+      ['fdc_id', 'description'],
+      ['321358', 'Hummus, commercial'],
+      ['167512', 'say "hi"\nstill milk'],
+    ];
     const plain = await writeTemp('food.csv', text);
     const gzipped = await writeTemp('food.csv.gz', gzipSync(text));
-    await expect(readCsv(plain, 3)).resolves.toEqual([
-      expected.headers,
-      ...expected.rows,
-    ]);
-    await expect(readCsv(gzipped, 5)).resolves.toEqual([
-      expected.headers,
-      ...expected.rows,
-    ]);
+    await expect(readCsv(plain, 3)).resolves.toEqual(expected);
+    await expect(readCsv(gzipped, 5)).resolves.toEqual(expected);
   });
 
   it('parses tab-separated records and JSON Lines', async () => {
     const tsv = await writeTemp('food.tsv', 'id\tname\n1\tapple\n2\t"a\tb"\n');
     const rows: string[][] = [];
-    for await (const record of streamNutritionCsvRecords(tsv, {
+    for await (const record of streamReferenceCsvRecords(tsv, {
       fileName: 'food.tsv',
       delimiter: '\t',
     })) {
@@ -57,7 +54,7 @@ describe('streamed nutrition readers', () => {
       '{"id":"1","name":"apple"}\n{"id":"2","name":"pear"}\n',
     );
     const values: unknown[] = [];
-    for await (const record of streamNutritionJsonlRecords(jsonl, {
+    for await (const record of streamReferenceJsonlRecords(jsonl, {
       fileName: 'foods.jsonl',
     })) {
       values.push(record.value);
@@ -78,9 +75,7 @@ describe('streamed nutrition readers', () => {
       'cut.csv.gz',
       gzipSync('id,name\n1,apple\n').subarray(0, 12),
     );
-    await expect(readCsv(truncated, 8)).rejects.toThrow(
-      NutritionIngestionError,
-    );
+    await expect(readCsv(truncated, 8)).rejects.toThrow(ReferenceImportError);
     await expect(readCsv(truncated, 8)).rejects.toThrow(
       /cut.csv.gz record \d+ gzip data is truncated/,
     );
@@ -93,7 +88,7 @@ describe('streamed nutrition readers', () => {
       yield { fields: ['c'] };
     }
     const batches: string[][] = [];
-    for await (const batch of batchNutritionRecords(
+    for await (const batch of batchReferenceRecords(
       records(),
       (record) => csvRecordBytes(record.fields),
       { maxRows: 2, maxBytes: 100 },
@@ -114,7 +109,7 @@ async function writeTemp(name: string, data: string | Buffer): Promise<string> {
 
 async function readCsv(path: string, _chunkHint: number): Promise<string[][]> {
   const rows: string[][] = [];
-  for await (const record of streamNutritionCsvRecords(path, {
+  for await (const record of streamReferenceCsvRecords(path, {
     fileName: path.split('/').pop() ?? 'file.csv',
   })) {
     rows.push([...record.fields]);

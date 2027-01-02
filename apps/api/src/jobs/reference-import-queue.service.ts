@@ -11,19 +11,19 @@ import {
   type ConnectionOptions,
   type Job,
 } from 'bullmq';
-import type { NutritionBulkImportResult } from '../nutrition/pipeline/nutrition-import-core.service.js';
+import type { CnfBulkImportResult } from '../nutrition/cnf/cnf-bulk-import.service.js';
 import type { UsdaBulkImportResult } from '../nutrition/usda-bulk-import.service.js';
 import { QUEUE_PREFIX } from './example-job.js';
 import { readRedisConnection } from './redis-config.js';
 import { redisErrorMessage } from './redis-error.js';
 import { toQueueConnection } from './redis-ping.js';
-import { UsdaImportProcessor } from './usda-import.processor.js';
+import { ReferenceImportProcessor } from './reference-import.processor.js';
 import {
   CNF_ACQUIRE_JOB_NAME,
   CNF_IMPORT_JOB_NAME,
   USDA_ACQUIRE_JOB_NAME,
   USDA_IMPORT_JOB_NAME,
-  USDA_IMPORT_QUEUE_NAME,
+  REFERENCE_IMPORT_QUEUE_NAME,
   UsdaImportJobNotFoundError,
   UsdaImportUnavailableError,
   parseCnfAcquireJobData,
@@ -39,9 +39,9 @@ import {
   type UsdaAcquireJobData,
   type UsdaImportJobData,
   type UsdaQueueJobData,
-} from './usda-import-job.js';
+} from './reference-import-job.js';
 
-type NutritionQueueResult = UsdaBulkImportResult | NutritionBulkImportResult;
+type NutritionQueueResult = UsdaBulkImportResult | CnfBulkImportResult;
 
 const COMPLETED_JOBS_KEPT = 100;
 const CONNECTION_ERROR_LOG_INTERVAL_MS = 5_000;
@@ -66,15 +66,17 @@ export interface UsdaListedJob {
 }
 
 @Injectable()
-export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(UsdaImportQueueService.name);
+export class ReferenceImportQueueService
+  implements OnModuleInit, OnModuleDestroy
+{
+  private readonly logger = new Logger(ReferenceImportQueueService.name);
   private connection: ConnectionOptions | undefined;
   private queue: Queue<UsdaQueueJobData, NutritionQueueResult> | undefined;
   private worker: Worker<UsdaQueueJobData, NutritionQueueResult> | undefined;
   private lastConnectionError = '';
   private lastConnectionErrorAt = 0;
 
-  constructor(private readonly processor: UsdaImportProcessor) {}
+  constructor(private readonly processor: ReferenceImportProcessor) {}
 
   async onModuleInit(): Promise<void> {
     const settings = readRedisConnection();
@@ -83,7 +85,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
     });
     this.connection = connection;
     this.queue = new Queue<UsdaQueueJobData, NutritionQueueResult>(
-      USDA_IMPORT_QUEUE_NAME,
+      REFERENCE_IMPORT_QUEUE_NAME,
       {
         connection: toQueueConnection(settings, {
           connectionName: 'vita-usda-import',
@@ -99,7 +101,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
       },
     );
     this.worker = new Worker<UsdaQueueJobData, NutritionQueueResult>(
-      USDA_IMPORT_QUEUE_NAME,
+      REFERENCE_IMPORT_QUEUE_NAME,
       async (job) => this.processor.process(job),
       {
         connection,
@@ -284,7 +286,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
     if (job === undefined) {
       throw new UsdaImportJobNotFoundError(jobId);
     }
-    const events = new QueueEvents(USDA_IMPORT_QUEUE_NAME, {
+    const events = new QueueEvents(REFERENCE_IMPORT_QUEUE_NAME, {
       connection,
       prefix: QUEUE_PREFIX,
     });
@@ -306,7 +308,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
     if (job === undefined) {
       throw new UsdaImportJobNotFoundError(jobId);
     }
-    const events = new QueueEvents(USDA_IMPORT_QUEUE_NAME, {
+    const events = new QueueEvents(REFERENCE_IMPORT_QUEUE_NAME, {
       connection,
       prefix: QUEUE_PREFIX,
     });
@@ -398,7 +400,7 @@ export class UsdaImportQueueService implements OnModuleInit, OnModuleDestroy {
           ? 'Unknown job error'
           : error.message.trim();
       this.logger.error(
-        `Job ${id} on the ${USDA_IMPORT_QUEUE_NAME} queue failed: ${detail}`,
+        `Job ${id} on the ${REFERENCE_IMPORT_QUEUE_NAME} queue failed: ${detail}`,
       );
     });
   }

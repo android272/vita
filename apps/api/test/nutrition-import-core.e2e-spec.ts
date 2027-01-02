@@ -5,11 +5,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { createNutritionImportCore } from '../src/nutrition/create-nutrition-import-core.js';
-import { NutritionImportCoreService } from '../src/nutrition/pipeline/nutrition-import-core.service.js';
+import { ReferenceImportCoreService } from '../src/reference-data/pipeline/reference-import-core.service.js';
 import {
-  withNutritionImportRunLock,
-  withNutritionStagingLoadLock,
-} from '../src/nutrition/pipeline/nutrition-import-lock.js';
+  withReferenceImportRunLock,
+  withReferenceStagingLoadLock,
+} from '../src/reference-data/pipeline/reference-import-lock.js';
 import { UsdaBulkImportService } from '../src/nutrition/usda-bulk-import.service.js';
 import { NutritionIngestionService } from '../src/nutrition/nutrition-ingestion.service.js';
 import {
@@ -31,7 +31,7 @@ const USDA_SAMPLE = join(process.cwd(), 'src/nutrition/fixtures/usda-sample');
 
 describe('shared nutrition import core', () => {
   let prisma: PrismaService;
-  let core: NutritionImportCoreService;
+  let core: ReferenceImportCoreService;
   let usda: UsdaBulkImportService;
   const temps: string[] = [];
 
@@ -70,9 +70,12 @@ describe('shared nutrition import core', () => {
     });
     expect(first.datasets).toHaveLength(1);
     expect(first.datasets[0]).toMatchObject({
-      foodCount: 1,
-      nutrientCount: 1,
-      portionCount: 1,
+      totalImportedCount: 1,
+      entityCounts: {
+        foods: 1,
+        nutrientDefinitions: 1,
+        portions: 1,
+      },
       keepStaging: false,
     });
     const food = await prisma.food.findUniqueOrThrow({
@@ -122,7 +125,7 @@ describe('shared nutrition import core', () => {
         keepStaging: false,
       }),
     ).rejects.toThrow(/staging load failed/);
-    const failed = await prisma.nutritionImport.findFirstOrThrow({
+    const failed = await prisma.referenceImport.findFirstOrThrow({
       where: { datasetVersion: 'Test CNF fixture failed load' },
     });
     expect(failed.translationStatus).toBe('FAILED');
@@ -157,7 +160,7 @@ describe('shared nutrition import core', () => {
         keepStaging: false,
       }),
     ).rejects.toThrow(/translation failed/);
-    const failed = await prisma.nutritionImport.findFirstOrThrow({
+    const failed = await prisma.referenceImport.findFirstOrThrow({
       where: { datasetVersion: 'Test CNF fixture failed translation' },
     });
     expect(failed.translationStatus).toBe('FAILED');
@@ -196,7 +199,7 @@ describe('shared nutrition import core', () => {
     expect(pruned.purgedImportCount).toBe(1);
     expect(pruned.purgedRowCount).toBeGreaterThan(0);
     expect(await testStagingCount(prisma, importId)).toBe(0);
-    const after = await prisma.nutritionImport.findUniqueOrThrow({
+    const after = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: importId },
     });
     expect(after.translationStatus).toBe('SUCCEEDED');
@@ -213,9 +216,19 @@ describe('shared nutrition import core', () => {
   });
 
   it('purges abandoned test-adapter loads at the start of the next import', async () => {
-    const abandoned = await prisma.nutritionImport.create({
+    const abandoned = await prisma.referenceImport.create({
       data: {
-        source: TEST_ADAPTER_SOURCE,
+        sourceCode: TEST_ADAPTER_SOURCE,
+        domain: 'nutrition',
+        transformationVersion: 'test-1',
+        licenseSnapshot: {
+          licenseName: null,
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText: 'test',
+          redistributionPolicy: 'unknown',
+        },
         datasetVersion: 'Test CNF fixture abandoned loading',
         loadedAt: new Date(),
         translationStatus: 'LOADING',
@@ -238,7 +251,7 @@ describe('shared nutrition import core', () => {
       datasetVersion: 'Test CNF fixture after abandon',
       keepStaging: false,
     });
-    const after = await prisma.nutritionImport.findUniqueOrThrow({
+    const after = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: abandoned.id },
     });
     expect(after.translationStatus).toBe('FAILED');
@@ -318,7 +331,7 @@ describe('shared nutrition import core', () => {
     const directory = await writeFoods(temps, [
       { sourceId: 'cnf-busy', name: 'Busy apple', amount: '0.700000' },
     ]);
-    await withNutritionImportRunLock(async () => {
+    await withReferenceImportRunLock(async () => {
       await expect(
         core.importFromPath({
           source: TEST_ADAPTER_SOURCE,
@@ -378,7 +391,7 @@ describe('shared nutrition import core', () => {
     ).rejects.toThrow(/simulated catalog crash/);
     prisma.$transaction = original;
 
-    const failed = await prisma.nutritionImport.findFirstOrThrow({
+    const failed = await prisma.referenceImport.findFirstOrThrow({
       where: { datasetVersion: 'Test CNF fixture resume catalog' },
     });
     expect(failed.translationStatus).toBe('FAILED');
@@ -409,7 +422,7 @@ describe('shared nutrition import core', () => {
       source: TEST_ADAPTER_SOURCE,
     });
     expect(resumed.datasets[0]?.importId).toBe(failed.id);
-    const after = await prisma.nutritionImport.findUniqueOrThrow({
+    const after = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: failed.id },
     });
     expect(after.translationStatus).toBe('SUCCEEDED');
@@ -425,7 +438,7 @@ describe('shared nutrition import core', () => {
     for (const food of afterResume) {
       expect(food.updatedAt.toISOString()).toBe(committedAt.get(food.sourceId));
     }
-    expect(baseline.datasets[0]?.foodCount).toBe(260);
+    expect(baseline.datasets[0]?.totalImportedCount).toBe(260);
     expect(
       await prisma.food.count({
         where: {
@@ -450,13 +463,23 @@ describe('shared nutrition import core', () => {
       },
     ]);
     const { fingerprintInputFiles, listDirectoryInputFiles } =
-      await import('../src/nutrition/pipeline/nutrition-import-checkpoint.js');
+      await import('../src/reference-data/pipeline/reference-import-checkpoint.js');
     const files = await fingerprintInputFiles(
       await listDirectoryInputFiles(directory),
     );
-    const failed = await prisma.nutritionImport.create({
+    const failed = await prisma.referenceImport.create({
       data: {
-        source: TEST_ADAPTER_SOURCE,
+        sourceCode: TEST_ADAPTER_SOURCE,
+        domain: 'nutrition',
+        transformationVersion: 'test-1',
+        licenseSnapshot: {
+          licenseName: null,
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText: 'test',
+          redistributionPolicy: 'unknown',
+        },
         datasetVersion: 'Test CNF fixture resume staging',
         loadedAt: new Date(),
         translationStatus: 'FAILED',
@@ -469,10 +492,8 @@ describe('shared nutrition import core', () => {
         checkpointFiles: files as unknown as Prisma.InputJsonValue,
         checkpointOptions: { keepStaging: false },
         checkpointCounts: {
-          foodCount: 0,
-          nutrientCount: 0,
-          portionCount: 0,
           processedRows: 0,
+          entityCounts: {},
         },
         resumeExpiresAt: new Date(Date.now() + 60_000),
       },
@@ -482,8 +503,8 @@ describe('shared nutrition import core', () => {
       path: directory,
       source: TEST_ADAPTER_SOURCE,
     });
-    expect(resumed.datasets[0]?.foodCount).toBe(2);
-    const after = await prisma.nutritionImport.findUniqueOrThrow({
+    expect(resumed.datasets[0]?.totalImportedCount).toBe(2);
+    const after = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: failed.id },
     });
     expect(after.translationStatus).toBe('SUCCEEDED');
@@ -515,7 +536,7 @@ describe('shared nutrition import core', () => {
         keepStaging: true,
       }),
     ).rejects.toThrow(/translation failed/);
-    const failed = await prisma.nutritionImport.findFirstOrThrow({
+    const failed = await prisma.referenceImport.findFirstOrThrow({
       where: { datasetVersion: 'Test CNF fixture resume keep' },
     });
     expect(failed.keepStaging).toBe(true);
@@ -546,7 +567,7 @@ describe('shared nutrition import core', () => {
       }),
     ).rejects.toThrow(/simulated catalog crash/);
     prisma.$transaction = original;
-    const failed = await prisma.nutritionImport.findFirstOrThrow({
+    const failed = await prisma.referenceImport.findFirstOrThrow({
       where: { datasetVersion: 'Test CNF fixture resume reject' },
     });
     const before = await prisma.food.count({
@@ -593,9 +614,19 @@ describe('shared nutrition import core', () => {
   });
 
   it('recovers an interrupted translation and leaves an active load alone', async () => {
-    const interrupted = await prisma.nutritionImport.create({
+    const interrupted = await prisma.referenceImport.create({
       data: {
-        source: TEST_ADAPTER_SOURCE,
+        sourceCode: TEST_ADAPTER_SOURCE,
+        domain: 'nutrition',
+        transformationVersion: 'test-1',
+        licenseSnapshot: {
+          licenseName: null,
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText: 'test',
+          redistributionPolicy: 'unknown',
+        },
         datasetVersion: 'Test CNF fixture interrupted translation',
         loadedAt: new Date(),
         translationStatus: 'LOADED',
@@ -611,23 +642,33 @@ describe('shared nutrition import core', () => {
       VALUES (${interrupted.id}::uuid, 'resume-interrupted', 'Interrupted', '1.000000', false)
     `;
     await core.recoverInterruptedImports();
-    const recovered = await prisma.nutritionImport.findUniqueOrThrow({
+    const recovered = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: interrupted.id },
     });
     expect(recovered.translationStatus).toBe('FAILED');
     expect(recovered.stagingPurgedAt).toBeInstanceOf(Date);
 
-    const active = await prisma.nutritionImport.create({
+    const active = await prisma.referenceImport.create({
       data: {
-        source: TEST_ADAPTER_SOURCE,
+        sourceCode: TEST_ADAPTER_SOURCE,
+        domain: 'nutrition',
+        transformationVersion: 'test-1',
+        licenseSnapshot: {
+          licenseName: null,
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText: 'test',
+          redistributionPolicy: 'unknown',
+        },
         datasetVersion: 'Test CNF fixture active load',
         loadedAt: new Date(),
         translationStatus: 'LOADING',
       },
     });
-    await withNutritionStagingLoadLock(active.id, async () => {
+    await withReferenceStagingLoadLock(active.id, async () => {
       await core.recoverInterruptedImports();
-      const still = await prisma.nutritionImport.findUniqueOrThrow({
+      const still = await prisma.referenceImport.findUniqueOrThrow({
         where: { id: active.id },
       });
       expect(still.translationStatus).toBe('LOADING');
@@ -712,7 +753,7 @@ async function removeRows(prisma: PrismaService): Promise<void> {
       ],
     },
   });
-  await prisma.nutritionImport.deleteMany({
+  await prisma.referenceImport.deleteMany({
     where: {
       OR: [
         { datasetVersion: { startsWith: 'Test CNF fixture' } },

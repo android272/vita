@@ -9,12 +9,12 @@ import {
   AuthorizationDeniedError,
   authorizationHttpException,
 } from '../authorization/authorization-decision.js';
-import { UsdaImportJobNotFoundError } from '../jobs/usda-import-job.js';
-import { UsdaImportUnavailableError } from '../jobs/usda-import-job.js';
+import { UsdaImportJobNotFoundError } from '../jobs/reference-import-job.js';
+import { UsdaImportUnavailableError } from '../jobs/reference-import-job.js';
 import { hasControlCharacter } from '../repository/plain-text.js';
 import { NutritionImportForbiddenError } from './nutrition-import.authorizer.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
-import { NutritionImportNotFoundError } from './usda-bulk-import.service.js';
+import { ReferenceImportNotFoundError } from './usda-bulk-import.service.js';
 import { parseCnfDatasetId, type CnfDatasetId } from './cnf/cnf-datasets.js';
 import { userFacingCnfError } from './cnf/cnf-progress.js';
 import { parseUsdaDatasetIds, type UsdaDatasetId } from './usda-datasets.js';
@@ -252,7 +252,7 @@ export function rethrowNutritionImport(error: unknown): never {
     });
   }
   if (
-    error instanceof NutritionImportNotFoundError ||
+    error instanceof ReferenceImportNotFoundError ||
     error instanceof UsdaImportJobNotFoundError
   ) {
     throw new NotFoundException(error.message);

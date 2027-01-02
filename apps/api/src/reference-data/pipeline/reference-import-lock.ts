@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { readDatabaseUrl } from '../../prisma/database-url.js';
-import { NutritionIngestionError } from '../nutrition-ingestion.error.js';
+import { ReferenceImportError } from './reference-import.error.js';
 
 interface PgQueryResult<T> {
   rows: T[];
@@ -29,15 +29,15 @@ const STAGING_LOCK_NAMESPACE = 198;
 /** Shared session lock that serializes catalog writes across sources. */
 const IMPORT_RUN_LOCK_KEYS: [number, number] = [199, 1];
 
-export const NUTRITION_IMPORT_BUSY_MESSAGE =
-  'A nutrition import is already running. Wait until it finishes before starting another.';
+export const REFERENCE_IMPORT_BUSY_MESSAGE =
+  'A reference-data import is already running. Wait until it finishes before starting another.';
 
 /**
  * Hold a session advisory lock for one import while its staging load runs.
  * A crash drops the connection and releases the lock, so the next bulk
  * import can tell an abandoned LOADING row from one that is still writing.
  */
-export async function withNutritionStagingLoadLock<T>(
+export async function withReferenceStagingLoadLock<T>(
   importId: string,
   work: () => Promise<T>,
 ): Promise<T> {
@@ -58,7 +58,7 @@ export async function withNutritionStagingLoadLock<T>(
  * Run work only when this import's staging-load lock is free.
  * Returns undefined when another process is still loading that import.
  */
-export async function tryWithNutritionStagingLoadLock<T>(
+export async function tryWithReferenceStagingLoadLock<T>(
   importId: string,
   work: () => Promise<T>,
 ): Promise<T | undefined> {
@@ -82,14 +82,14 @@ export async function tryWithNutritionStagingLoadLock<T>(
  * Hold the shared import-run lock for the whole run.
  * Fail immediately when another CLI or worker already holds it.
  */
-export async function withNutritionImportRunLock<T>(
+export async function withReferenceImportRunLock<T>(
   work: () => Promise<T>,
 ): Promise<T> {
   const client = await openLockClient();
   try {
     const locked = await tryLock(client, IMPORT_RUN_LOCK_KEYS);
     if (!locked) {
-      throw new NutritionIngestionError(NUTRITION_IMPORT_BUSY_MESSAGE);
+      throw new ReferenceImportError(REFERENCE_IMPORT_BUSY_MESSAGE);
     }
     try {
       return await work();
@@ -105,21 +105,21 @@ export async function withNutritionImportRunLock<T>(
  * Same shared lock as imports. When the caller already holds it, run the
  * work without opening a second session that would wait on itself.
  */
-export async function withNutritionImportRunLockHeld<T>(
+export async function withReferenceImportRunLockHeld<T>(
   alreadyHeld: boolean,
   work: () => Promise<T>,
 ): Promise<T> {
   if (alreadyHeld) {
     return work();
   }
-  return withNutritionImportRunLock(work);
+  return withReferenceImportRunLock(work);
 }
 
 /**
  * Run work only when the shared import-run lock is free.
  * Returns undefined when another CLI or worker is still importing.
  */
-export async function tryWithNutritionImportRunLock<T>(
+export async function tryWithReferenceImportRunLock<T>(
   work: () => Promise<T>,
 ): Promise<T | undefined> {
   const client = await openLockClient();
@@ -139,14 +139,14 @@ export async function tryWithNutritionImportRunLock<T>(
 }
 
 /** Two int4 keys for pg_advisory_lock. Exported for tests. */
-export function nutritionStagingLockKeys(importId: string): [number, number] {
+export function referenceStagingLockKeys(importId: string): [number, number] {
   const hex = importId.replaceAll('-', '').toLowerCase();
   const high = signedInt32(hex.slice(0, 8));
   const low = signedInt32(hex.slice(8, 16));
   return [high ^ low, STAGING_LOCK_NAMESPACE];
 }
 
-export function nutritionImportRunLockKeys(): [number, number] {
+export function referenceImportRunLockKeys(): [number, number] {
   return IMPORT_RUN_LOCK_KEYS;
 }
 
@@ -190,5 +190,5 @@ function signedInt32(hex: string): number {
 }
 
 function stagingLockKeys(importId: string): [number, number] {
-  return nutritionStagingLockKeys(importId);
+  return referenceStagingLockKeys(importId);
 }

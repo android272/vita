@@ -136,19 +136,19 @@ describe('USDA admin download and upload', () => {
   it('returns 403 for a household member on overview, download, upload, and prune', async () => {
     const server = app.getHttpServer();
     const overview = await request(server)
-      .get('/nutrition/imports/usda/overview')
+      .get('/reference-data/imports/usda/overview')
       .set('Cookie', memberCookie);
     expect(overview.status).toBe(403);
     expect(overview.body.message).toBe('Admin role is required.');
 
     const download = await request(server)
-      .post('/nutrition/imports/usda/download')
+      .post('/reference-data/imports/usda/download')
       .set('Cookie', memberCookie)
       .send({ datasets: ['foundation'] });
     expect(download.status).toBe(403);
 
     const prune = await request(server)
-      .post('/nutrition/imports/usda/prune')
+      .post('/reference-data/imports/usda/prune')
       .set('Cookie', memberCookie)
       .send({});
     expect(prune.status).toBe(403);
@@ -157,14 +157,14 @@ describe('USDA admin download and upload', () => {
   it('downloads selected datasets sequentially, purges staging, and records overview', async () => {
     const server = app.getHttpServer();
     const queued = await request(server)
-      .post('/nutrition/imports/usda/download')
+      .post('/reference-data/imports/usda/download')
       .set('Cookie', adminCookie)
       .send({ datasets: ['foundation', 'sr_legacy'] });
     expect(queued.status).toBe(202);
     expect(queued.body.jobs).toHaveLength(2);
 
     const overviewDuring = await request(server)
-      .get('/nutrition/imports/usda/overview')
+      .get('/reference-data/imports/usda/overview')
       .set('Cookie', adminCookie);
     expect(overviewDuring.status).toBe(200);
 
@@ -185,7 +185,7 @@ describe('USDA admin download and upload', () => {
     }
 
     const overview = await request(server)
-      .get('/nutrition/imports/usda/overview')
+      .get('/reference-data/imports/usda/overview')
       .set('Cookie', adminCookie);
     expect(overview.status).toBe(200);
     expect(overview.body.catalog.foodCount).toBeGreaterThan(0);
@@ -211,7 +211,7 @@ describe('USDA admin download and upload', () => {
     const server = app.getHttpServer();
     const slip = writeStoredZip({ '../escape.csv': 'nope' });
     const rejected = await request(server)
-      .post('/nutrition/imports/usda/upload')
+      .post('/reference-data/imports/usda/upload')
       .set('Cookie', adminCookie)
       .attach('file', slip, 'slip.zip');
     expect(rejected.status).toBe(400);
@@ -220,7 +220,7 @@ describe('USDA admin download and upload', () => {
     );
 
     const uploaded = await request(server)
-      .post('/nutrition/imports/usda/upload')
+      .post('/reference-data/imports/usda/upload')
       .set('Cookie', adminCookie)
       .attach('file', fixtureZip(), 'usda.zip')
       .field('datasetVersion', 'FoodData Central uploaded fixture');
@@ -266,7 +266,7 @@ async function waitForJob(
   const server = app.getHttpServer();
   for (let attempt = 0; attempt < 80; attempt += 1) {
     const response = await request(server)
-      .get(`/nutrition/imports/usda/jobs/${jobId}`)
+      .get(`/reference-data/imports/usda/jobs/${jobId}`)
       .set('Cookie', cookie);
     expect(response.status).toBe(200);
     const body = response.body as {

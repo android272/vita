@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { EventQueueService } from '../src/events/event-queue.service.js';
 import { JobsService } from '../src/jobs/jobs.service.js';
-import { UsdaImportQueueService } from '../src/jobs/usda-import-queue.service.js';
+import { ReferenceImportQueueService } from '../src/jobs/reference-import-queue.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
 const instanceModules = new Map<
@@ -116,7 +116,7 @@ describe('AppController (e2e)', () => {
       .useValue(jobsWithoutRedis)
       .overrideProvider(EventQueueService)
       .useValue(eventsWithoutRedis)
-      .overrideProvider(UsdaImportQueueService)
+      .overrideProvider(ReferenceImportQueueService)
       .useValue(usdaImportWithoutRedis)
       .compile();
 

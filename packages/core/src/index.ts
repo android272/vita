@@ -203,8 +203,8 @@ export type {
   NutritionDataSource,
   NutritionDataSourceStatus,
   NutritionDataSourcesResponse,
-  NutritionImportReport,
-  NutritionImportSummary,
+  ReferenceImportReport,
+  ReferenceImportSummary,
   CnfDatasetId,
   CnfNutritionOverview,
   UsdaDatasetId,
@@ -216,4 +216,4 @@ export type {
   LinkedFoodRebuildJobStatus,
   LinkedFoodSource,
 } from '@vita/types';
-export { parseNutritionImportReport } from './nutrition-import-response.js';
+export { parseReferenceImportReport } from './reference-import-response.js';

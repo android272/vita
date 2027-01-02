@@ -1,13 +1,18 @@
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { PlannedNutrient } from './catalog-plan.js';
 import type {
-  NutritionPrepareResult,
-  NutritionSourceAdapter,
-  NutritionSourceOptions,
-  NutritionSqlClient,
-  NutritionStreamHooks,
-} from './pipeline/nutrition-source-adapter.js';
+  CatalogTranslationPlan,
+  PlannedNutrient,
+} from './catalog-plan.js';
+import { BUILTIN_DATA_SOURCE_DESCRIPTORS } from '../reference-data/data-source.descriptors.js';
+import { NUTRITION_IMPORT_ENTITY_TYPES } from './nutrition-source-counts.js';
+import type {
+  ReferencePrepareResult,
+  ReferenceSourceAdapter,
+  ReferenceSourceOptions,
+  ReferenceSqlClient,
+  ReferenceStreamHooks,
+} from '../reference-data/pipeline/reference-source-adapter.js';
 import {
   discoverUsdaDatasetDirectories,
   prepareUsdaFiles,
@@ -34,7 +39,6 @@ import {
   countUsdaDirectoryRows,
   countUsdaStagingFoods,
   countUsdaStoredStagingRows,
-  finishUsdaNutrients,
   inspectUsdaDirectory,
   inspectUsdaStoredStaging,
   loadUsdaLookups,
@@ -44,22 +48,27 @@ import {
   validateUsdaStaging,
 } from './usda-stream.js';
 
-export interface UsdaSourceOptions extends NutritionSourceOptions {
+export interface UsdaSourceOptions extends ReferenceSourceOptions {
   includeBranded: boolean;
 }
 
 export function usdaSourceOptions(
-  options: NutritionSourceOptions = {},
+  options: ReferenceSourceOptions = {},
 ): UsdaSourceOptions {
   return { includeBranded: options.includeBranded === true };
 }
 
 /** USDA FoodData Central adapter. Staging stays in USDA's CSV columns. */
-export class UsdaSourceAdapter implements NutritionSourceAdapter {
-  readonly importSource = 'USDA_FDC' as const;
+export class UsdaSourceAdapter implements ReferenceSourceAdapter<CatalogTranslationPlan> {
+  readonly sourceCode = 'USDA_FDC' as const;
   readonly catalogSource = 'USDA_FDC' as const;
+  readonly sourceDescriptor = BUILTIN_DATA_SOURCE_DESCRIPTORS[0]!;
+  readonly domain = 'nutrition';
   readonly displayName = 'USDA';
+  readonly entityTypes = NUTRITION_IMPORT_ENTITY_TYPES;
+  readonly transformationVersion = 'usda-fdc-1';
   readonly importMode = 'relational' as const;
+  private nutrientPlans = new Map<string, PlannedNutrient>();
 
   discoverDirectories(path: string): Promise<string[]> {
     return discoverUsdaDatasetDirectories(path);
@@ -72,8 +81,8 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
   prepareFiles(
     directory: string,
     files: unknown,
-    options: NutritionSourceOptions,
-  ): NutritionPrepareResult {
+    options: ReferenceSourceOptions,
+  ): ReferencePrepareResult {
     const usdaFiles = asUsdaFiles(files);
     const { includeBranded } = usdaSourceOptions(options);
     try {
@@ -98,19 +107,19 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
   }
 
   insertStaging(
-    db: NutritionSqlClient,
+    db: ReferenceSqlClient,
     importId: string,
     rows: unknown,
   ): Promise<void> {
     return insertUsdaStaging(db, importId, asUsdaStagingRows(rows));
   }
 
-  deleteStaging(db: NutritionSqlClient, importId: string): Promise<number> {
+  deleteStaging(db: ReferenceSqlClient, importId: string): Promise<number> {
     return deleteUsdaStagingRows(db, importId);
   }
 
   async readStaging(
-    db: NutritionSqlClient,
+    db: ReferenceSqlClient,
     importId: string,
   ): Promise<UsdaStagingRows> {
     const [
@@ -141,7 +150,7 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
     };
   }
 
-  translate(staging: unknown, options: NutritionSourceOptions) {
+  translate(staging: unknown, options: ReferenceSourceOptions) {
     return buildUsdaTranslationPlan(asUsdaStagingRows(staging), {
       includeBranded: usdaSourceOptions(options).includeBranded,
     });
@@ -158,12 +167,12 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
   inspectPrepared(
     originalFiles: unknown,
     preparedFiles: unknown,
-    options: NutritionSourceOptions,
+    options: ReferenceSourceOptions,
   ) {
     return inspectUsdaPreparedFiles(originalFiles, preparedFiles, options);
   }
 
-  inspectTranslation(staging: unknown, options: NutritionSourceOptions) {
+  inspectTranslation(staging: unknown, options: ReferenceSourceOptions) {
     return inspectUsdaTranslation(asUsdaStagingRows(staging), options);
   }
 
@@ -173,8 +182,8 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
 
   async inspectDirectory(
     directory: string,
-    options: NutritionSourceOptions,
-  ): Promise<NutritionPrepareResult> {
+    options: ReferenceSourceOptions,
+  ): Promise<ReferencePrepareResult> {
     const { includeBranded } = usdaSourceOptions(options);
     try {
       const inspected = await inspectUsdaDirectory(directory, includeBranded);
@@ -197,11 +206,11 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
   }
 
   stageFromDirectory(
-    db: NutritionSqlClient,
+    db: ReferenceSqlClient,
     importId: string,
     directory: string,
-    options: NutritionSourceOptions,
-    hooks: NutritionStreamHooks,
+    options: ReferenceSourceOptions,
+    hooks: ReferenceStreamHooks,
   ) {
     return stageUsdaDirectory(
       db,
@@ -212,16 +221,17 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
     );
   }
 
-  loadLookups(db: NutritionSqlClient, importId: string) {
+  loadLookups(db: ReferenceSqlClient, importId: string) {
+    this.nutrientPlans = new Map();
     return loadUsdaLookups(db, importId);
   }
 
-  countStagingFoods(db: NutritionSqlClient, importId: string) {
+  countStagingGroups(db: ReferenceSqlClient, importId: string) {
     return countUsdaStagingFoods(db, importId);
   }
 
   readStagingGroup(
-    db: NutritionSqlClient,
+    db: ReferenceSqlClient,
     importId: string,
     offset: number,
     limit: number,
@@ -232,37 +242,36 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
   translateGroup(
     group: unknown,
     lookups: unknown,
-    options: NutritionSourceOptions,
-    nutrientPlans: Map<string, PlannedNutrient>,
+    options: ReferenceSourceOptions,
   ) {
-    return translateUsdaGroup(
+    const plan = translateUsdaGroup(
       group,
       lookups,
       usdaSourceOptions(options).includeBranded,
-      nutrientPlans,
+      this.nutrientPlans,
     );
+    return {
+      ...plan,
+      nutrients: [...this.nutrientPlans.values()],
+    };
   }
 
-  validateStaging(db: NutritionSqlClient, importId: string) {
+  validateStaging(db: ReferenceSqlClient, importId: string) {
     return validateUsdaStaging(db, importId);
-  }
-
-  finishNutrients(nutrientPlans: Map<string, PlannedNutrient>) {
-    return finishUsdaNutrients(nutrientPlans);
   }
 
   countDirectoryRows(directory: string) {
     return countUsdaDirectoryRows(directory);
   }
 
-  countStoredStagingRows(db: NutritionSqlClient, importId: string) {
+  countStoredStagingRows(db: ReferenceSqlClient, importId: string) {
     return countUsdaStoredStagingRows(db, importId);
   }
 
   inspectStoredStaging(
-    db: NutritionSqlClient,
+    db: ReferenceSqlClient,
     importId: string,
-    options: NutritionSourceOptions,
+    options: ReferenceSourceOptions,
   ) {
     return inspectUsdaStoredStaging(
       db,
@@ -273,7 +282,7 @@ export class UsdaSourceAdapter implements NutritionSourceAdapter {
 
   async listInputFiles(
     directory: string,
-    options: NutritionSourceOptions,
+    options: ReferenceSourceOptions,
   ): Promise<Array<{ name: string; path: string }>> {
     const { includeBranded } = usdaSourceOptions(options);
     const names = [

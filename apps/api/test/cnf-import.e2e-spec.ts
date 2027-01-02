@@ -6,7 +6,7 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { CnfBulkImportService } from '../src/nutrition/cnf/cnf-bulk-import.service.js';
 import { cnfFixtureFiles } from '../src/nutrition/cnf/cnf-fixture.js';
 import { createNutritionImportCore } from '../src/nutrition/create-nutrition-import-core.js';
-import { NutritionImportCoreService } from '../src/nutrition/pipeline/nutrition-import-core.service.js';
+import { ReferenceImportCoreService } from '../src/reference-data/pipeline/reference-import-core.service.js';
 import { UsdaBulkImportService } from '../src/nutrition/usda-bulk-import.service.js';
 import { NutritionIngestionService } from '../src/nutrition/nutrition-ingestion.service.js';
 import { writeStoredZip } from '../src/nutrition/usda-zip-write.js';
@@ -22,7 +22,7 @@ const USDA_SAMPLE = join(process.cwd(), 'src/nutrition/fixtures/usda-sample');
 
 describe('CNF nutrition import', () => {
   let prisma: PrismaService;
-  let core: NutritionImportCoreService;
+  let core: ReferenceImportCoreService;
   let cnf: CnfBulkImportService;
   let usda: UsdaBulkImportService;
   const temps: string[] = [];
@@ -122,7 +122,7 @@ describe('CNF nutrition import', () => {
         keepStaging: false,
       }),
     ).rejects.toThrow(/missing required column/);
-    const failed = await prisma.nutritionImport.findFirst({
+    const failed = await prisma.referenceImport.findFirst({
       where: { datasetVersion: 'Canadian Nutrient File fixture failed' },
     });
     expect(failed?.translationStatus).toBe('FAILED');
@@ -232,7 +232,7 @@ async function removeRows(prisma: PrismaService): Promise<void> {
       ],
     },
   });
-  await prisma.nutritionImport.deleteMany({
+  await prisma.referenceImport.deleteMany({
     where: {
       OR: [
         { datasetVersion: { startsWith: 'Canadian Nutrient File fixture' } },

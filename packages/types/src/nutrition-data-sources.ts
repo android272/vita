@@ -1,4 +1,4 @@
-import type { NutritionImportSource } from './nutrition-import.js';
+import type { NutritionImportSource } from './reference-import.js';
 
 /**
  * Imported nutrition sources listed on Data sources and About.

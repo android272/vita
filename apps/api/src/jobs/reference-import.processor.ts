@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Job } from 'bullmq';
-import type { NutritionBulkImportResult } from '../nutrition/pipeline/nutrition-import-core.service.js';
+import type { CnfBulkImportResult } from '../nutrition/cnf/cnf-bulk-import.service.js';
 import type { UsdaBulkImportResult } from '../nutrition/usda-bulk-import.service.js';
 import { UsdaBulkImportService } from '../nutrition/usda-bulk-import.service.js';
 import { UsdaAcquireService } from '../nutrition/usda-acquire.service.js';
@@ -12,16 +12,16 @@ import {
   CNF_IMPORT_JOB_NAME,
   USDA_ACQUIRE_JOB_NAME,
   USDA_IMPORT_JOB_NAME,
-  USDA_IMPORT_QUEUE_NAME,
+  REFERENCE_IMPORT_QUEUE_NAME,
   parseCnfAcquireJobData,
   parseCnfImportJobData,
   parseUsdaAcquireJobData,
   parseUsdaImportJobData,
   type UsdaQueueJobData,
-} from './usda-import-job.js';
+} from './reference-import-job.js';
 
 @Injectable()
-export class UsdaImportProcessor {
+export class ReferenceImportProcessor {
   constructor(
     private readonly authorizer: NutritionImportAuthorizer,
     private readonly imports: UsdaBulkImportService,
@@ -31,11 +31,8 @@ export class UsdaImportProcessor {
   ) {}
 
   async process(
-    job: Job<
-      UsdaQueueJobData,
-      UsdaBulkImportResult | NutritionBulkImportResult
-    >,
-  ): Promise<UsdaBulkImportResult | NutritionBulkImportResult> {
+    job: Job<UsdaQueueJobData, UsdaBulkImportResult | CnfBulkImportResult>,
+  ): Promise<UsdaBulkImportResult | CnfBulkImportResult> {
     if (job.name === USDA_IMPORT_JOB_NAME) {
       const data = parseUsdaImportJobData(job.data);
       await this.authorizer.assertCanImport(
@@ -148,7 +145,7 @@ export class UsdaImportProcessor {
       );
     }
     throw new Error(
-      `Unknown job "${job.name}" on the ${USDA_IMPORT_QUEUE_NAME} queue.`,
+      `Unknown job "${job.name}" on the ${REFERENCE_IMPORT_QUEUE_NAME} queue.`,
     );
   }
 }

@@ -4,22 +4,23 @@ import {
   NutritionImportRunError,
   NutritionIngestionError,
 } from './nutrition-ingestion.error.js';
-import { NutritionImportReportBuilder } from './pipeline/nutrition-import-report.js';
+import { ReferenceImportReportBuilder } from '../reference-data/pipeline/reference-import-report.js';
 import { createNutritionImportCore } from './create-nutrition-import-core.js';
 import {
-  NutritionImportCoreService,
-  NutritionImportNotFoundError,
-  type NutritionAcquireDurations,
-  type NutritionDatasetImportResult,
-  type NutritionImportProgress,
-} from './pipeline/nutrition-import-core.service.js';
+  ReferenceImportCoreService,
+  ReferenceImportNotFoundError,
+  type ReferenceAcquireDurations,
+  type ReferenceDatasetImportResult,
+  type ReferenceImportProgress,
+} from '../reference-data/pipeline/reference-import-core.service.js';
 import {
   NutritionIngestionService,
   readNutritionImportId,
   readUsdaDatasetVersion,
-  type NutritionImportRecord,
+  type ReferenceImportRecord,
 } from './nutrition-ingestion.service.js';
 import { discoverUsdaDatasetDirectories } from './usda-files.js';
+import { nutritionCountsFrom } from './nutrition-source-counts.js';
 import { readUsdaImportRoot, resolveUsdaImportDirectory } from './usda-path.js';
 
 export interface UsdaBulkImportRequest {
@@ -43,13 +44,13 @@ export interface UsdaBulkImportRequest {
    * Used by admin download and zip upload. USDA_IMPORT_ROOT is not required.
    */
   managedRoot?: string;
-  acquireDurations?: NutritionAcquireDurations;
+  acquireDurations?: ReferenceAcquireDurations;
   acquireDatasetId?: string;
 }
 
-export type UsdaImportPhase = NutritionImportProgress['phase'];
+export type UsdaImportPhase = ReferenceImportProgress['phase'];
 
-export type UsdaImportProgress = NutritionImportProgress;
+export type UsdaImportProgress = ReferenceImportProgress;
 
 export interface UsdaDatasetImportResult {
   directory: string;
@@ -63,7 +64,7 @@ export interface UsdaDatasetImportResult {
   includeBranded: boolean;
   keepStaging: boolean;
   skippedBrandedFoods: number;
-  report: NutritionDatasetImportResult['report'];
+  report: ReferenceDatasetImportResult['report'];
 }
 
 export interface UsdaSkippedDataset {
@@ -93,7 +94,7 @@ export interface UsdaPruneResult {
   purgedRowCount: number;
 }
 
-export { NutritionImportNotFoundError };
+export { ReferenceImportNotFoundError };
 
 interface ImportHooks {
   onProgress?: (progress: UsdaImportProgress) => void | Promise<void>;
@@ -107,12 +108,12 @@ interface ImportHooks {
 @Injectable()
 export class UsdaBulkImportService {
   private readonly logger = new Logger(UsdaBulkImportService.name);
-  private readonly core: NutritionImportCoreService;
+  private readonly core: ReferenceImportCoreService;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly ingestion: NutritionIngestionService,
-    core?: NutritionImportCoreService,
+    core?: ReferenceImportCoreService,
   ) {
     this.core = core ?? createNutritionImportCore(prisma);
   }
@@ -168,9 +169,7 @@ export class UsdaBulkImportService {
         directory: dataset.directory,
         importId: dataset.importId,
         datasetVersion: dataset.datasetVersion,
-        foodCount: dataset.foodCount,
-        nutrientCount: dataset.nutrientCount,
-        portionCount: dataset.portionCount,
+        ...nutritionCountsFrom(dataset),
         stagingPurgedAt: dataset.stagingPurgedAt,
         stagingRowCount: dataset.stagingRowCount,
         includeBranded,
@@ -232,9 +231,7 @@ export class UsdaBulkImportService {
         directory: dataset.directory,
         importId: dataset.importId,
         datasetVersion: dataset.datasetVersion,
-        foodCount: dataset.foodCount,
-        nutrientCount: dataset.nutrientCount,
-        portionCount: dataset.portionCount,
+        ...nutritionCountsFrom(dataset),
         stagingPurgedAt: dataset.stagingPurgedAt,
         stagingRowCount: dataset.stagingRowCount,
         includeBranded: false,
@@ -246,13 +243,13 @@ export class UsdaBulkImportService {
     };
   }
 
-  async listImports(limit = 10): Promise<NutritionImportRecord[]> {
+  async listImports(limit = 10): Promise<ReferenceImportRecord[]> {
     const take = Math.min(Math.max(limit, 1), 50);
-    const rows = await this.prisma.nutritionImport.findMany({
+    const rows = await this.prisma.referenceImport.findMany({
       orderBy: { loadedAt: 'desc' },
       take,
     });
-    const records: NutritionImportRecord[] = [];
+    const records: ReferenceImportRecord[] = [];
     for (const row of rows) {
       records.push(await this.core.getImport(row.id));
     }
@@ -266,8 +263,8 @@ export class UsdaBulkImportService {
     nutrientCount: number;
     portionCount: number;
   }> {
-    const latest = await this.prisma.nutritionImport.findFirst({
-      where: { source: 'USDA_FDC', translationStatus: 'SUCCEEDED' },
+    const latest = await this.prisma.referenceImport.findFirst({
+      where: { sourceCode: 'USDA_FDC', translationStatus: 'SUCCEEDED' },
       orderBy: { translatedAt: 'desc' },
     });
     const foodCount = await this.prisma.food.count({
@@ -289,12 +286,12 @@ export class UsdaBulkImportService {
     };
   }
 
-  async retainedStaging(): Promise<NutritionImportRecord[]> {
-    const rows = await this.prisma.nutritionImport.findMany({
-      where: { source: 'USDA_FDC', stagingPurgedAt: null },
+  async retainedStaging(): Promise<ReferenceImportRecord[]> {
+    const rows = await this.prisma.referenceImport.findMany({
+      where: { sourceCode: 'USDA_FDC', stagingPurgedAt: null },
       orderBy: { loadedAt: 'desc' },
     });
-    const records: NutritionImportRecord[] = [];
+    const records: ReferenceImportRecord[] = [];
     for (const row of rows) {
       records.push(await this.ingestion.getUsdaImport(row.id));
     }
@@ -326,7 +323,7 @@ export class UsdaBulkImportService {
       });
       return;
     }
-    const builder = new NutritionImportReportBuilder();
+    const builder = new ReferenceImportReportBuilder();
     builder.setAcquireDurations({
       downloadingMs: input.downloadingMs,
       extractingMs: input.extractingMs,
@@ -338,9 +335,20 @@ export class UsdaBulkImportService {
       input.error instanceof Error
         ? input.error.message
         : 'USDA import failed.';
-    await this.prisma.nutritionImport.create({
+    await this.prisma.referenceImport.create({
       data: {
-        source: 'USDA_FDC',
+        sourceCode: 'USDA_FDC',
+        domain: 'nutrition',
+        transformationVersion: 'usda-fdc-1',
+        licenseSnapshot: {
+          licenseName: 'Public domain (CC0)',
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText:
+            'USDA FoodData Central is in the public domain (CC0).',
+          redistributionPolicy: 'public_domain',
+        },
         datasetVersion: readUsdaDatasetVersion(input.datasetVersion),
         loadedAt: new Date(),
         translationStatus: 'FAILED',
@@ -355,10 +363,13 @@ export class UsdaBulkImportService {
   }
 
   async resumeAcquireDatasetId(importId: string): Promise<string | null> {
-    return this.core.resumeAcquireDatasetId(importId);
+    const datasetId = await this.core.resumeAcquireDatasetId(importId);
+    return datasetId === 'foundation' || datasetId === 'sr_legacy'
+      ? datasetId
+      : null;
   }
 
-  async getImport(importId: string): Promise<NutritionImportRecord> {
+  async getImport(importId: string): Promise<ReferenceImportRecord> {
     try {
       return await this.core.getImport(importId);
     } catch (error: unknown) {
@@ -366,7 +377,7 @@ export class UsdaBulkImportService {
         error instanceof NutritionIngestionError &&
         error.message.endsWith('was not found.')
       ) {
-        throw new NutritionImportNotFoundError(readNutritionImportId(importId));
+        throw new ReferenceImportNotFoundError(readNutritionImportId(importId));
       }
       throw error;
     }

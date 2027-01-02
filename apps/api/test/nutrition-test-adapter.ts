@@ -3,16 +3,16 @@ import { join } from 'node:path';
 import type { CatalogTranslationPlan } from '../src/nutrition/catalog-plan.js';
 import { NutritionIngestionError } from '../src/nutrition/nutrition-ingestion.error.js';
 import type {
-  NutritionPrepareResult,
-  NutritionSourceAdapter,
-  NutritionSourceOptions,
-  NutritionSqlClient,
-} from '../src/nutrition/pipeline/nutrition-source-adapter.js';
+  ReferencePrepareResult,
+  ReferenceSourceAdapter,
+  ReferenceSourceOptions,
+  ReferenceSqlClient,
+} from '../src/reference-data/pipeline/reference-source-adapter.js';
 import {
   emptyInspection,
-  emptySourceCounts,
   sampleFromSourceId,
-} from '../src/nutrition/pipeline/nutrition-import-report.js';
+} from '../src/reference-data/pipeline/reference-import-report.js';
+import { emptyNutritionSourceCounts } from '../src/nutrition/nutrition-source-counts.js';
 
 export const TEST_ADAPTER_SOURCE = 'OPEN_FOOD_FACTS' as const;
 export const TEST_STAGING_TABLE = 'NutritionTestStaging';
@@ -40,10 +40,27 @@ interface TestStagingRow {
  * Test-only adapter. It is not registered in production.
  * Staging lives in NutritionTestStaging, created by the database tests.
  */
-export class NutritionTestAdapter implements NutritionSourceAdapter {
-  readonly importSource = TEST_ADAPTER_SOURCE;
+export class NutritionTestAdapter implements ReferenceSourceAdapter {
+  readonly sourceCode = TEST_ADAPTER_SOURCE;
   readonly catalogSource = TEST_ADAPTER_SOURCE;
+  readonly sourceDescriptor = {
+    code: TEST_ADAPTER_SOURCE,
+    domain: 'nutrition',
+    displayName: 'Test CNF',
+    attributionText: 'Test CNF',
+    redistributionPolicy: 'unknown' as const,
+    defaultPriority: 30,
+  };
+  readonly domain = 'nutrition';
   readonly displayName = 'Test CNF';
+  readonly entityTypes = [
+    'foods',
+    'nutrientDefinitions',
+    'foodNutrients',
+    'portions',
+    'referenceData',
+  ];
+  readonly transformationVersion = 'test-1';
 
   async discoverDirectories(path: string): Promise<string[]> {
     const entries = await readdir(path);
@@ -62,8 +79,8 @@ export class NutritionTestAdapter implements NutritionSourceAdapter {
   prepareFiles(
     _directory: string,
     files: unknown,
-    _options: NutritionSourceOptions,
-  ): NutritionPrepareResult {
+    _options: ReferenceSourceOptions,
+  ): ReferencePrepareResult {
     return { files };
   }
 
@@ -98,7 +115,7 @@ export class NutritionTestAdapter implements NutritionSourceAdapter {
   }
 
   async insertStaging(
-    db: NutritionSqlClient,
+    db: ReferenceSqlClient,
     importId: string,
     rows: unknown,
   ): Promise<void> {
@@ -117,7 +134,7 @@ export class NutritionTestAdapter implements NutritionSourceAdapter {
   }
 
   async deleteStaging(
-    db: NutritionSqlClient,
+    db: ReferenceSqlClient,
     importId: string,
   ): Promise<number> {
     return db.$executeRaw`
@@ -127,7 +144,7 @@ export class NutritionTestAdapter implements NutritionSourceAdapter {
   }
 
   async readStaging(
-    db: NutritionSqlClient,
+    db: ReferenceSqlClient,
     importId: string,
   ): Promise<TestStagingRow[]> {
     return db.$queryRaw<TestStagingRow[]>`
@@ -140,7 +157,7 @@ export class NutritionTestAdapter implements NutritionSourceAdapter {
 
   translate(
     staging: unknown,
-    _options: NutritionSourceOptions,
+    _options: ReferenceSourceOptions,
   ): CatalogTranslationPlan {
     if (!Array.isArray(staging)) {
       throw new NutritionIngestionError('Test CNF staging rows are missing.');
@@ -184,7 +201,7 @@ export class NutritionTestAdapter implements NutritionSourceAdapter {
   }
 
   countSourceRows(files: unknown) {
-    const counts = emptySourceCounts();
+    const counts = emptyNutritionSourceCounts();
     const parsed = this.parseFiles(files);
     counts.foods = parsed.foods.length;
     counts.nutrientDefinitions = parsed.foods.length === 0 ? 0 : 1;
@@ -194,7 +211,7 @@ export class NutritionTestAdapter implements NutritionSourceAdapter {
   }
 
   countStagingRows(rows: unknown) {
-    const counts = emptySourceCounts();
+    const counts = emptyNutritionSourceCounts();
     if (!Array.isArray(rows)) {
       return counts;
     }
@@ -231,12 +248,12 @@ export class NutritionTestAdapter implements NutritionSourceAdapter {
 }
 
 export async function ensureTestStagingTable(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
 ): Promise<void> {
   await db.$executeRaw`
     CREATE TABLE IF NOT EXISTS "NutritionTestStaging" (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      "importId" uuid NOT NULL REFERENCES "NutritionImport"(id) ON DELETE CASCADE,
+      "importId" uuid NOT NULL,
       "sourceId" text NOT NULL,
       name text NOT NULL,
       amount text NOT NULL,
@@ -246,13 +263,13 @@ export async function ensureTestStagingTable(
 }
 
 export async function dropTestStagingTable(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
 ): Promise<void> {
   await db.$executeRaw`DROP TABLE IF EXISTS "NutritionTestStaging"`;
 }
 
 export async function testStagingCount(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
 ): Promise<number> {
   const rows = await db.$queryRaw<{ count: bigint }[]>`

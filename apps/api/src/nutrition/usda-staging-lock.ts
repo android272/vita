@@ -1,5 +1,5 @@
 export {
-  nutritionStagingLockKeys as usdaStagingLockKeys,
-  tryWithNutritionStagingLoadLock as tryWithUsdaStagingLoadLock,
-  withNutritionStagingLoadLock as withUsdaStagingLoadLock,
-} from './pipeline/nutrition-import-lock.js';
+  referenceStagingLockKeys as usdaStagingLockKeys,
+  tryWithReferenceStagingLoadLock as tryWithUsdaStagingLoadLock,
+  withReferenceStagingLoadLock as withUsdaStagingLoadLock,
+} from '../reference-data/pipeline/reference-import-lock.js';

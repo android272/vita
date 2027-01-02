@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PasswordHasher } from '../src/auth/password-hasher.js';
 import { QUEUE_PREFIX } from '../src/jobs/example-job.js';
-import { UsdaImportJobModule } from '../src/jobs/usda-import-job.module.js';
-import { UsdaImportQueueService } from '../src/jobs/usda-import-queue.service.js';
-import { USDA_IMPORT_QUEUE_NAME } from '../src/jobs/usda-import-job.js';
+import { ReferenceImportJobModule } from '../src/jobs/reference-import-job.module.js';
+import { ReferenceImportQueueService } from '../src/jobs/reference-import-queue.service.js';
+import { REFERENCE_IMPORT_QUEUE_NAME } from '../src/jobs/reference-import-job.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HouseholdRepository } from '../src/repository/household.repository.js';
 import { UserRepository } from '../src/repository/user.repository.js';
@@ -44,7 +44,7 @@ const SOURCE_IDS = ['10', '12'];
 describe('CNF import job', () => {
   let prisma: PrismaService;
   let moduleRef: TestingModule;
-  let queue: UsdaImportQueueService;
+  let queue: ReferenceImportQueueService;
   let adminId = '';
   let memberId = '';
   let householdId = '';
@@ -74,12 +74,12 @@ describe('CNF import job', () => {
     await prisma.food.deleteMany({
       where: { source: 'CNF', sourceId: { in: SOURCE_IDS } },
     });
-    await prisma.nutritionImport.deleteMany({
+    await prisma.referenceImport.deleteMany({
       where: { datasetVersion: { startsWith: VERSION } },
     });
 
     moduleRef = await Test.createTestingModule({
-      imports: [UsdaImportJobModule],
+      imports: [ReferenceImportJobModule],
     })
       .overrideProvider(CNF_DOWNLOAD_FETCHER)
       .useValue(
@@ -89,7 +89,7 @@ describe('CNF import job', () => {
       )
       .compile();
     await moduleRef.init();
-    queue = moduleRef.get(UsdaImportQueueService);
+    queue = moduleRef.get(ReferenceImportQueueService);
 
     const users = new UserRepository(prisma);
     const households = new HouseholdRepository(prisma);
@@ -135,7 +135,7 @@ describe('CNF import job', () => {
       await prisma.food.deleteMany({
         where: { source: 'CNF', sourceId: { in: SOURCE_IDS } },
       });
-      await prisma.nutritionImport.deleteMany({
+      await prisma.referenceImport.deleteMany({
         where: { datasetVersion: { startsWith: VERSION } },
       });
       const userIds = [adminId, memberId].filter((id) => id !== '');
@@ -155,6 +155,8 @@ describe('CNF import job', () => {
   it('downloads the fixture, imports it, and deletes the temp directory', async () => {
     const workDir = await createUsdaTempDir();
     const jobId = await queue.enqueueCnfAcquire({
+      sourceCode: 'CNF',
+      domain: 'nutrition',
       source: 'download',
       datasetId: 'cnf_2026',
       datasetVersion: VERSION,
@@ -186,6 +188,8 @@ describe('CNF import job', () => {
     const zipPath = join(workDir, 'upload.zip');
     await writeFile(zipPath, writeStoredZip({ 'notes.txt': 'nope' }));
     const failedJob = await queue.enqueueCnfAcquire({
+      sourceCode: 'CNF',
+      domain: 'nutrition',
       source: 'upload',
       datasetId: 'upload',
       datasetVersion: `${VERSION} failed`,
@@ -203,6 +207,8 @@ describe('CNF import job', () => {
     await expect(access(workDir)).rejects.toThrow();
 
     const memberJob = await queue.enqueueCnf({
+      sourceCode: 'CNF',
+      domain: 'nutrition',
       path: fixtureZip,
       datasetVersion: `${VERSION} member`,
       keepStaging: false,
@@ -216,7 +222,7 @@ describe('CNF import job', () => {
 
   it('fails when an admin is demoted before the worker runs', async () => {
     const settings = readRedisConnection();
-    const control = new Queue(USDA_IMPORT_QUEUE_NAME, {
+    const control = new Queue(REFERENCE_IMPORT_QUEUE_NAME, {
       connection: toQueueConnection(settings, {
         connectionName: 'vita-cnf-job-pause',
       }),
@@ -226,6 +232,8 @@ describe('CNF import job', () => {
     const workDir = await createUsdaTempDir();
     try {
       const jobId = await queue.enqueueCnfAcquire({
+        sourceCode: 'CNF',
+        domain: 'nutrition',
         source: 'download',
         datasetId: 'cnf_2026',
         datasetVersion: `${VERSION} demoted`,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   NUTRITION_IMPORT_SOURCES,
   isNutritionImportSource,
-} from './nutrition-import.js';
+} from './reference-import.js';
 
 describe('NutritionImportSource', () => {
   it('accepts USDA, CNF, and Open Food Facts', () => {

@@ -1,9 +1,9 @@
 import {
-  NUTRITION_STREAM_BATCH_BYTES,
-  NUTRITION_STREAM_BATCH_ROWS,
-} from './nutrition-stream-limits.js';
+  REFERENCE_STREAM_BATCH_BYTES,
+  REFERENCE_STREAM_BATCH_ROWS,
+} from './reference-stream-limits.js';
 
-export interface NutritionBatchLimits {
+export interface ReferenceBatchLimits {
   maxRows?: number;
   maxBytes?: number;
 }
@@ -13,13 +13,13 @@ export interface NutritionBatchLimits {
  * The next record is read only after the caller finishes the previous batch,
  * so a slow writer applies backpressure to the reader.
  */
-export async function* batchNutritionRecords<T>(
+export async function* batchReferenceRecords<T>(
   records: AsyncIterable<T>,
   sizeOf: (record: T) => number,
-  limits: NutritionBatchLimits = {},
+  limits: ReferenceBatchLimits = {},
 ): AsyncGenerator<T[]> {
-  const maxRows = limits.maxRows ?? NUTRITION_STREAM_BATCH_ROWS;
-  const maxBytes = limits.maxBytes ?? NUTRITION_STREAM_BATCH_BYTES;
+  const maxRows = limits.maxRows ?? REFERENCE_STREAM_BATCH_ROWS;
+  const maxBytes = limits.maxBytes ?? REFERENCE_STREAM_BATCH_BYTES;
   let batch: T[] = [];
   let bytes = 0;
   for await (const record of records) {

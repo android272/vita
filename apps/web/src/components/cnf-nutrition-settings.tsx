@@ -3,8 +3,8 @@
 import {
   isAbortError,
   type CnfNutritionOverview,
-  type NutritionImportReport,
-  type NutritionImportSummary,
+  type ReferenceImportReport,
+  type ReferenceImportSummary,
 } from '@vita/core';
 import {
   Button,
@@ -385,7 +385,7 @@ function ImportHistoryItem({
   expanded,
   onToggle,
 }: {
-  row: NutritionImportSummary;
+  row: ReferenceImportSummary;
   expanded: boolean;
   onToggle: () => void;
 }): ReactElement {
@@ -403,8 +403,9 @@ function ImportHistoryItem({
         </span>
       </button>
       <p>
-        {row.foodCount ?? 0} foods, {row.nutrientCount ?? 0} nutrients,{' '}
-        {row.portionCount ?? 0} portions
+        {row.entityCounts?.foods ?? row.totalImportedCount ?? 0} foods,{' '}
+        {row.entityCounts?.nutrientDefinitions ?? 0} nutrients,{' '}
+        {row.entityCounts?.portions ?? 0} portions
       </p>
       {row.errorMessage === null ? null : (
         <p className="text-danger">{row.errorMessage}</p>
@@ -417,7 +418,7 @@ function ImportHistoryItem({
 function ImportReportDetails({
   report,
 }: {
-  report: NutritionImportReport | null;
+  report: ReferenceImportReport | null;
 }): ReactElement {
   if (report === null) {
     return <p className="mt-3 text-muted">No report available</p>;

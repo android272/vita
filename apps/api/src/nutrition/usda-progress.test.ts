@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseUsdaImportProgress } from '../jobs/usda-import-job.js';
+import { parseUsdaImportProgress } from '../jobs/reference-import-job.js';
 import {
   acquirePhaseProgress,
   containsInternalUsdaDetail,

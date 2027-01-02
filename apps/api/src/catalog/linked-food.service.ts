@@ -5,9 +5,9 @@ import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { InstanceSettingRepository } from '../repository/instance-setting.repository.js';
 import {
-  tryWithNutritionImportRunLock,
-  withNutritionImportRunLockHeld,
-} from '../nutrition/pipeline/nutrition-import-lock.js';
+  tryWithReferenceImportRunLock,
+  withReferenceImportRunLockHeld,
+} from '../reference-data/pipeline/reference-import-lock.js';
 import {
   combineLinkedFoodProfile,
   DEFAULT_LINKED_FOOD_SOURCE_PRIORITY,
@@ -190,7 +190,7 @@ export class LinkedFoodService {
     options: { lockAlreadyHeld?: boolean; coalesceIfBusy?: boolean } = {},
   ): Promise<LinkedFoodRebuildResult> {
     if (options.coalesceIfBusy === true && options.lockAlreadyHeld !== true) {
-      const ran = await tryWithNutritionImportRunLock(() =>
+      const ran = await tryWithReferenceImportRunLock(() =>
         this.rebuildUnlocked(linkedFoodId, actor),
       );
       if (ran === undefined) {
@@ -578,7 +578,7 @@ export class LinkedFoodService {
     work: () => Promise<T>,
   ): Promise<T> {
     try {
-      return await withNutritionImportRunLockHeld(alreadyHeld, work);
+      return await withReferenceImportRunLockHeld(alreadyHeld, work);
     } catch (error: unknown) {
       if (error instanceof Error && error.message.includes('already running')) {
         throw new LinkedFoodBusyError();

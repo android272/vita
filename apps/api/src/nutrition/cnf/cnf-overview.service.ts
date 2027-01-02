@@ -3,10 +3,10 @@ import {
   CNF_ACQUIRE_JOB_NAME,
   type CnfAcquireJobData,
   type UsdaAcquireProgress,
-} from '../../jobs/usda-import-job.js';
-import type { UsdaListedJob } from '../../jobs/usda-import-queue.service.js';
-import { UsdaImportQueueService } from '../../jobs/usda-import-queue.service.js';
-import type { NutritionImportRecord } from '../pipeline/nutrition-import-core.service.js';
+} from '../../jobs/reference-import-job.js';
+import type { UsdaListedJob } from '../../jobs/reference-import-queue.service.js';
+import { ReferenceImportQueueService } from '../../jobs/reference-import-queue.service.js';
+import type { ReferenceImportRecord } from '../../reference-data/pipeline/reference-import-core.service.js';
 import { clampProgressPercent, progressForUiStatus } from '../usda-progress.js';
 import { CnfBulkImportService } from './cnf-bulk-import.service.js';
 import {
@@ -65,8 +65,8 @@ export interface CnfNutritionOverview {
     nutrientCount: number;
     portionCount: number;
   };
-  history: NutritionImportRecord[];
-  retainedStaging: NutritionImportRecord[];
+  history: ReferenceImportRecord[];
+  retainedStaging: ReferenceImportRecord[];
   datasets: CnfOverviewDataset[];
   batch: CnfActiveBatch | null;
   queueBusy: boolean;
@@ -76,7 +76,7 @@ export interface CnfNutritionOverview {
 export class CnfOverviewService {
   constructor(
     private readonly imports: CnfBulkImportService,
-    private readonly queue: UsdaImportQueueService,
+    private readonly queue: ReferenceImportQueueService,
   ) {}
 
   async overview(): Promise<CnfNutritionOverview> {

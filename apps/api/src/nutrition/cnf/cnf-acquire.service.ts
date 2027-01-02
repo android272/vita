@@ -2,10 +2,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NutritionIngestionError } from '../nutrition-ingestion.error.js';
-import type {
-  NutritionBulkImportResult,
-  NutritionImportProgress,
-} from '../pipeline/nutrition-import-core.service.js';
+import type { ReferenceImportProgress } from '../../reference-data/pipeline/reference-import-core.service.js';
+import type { CnfBulkImportResult } from './cnf-bulk-import.service.js';
 import { createUsdaTempDir, removeUsdaTempDir } from '../usda-temp.js';
 import { CnfBulkImportService } from './cnf-bulk-import.service.js';
 import { officialCnfDataset, type CnfDatasetId } from './cnf-datasets.js';
@@ -75,7 +73,7 @@ export class CnfAcquireService {
   async acquire(
     request: CnfAcquireRequest,
     hooks: AcquireHooks = {},
-  ): Promise<NutritionBulkImportResult> {
+  ): Promise<CnfBulkImportResult> {
     const workDir = request.workDir;
     let lastProgress = acquireProgress({
       phase: request.source === 'download' ? 'downloading' : 'extracting',
@@ -266,7 +264,7 @@ function requireUploadZip(zipPath: string | null): string {
 
 function fromImportProgress(
   datasetId: string,
-  progress: NutritionImportProgress,
+  progress: ReferenceImportProgress,
 ): CnfAcquireProgress {
   const completed = progress.phase === 'complete';
   return {

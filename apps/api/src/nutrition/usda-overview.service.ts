@@ -3,12 +3,12 @@ import {
   USDA_ACQUIRE_JOB_NAME,
   type UsdaAcquireJobData,
   type UsdaAcquireProgress,
-} from '../jobs/usda-import-job.js';
-import type { UsdaListedJob } from '../jobs/usda-import-queue.service.js';
-import { UsdaImportQueueService } from '../jobs/usda-import-queue.service.js';
-import type { NutritionImportRecord } from './nutrition-ingestion.service.js';
+} from '../jobs/reference-import-job.js';
+import type { UsdaListedJob } from '../jobs/reference-import-queue.service.js';
+import { ReferenceImportQueueService } from '../jobs/reference-import-queue.service.js';
+import type { ReferenceImportRecord } from './nutrition-ingestion.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
-import { NutritionImportCoreService } from './pipeline/nutrition-import-core.service.js';
+import { ReferenceImportCoreService } from '../reference-data/pipeline/reference-import-core.service.js';
 import {
   USDA_OFFICIAL_DATASETS,
   officialUsdaDataset,
@@ -69,8 +69,8 @@ export interface UsdaNutritionOverview {
     nutrientCount: number;
     portionCount: number;
   };
-  history: NutritionImportRecord[];
-  retainedStaging: NutritionImportRecord[];
+  history: ReferenceImportRecord[];
+  retainedStaging: ReferenceImportRecord[];
   datasets: UsdaOverviewDataset[];
   batch: UsdaActiveBatch | null;
 }
@@ -79,8 +79,8 @@ export interface UsdaNutritionOverview {
 export class UsdaOverviewService {
   constructor(
     private readonly imports: UsdaBulkImportService,
-    private readonly queue: UsdaImportQueueService,
-    private readonly core: NutritionImportCoreService,
+    private readonly queue: ReferenceImportQueueService,
+    private readonly core: ReferenceImportCoreService,
   ) {}
 
   async overview(): Promise<UsdaNutritionOverview> {

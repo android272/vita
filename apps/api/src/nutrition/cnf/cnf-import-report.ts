@@ -2,12 +2,12 @@ import { parseCsv } from '../csv.js';
 import { normalizeNutrientAmount } from '../decimal.js';
 import {
   emptyInspection,
-  emptySourceCounts,
   sampleFromSourceId,
-  type NutritionAdapterFailure,
-  type NutritionAdapterInspection,
-} from '../pipeline/nutrition-import-report.js';
-import type { NutritionImportEntityType } from '@vita/types';
+  type ReferenceAdapterFailure,
+  type ReferenceAdapterInspection,
+} from '../../reference-data/pipeline/reference-import-report.js';
+import { emptyNutritionSourceCounts } from '../nutrition-source-counts.js';
+import type { ReferenceImportEntityType } from '@vita/types';
 import { cnfVolumeForMeasure } from './cnf-plan.js';
 import { canonicalNutrientForCnf } from './cnf-nutrient-map.js';
 import type { CnfStagingRows } from './cnf-layout.js';
@@ -18,8 +18,8 @@ const YIELD_MEASURE = '9';
 
 export function countCnfSourceRows(
   files: unknown,
-): Record<NutritionImportEntityType, number> {
-  const counts = emptySourceCounts();
+): Record<ReferenceImportEntityType, number> {
+  const counts = emptyNutritionSourceCounts();
   const record = asFileMap(files);
   if (record === null) {
     return counts;
@@ -37,7 +37,7 @@ export function countCnfSourceRows(
 
 export function countCnfStagingRows(
   rows: CnfStagingRows,
-): Record<NutritionImportEntityType, number> {
+): Record<ReferenceImportEntityType, number> {
   return {
     foods: rows.foods.length,
     nutrientDefinitions: rows.nutrients.length,
@@ -50,13 +50,13 @@ export function countCnfStagingRows(
   };
 }
 
-export function inspectCnfPreparedFiles(): NutritionAdapterInspection {
+export function inspectCnfPreparedFiles(): ReferenceAdapterInspection {
   return emptyInspection();
 }
 
 export function inspectCnfTranslation(
   staging: CnfStagingRows,
-): NutritionAdapterInspection {
+): ReferenceAdapterInspection {
   const inspection = emptyInspection();
   const foods = new Map(staging.foods.map((row) => [row.foodCode, row]));
   const groups = new Set(staging.foodGroups.map((row) => row.foodGroupCode));
@@ -241,7 +241,7 @@ export function inspectCnfTranslation(
     }
   }
 
-  inspection.unmappedNutrients = [...unmapped.entries()].map(
+  inspection.unmappedCodes = [...unmapped.entries()].map(
     ([sourceCode, count]) => ({ sourceCode, count }),
   );
   return inspection;
@@ -249,7 +249,7 @@ export function inspectCnfTranslation(
 
 export function classifyCnfFailure(
   error: unknown,
-): NutritionAdapterFailure | null {
+): ReferenceAdapterFailure | null {
   const message = error instanceof Error ? error.message : '';
   if (message === '') {
     return null;
@@ -279,7 +279,7 @@ export function classifyCnfFailure(
 }
 
 function addSkip(
-  inspection: NutritionAdapterInspection,
+  inspection: ReferenceAdapterInspection,
   entityType: 'foods' | 'foodNutrients' | 'portions',
   reason: string,
   sourceId: string,
@@ -291,7 +291,7 @@ function addSkip(
 }
 
 function addRejected(
-  inspection: NutritionAdapterInspection,
+  inspection: ReferenceAdapterInspection,
   entityType: 'foods' | 'foodNutrients' | 'portions',
   reason: string,
   sourceId: string,
@@ -303,7 +303,7 @@ function addRejected(
 }
 
 function addGroup(
-  groups: NutritionAdapterInspection['skipped'],
+  groups: ReferenceAdapterInspection['skipped'],
   entityType: 'foods' | 'foodNutrients' | 'portions',
   reason: string,
   sourceId: string,
@@ -328,7 +328,7 @@ function addGroup(
   }
 }
 
-function entityFromFile(fileName: string | null): NutritionImportEntityType {
+function entityFromFile(fileName: string | null): ReferenceImportEntityType {
   if (fileName === 'food_name.csv') {
     return 'foods';
   }

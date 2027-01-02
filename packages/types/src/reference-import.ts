@@ -34,7 +34,7 @@ export interface UsdaOfficialDatasetSummary {
   description: string;
 }
 
-export const NUTRITION_IMPORT_REPORT_VERSION = 1;
+export const REFERENCE_IMPORT_REPORT_VERSION = 1;
 
 export const NUTRITION_IMPORT_ENTITY_TYPES = [
   'foods',
@@ -47,7 +47,10 @@ export const NUTRITION_IMPORT_ENTITY_TYPES = [
 export type NutritionImportEntityType =
   (typeof NUTRITION_IMPORT_ENTITY_TYPES)[number];
 
-export const NUTRITION_IMPORT_REPORT_PHASES = [
+/** Domain-defined entity type key stored on a reference import report. */
+export type ReferenceImportEntityType = string;
+
+export const REFERENCE_IMPORT_REPORT_PHASES = [
   'reading',
   'staging',
   'validating',
@@ -57,14 +60,23 @@ export const NUTRITION_IMPORT_REPORT_PHASES = [
   'extracting',
 ] as const;
 
-export type NutritionImportReportPhase =
-  (typeof NUTRITION_IMPORT_REPORT_PHASES)[number];
+export type ReferenceImportReportPhase =
+  (typeof REFERENCE_IMPORT_REPORT_PHASES)[number];
 
-export const NUTRITION_IMPORT_REPORT_REASON_LIMIT = 50;
-export const NUTRITION_IMPORT_REPORT_UNMAPPED_LIMIT = 100;
-export const NUTRITION_IMPORT_REPORT_SAMPLE_LIMIT = 5;
+export const REFERENCE_IMPORT_REPORT_REASON_LIMIT = 50;
+export const REFERENCE_IMPORT_REPORT_UNMAPPED_LIMIT = 100;
+export const REFERENCE_IMPORT_REPORT_SAMPLE_LIMIT = 5;
 
-export interface NutritionImportEntityCounts {
+export const REFERENCE_IMPORT_STATUSES = [
+  'LOADING',
+  'LOADED',
+  'SUCCEEDED',
+  'FAILED',
+] as const;
+
+export type ReferenceImportStatus = (typeof REFERENCE_IMPORT_STATUSES)[number];
+
+export interface ReferenceImportEntityCounts {
   read: number;
   staged: number;
   imported: number;
@@ -73,25 +85,25 @@ export interface NutritionImportEntityCounts {
   rejected: number;
 }
 
-export interface NutritionImportReasonSample {
+export interface ReferenceImportReasonSample {
   sourceId: string | null;
   fileName: string | null;
   rowNumber: number | null;
 }
 
-export interface NutritionImportReasonGroup {
-  entityType: NutritionImportEntityType;
+export interface ReferenceImportReasonGroup {
+  entityType: ReferenceImportEntityType;
   reason: string;
   count: number;
-  samples: NutritionImportReasonSample[];
+  samples: ReferenceImportReasonSample[];
 }
 
-export interface NutritionImportUnmappedNutrient {
+export interface ReferenceImportUnmappedCode {
   sourceCode: string;
   count: number;
 }
 
-export interface NutritionImportPhaseDurations {
+export interface ReferenceImportPhaseDurations {
   readingMs: number | null;
   stagingMs: number | null;
   validatingMs: number | null;
@@ -103,37 +115,37 @@ export interface NutritionImportPhaseDurations {
 }
 
 /**
- * Small summary of one nutrition import. It survives staging purge.
+ * Small summary of one reference-data import. It survives staging purge.
  * It is not a copy of staging rows.
  */
-export interface NutritionImportReport {
-  version: typeof NUTRITION_IMPORT_REPORT_VERSION;
+export interface ReferenceImportReport {
+  version: typeof REFERENCE_IMPORT_REPORT_VERSION;
   complete: boolean;
-  failedPhase: NutritionImportReportPhase | null;
-  entities: Record<NutritionImportEntityType, NutritionImportEntityCounts>;
-  skipped: NutritionImportReasonGroup[];
+  failedPhase: ReferenceImportReportPhase | null;
+  entities: Record<string, ReferenceImportEntityCounts>;
+  skipped: ReferenceImportReasonGroup[];
   skippedOtherCount: number;
-  rejected: NutritionImportReasonGroup[];
+  rejected: ReferenceImportReasonGroup[];
   rejectedOtherCount: number;
-  unmappedNutrients: NutritionImportUnmappedNutrient[];
-  unmappedNutrientsOtherCount: number;
-  durations: NutritionImportPhaseDurations;
+  unmappedCodes: ReferenceImportUnmappedCode[];
+  unmappedCodesOtherCount: number;
+  durations: ReferenceImportPhaseDurations;
 }
 
-export interface NutritionImportSummary {
+export interface ReferenceImportSummary {
   id: string;
-  source: NutritionImportSource;
+  sourceCode: string;
+  domain: string;
   datasetVersion: string;
   loadedAt: string;
-  translationStatus: 'LOADING' | 'LOADED' | 'SUCCEEDED' | 'FAILED';
+  translationStatus: ReferenceImportStatus;
   translatedAt: string | null;
   errorMessage: string | null;
   stagingPurgedAt: string | null;
-  foodCount: number | null;
-  nutrientCount: number | null;
-  portionCount: number | null;
+  entityCounts: Record<string, number> | null;
+  totalImportedCount: number | null;
   stagingRowCount: number | null;
-  report: NutritionImportReport | null;
+  report: ReferenceImportReport | null;
   resumable: boolean;
   checkpointPhase: string | null;
   checkpointOrdinal: number | null;
@@ -179,8 +191,8 @@ export interface UsdaActiveBatchStatus {
 
 export interface UsdaNutritionOverview {
   catalog: UsdaCatalogStatus;
-  history: NutritionImportSummary[];
-  retainedStaging: NutritionImportSummary[];
+  history: ReferenceImportSummary[];
+  retainedStaging: ReferenceImportSummary[];
   datasets: UsdaOfficialDatasetSummary[];
   batch: UsdaActiveBatchStatus | null;
 }
@@ -209,8 +221,8 @@ export interface CnfOfficialDatasetSummary {
 
 export interface CnfNutritionOverview {
   catalog: UsdaCatalogStatus;
-  history: NutritionImportSummary[];
-  retainedStaging: NutritionImportSummary[];
+  history: ReferenceImportSummary[];
+  retainedStaging: ReferenceImportSummary[];
   datasets: CnfOfficialDatasetSummary[];
   batch: UsdaActiveBatchStatus | null;
   queueBusy: boolean;

@@ -1,31 +1,30 @@
 import {
-  NUTRITION_IMPORT_ENTITY_TYPES,
-  NUTRITION_IMPORT_REPORT_REASON_LIMIT,
-  NUTRITION_IMPORT_REPORT_SAMPLE_LIMIT,
-  NUTRITION_IMPORT_REPORT_UNMAPPED_LIMIT,
-  NUTRITION_IMPORT_REPORT_VERSION,
-  type NutritionImportEntityCounts,
-  type NutritionImportEntityType,
-  type NutritionImportPhaseDurations,
-  type NutritionImportReasonGroup,
-  type NutritionImportReasonSample,
-  type NutritionImportReport,
-  type NutritionImportReportPhase,
-  type NutritionImportUnmappedNutrient,
+  REFERENCE_IMPORT_REPORT_REASON_LIMIT,
+  REFERENCE_IMPORT_REPORT_SAMPLE_LIMIT,
+  REFERENCE_IMPORT_REPORT_UNMAPPED_LIMIT,
+  REFERENCE_IMPORT_REPORT_VERSION,
+  type ReferenceImportEntityCounts,
+  type ReferenceImportEntityType,
+  type ReferenceImportPhaseDurations,
+  type ReferenceImportReasonGroup,
+  type ReferenceImportReasonSample,
+  type ReferenceImportReport,
+  type ReferenceImportReportPhase,
+  type ReferenceImportUnmappedCode,
 } from '@vita/types';
 
-export interface NutritionAdapterInspection {
-  skipped: NutritionImportReasonGroup[];
-  rejected: NutritionImportReasonGroup[];
-  unmappedNutrients: NutritionImportUnmappedNutrient[];
-  skippedCounts: Partial<Record<NutritionImportEntityType, number>>;
-  rejectedCounts: Partial<Record<NutritionImportEntityType, number>>;
+export interface ReferenceAdapterInspection {
+  skipped: ReferenceImportReasonGroup[];
+  rejected: ReferenceImportReasonGroup[];
+  unmappedCodes: ReferenceImportUnmappedCode[];
+  skippedCounts: Partial<Record<ReferenceImportEntityType, number>>;
+  rejectedCounts: Partial<Record<ReferenceImportEntityType, number>>;
 }
 
-export interface NutritionAdapterFailure {
-  entityType: NutritionImportEntityType;
+export interface ReferenceAdapterFailure {
+  entityType: ReferenceImportEntityType;
   reason: string;
-  sample: NutritionImportReasonSample;
+  sample: ReferenceImportReasonSample;
 }
 
 const SOURCE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
@@ -33,7 +32,7 @@ const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 const NUTRIENT_CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-export function emptyEntityCounts(): NutritionImportEntityCounts {
+export function emptyEntityCounts(): ReferenceImportEntityCounts {
   return {
     read: 0,
     staged: 0,
@@ -45,19 +44,13 @@ export function emptyEntityCounts(): NutritionImportEntityCounts {
 }
 
 export function emptyEntityCountMap(): Record<
-  NutritionImportEntityType,
-  NutritionImportEntityCounts
+  ReferenceImportEntityType,
+  ReferenceImportEntityCounts
 > {
-  return {
-    foods: emptyEntityCounts(),
-    nutrientDefinitions: emptyEntityCounts(),
-    foodNutrients: emptyEntityCounts(),
-    portions: emptyEntityCounts(),
-    referenceData: emptyEntityCounts(),
-  };
+  return {};
 }
 
-export function emptyDurations(): NutritionImportPhaseDurations {
+export function emptyDurations(): ReferenceImportPhaseDurations {
   return {
     readingMs: null,
     stagingMs: null,
@@ -70,23 +63,13 @@ export function emptyDurations(): NutritionImportPhaseDurations {
   };
 }
 
-export function emptyInspection(): NutritionAdapterInspection {
+export function emptyInspection(): ReferenceAdapterInspection {
   return {
     skipped: [],
     rejected: [],
-    unmappedNutrients: [],
+    unmappedCodes: [],
     skippedCounts: {},
     rejectedCounts: {},
-  };
-}
-
-export function emptySourceCounts(): Record<NutritionImportEntityType, number> {
-  return {
-    foods: 0,
-    nutrientDefinitions: 0,
-    foodNutrients: 0,
-    portions: 0,
-    referenceData: 0,
   };
 }
 
@@ -94,13 +77,13 @@ export function emptySourceCounts(): Record<NutritionImportEntityType, number> {
  * Collects a bounded import summary. Adapters add source-specific counts.
  * Catalog writes are recorded only after their transaction commits.
  */
-export class NutritionImportReportBuilder {
+export class ReferenceImportReportBuilder {
   private complete = false;
-  private failedPhase: NutritionImportReportPhase | null = null;
+  private failedPhase: ReferenceImportReportPhase | null = null;
   private readonly entities = emptyEntityCountMap();
-  private readonly skipped = new Map<string, NutritionImportReasonGroup>();
+  private readonly skipped = new Map<string, ReferenceImportReasonGroup>();
   private skippedOtherCount = 0;
-  private readonly rejected = new Map<string, NutritionImportReasonGroup>();
+  private readonly rejected = new Map<string, ReferenceImportReasonGroup>();
   private rejectedOtherCount = 0;
   private readonly unmapped = new Map<string, number>();
   private unmappedOtherCount = 0;
@@ -108,34 +91,49 @@ export class NutritionImportReportBuilder {
   private readonly startedAt = Date.now();
 
   setReadCounts(
-    counts: Readonly<Record<NutritionImportEntityType, number>>,
+    counts: Readonly<Record<ReferenceImportEntityType, number>>,
   ): void {
-    for (const entityType of NUTRITION_IMPORT_ENTITY_TYPES) {
-      this.entities[entityType].read = counts[entityType];
+    for (const entityType of Object.keys(counts)) {
+      this.ensureEntity(entityType).read = counts[entityType] ?? 0;
     }
   }
 
   setStagedCounts(
-    counts: Readonly<Record<NutritionImportEntityType, number>>,
+    counts: Readonly<Record<ReferenceImportEntityType, number>>,
   ): void {
-    for (const entityType of NUTRITION_IMPORT_ENTITY_TYPES) {
-      this.entities[entityType].staged = counts[entityType];
+    for (const entityType of Object.keys(counts)) {
+      this.ensureEntity(entityType).staged = counts[entityType] ?? 0;
     }
   }
 
-  addImported(entityType: NutritionImportEntityType, count: number): void {
-    this.entities[entityType].imported += count;
+  addImported(entityType: ReferenceImportEntityType, count: number): void {
+    this.ensureEntity(entityType).imported += count;
   }
 
-  addUpdated(entityType: NutritionImportEntityType, count: number): void {
-    this.entities[entityType].updated += count;
+  addUpdated(entityType: ReferenceImportEntityType, count: number): void {
+    this.ensureEntity(entityType).updated += count;
   }
 
-  applyInspection(inspection: NutritionAdapterInspection): void {
-    for (const entityType of NUTRITION_IMPORT_ENTITY_TYPES) {
-      this.entities[entityType].skipped +=
+  private ensureEntity(
+    entityType: ReferenceImportEntityType,
+  ): ReferenceImportEntityCounts {
+    const existing = this.entities[entityType];
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created = emptyEntityCounts();
+    this.entities[entityType] = created;
+    return created;
+  }
+
+  applyInspection(inspection: ReferenceAdapterInspection): void {
+    for (const entityType of Object.keys({
+      ...inspection.skippedCounts,
+      ...inspection.rejectedCounts,
+    })) {
+      this.ensureEntity(entityType).skipped +=
         inspection.skippedCounts[entityType] ?? 0;
-      this.entities[entityType].rejected +=
+      this.ensureEntity(entityType).rejected +=
         inspection.rejectedCounts[entityType] ?? 0;
     }
     for (const group of inspection.skipped) {
@@ -144,13 +142,13 @@ export class NutritionImportReportBuilder {
     for (const group of inspection.rejected) {
       this.addReason('rejected', group);
     }
-    for (const nutrient of inspection.unmappedNutrients) {
+    for (const nutrient of inspection.unmappedCodes) {
       this.addUnmapped(nutrient.sourceCode, nutrient.count);
     }
   }
 
-  addFailure(failure: NutritionAdapterFailure): void {
-    this.entities[failure.entityType].rejected += 1;
+  addFailure(failure: ReferenceAdapterFailure): void {
+    this.ensureEntity(failure.entityType).rejected += 1;
     this.addReason('rejected', {
       entityType: failure.entityType,
       reason: failure.reason,
@@ -160,7 +158,7 @@ export class NutritionImportReportBuilder {
   }
 
   setDuration(
-    phase: keyof NutritionImportPhaseDurations,
+    phase: keyof ReferenceImportPhaseDurations,
     milliseconds: number,
   ): void {
     this.durations[phase] = Math.max(0, Math.round(milliseconds));
@@ -184,7 +182,7 @@ export class NutritionImportReportBuilder {
     }
   }
 
-  markFailed(phase: NutritionImportReportPhase): void {
+  markFailed(phase: ReferenceImportReportPhase): void {
     this.complete = false;
     this.failedPhase = phase;
     this.finishTotal();
@@ -201,10 +199,10 @@ export class NutritionImportReportBuilder {
     this.finishTotal();
   }
 
-  snapshot(): NutritionImportReport {
+  snapshot(): ReferenceImportReport {
     this.finishTotal();
     return boundReport({
-      version: NUTRITION_IMPORT_REPORT_VERSION,
+      version: REFERENCE_IMPORT_REPORT_VERSION,
       complete: this.complete,
       failedPhase: this.failedPhase,
       entities: cloneEntities(this.entities),
@@ -212,19 +210,19 @@ export class NutritionImportReportBuilder {
       skippedOtherCount: this.skippedOtherCount,
       rejected: [...this.rejected.values()],
       rejectedOtherCount: this.rejectedOtherCount,
-      unmappedNutrients: [...this.unmapped.entries()].map(
+      unmappedCodes: [...this.unmapped.entries()].map(
         ([sourceCode, count]) => ({ sourceCode, count }),
       ),
-      unmappedNutrientsOtherCount: this.unmappedOtherCount,
+      unmappedCodesOtherCount: this.unmappedOtherCount,
       durations: { ...this.durations },
     });
   }
 
-  restore(report: NutritionImportReport): void {
+  restore(report: ReferenceImportReport): void {
     this.complete = report.complete;
     this.failedPhase = report.failedPhase;
-    for (const entityType of NUTRITION_IMPORT_ENTITY_TYPES) {
-      this.entities[entityType] = { ...report.entities[entityType] };
+    for (const [entityType, counts] of Object.entries(report.entities)) {
+      this.entities[entityType] = { ...counts };
     }
     this.skipped.clear();
     for (const group of report.skipped) {
@@ -237,16 +235,16 @@ export class NutritionImportReportBuilder {
     }
     this.rejectedOtherCount = report.rejectedOtherCount;
     this.unmapped.clear();
-    for (const nutrient of report.unmappedNutrients) {
+    for (const nutrient of report.unmappedCodes) {
       this.unmapped.set(nutrient.sourceCode, nutrient.count);
     }
-    this.unmappedOtherCount = report.unmappedNutrientsOtherCount;
+    this.unmappedOtherCount = report.unmappedCodesOtherCount;
     Object.assign(this.durations, report.durations);
   }
 
   private addReason(
     kind: 'skipped' | 'rejected',
-    group: NutritionImportReasonGroup,
+    group: ReferenceImportReasonGroup,
   ): void {
     const reason = sanitizeReason(group.reason);
     if (reason === null) {
@@ -256,7 +254,7 @@ export class NutritionImportReportBuilder {
     const target = kind === 'skipped' ? this.skipped : this.rejected;
     const existing = target.get(key);
     if (existing === undefined) {
-      if (target.size >= NUTRITION_IMPORT_REPORT_REASON_LIMIT) {
+      if (target.size >= REFERENCE_IMPORT_REPORT_REASON_LIMIT) {
         if (kind === 'skipped') {
           this.skippedOtherCount += group.count;
         } else {
@@ -286,7 +284,7 @@ export class NutritionImportReportBuilder {
       this.unmapped.set(code, existing + count);
       return;
     }
-    if (this.unmapped.size >= NUTRITION_IMPORT_REPORT_UNMAPPED_LIMIT) {
+    if (this.unmapped.size >= REFERENCE_IMPORT_REPORT_UNMAPPED_LIMIT) {
       this.unmappedOtherCount += count;
       return;
     }
@@ -312,13 +310,13 @@ export class NutritionImportReportBuilder {
 }
 
 export function boundReport(
-  report: NutritionImportReport,
-): NutritionImportReport {
+  report: ReferenceImportReport,
+): ReferenceImportReport {
   const skipped = boundGroups(report.skipped, report.skippedOtherCount);
   const rejected = boundGroups(report.rejected, report.rejectedOtherCount);
   const unmapped = boundUnmapped(
-    report.unmappedNutrients,
-    report.unmappedNutrientsOtherCount,
+    report.unmappedCodes,
+    report.unmappedCodesOtherCount,
   );
   return {
     ...report,
@@ -326,16 +324,16 @@ export function boundReport(
     skippedOtherCount: skipped.otherCount,
     rejected: rejected.groups,
     rejectedOtherCount: rejected.otherCount,
-    unmappedNutrients: unmapped.groups,
-    unmappedNutrientsOtherCount: unmapped.otherCount,
+    unmappedCodes: unmapped.groups,
+    unmappedCodesOtherCount: unmapped.otherCount,
   };
 }
 
 export function incompleteReportFrom(
-  stored: NutritionImportReport | null,
-): NutritionImportReport {
+  stored: ReferenceImportReport | null,
+): ReferenceImportReport {
   if (stored === null) {
-    const builder = new NutritionImportReportBuilder();
+    const builder = new ReferenceImportReportBuilder();
     builder.markIncomplete();
     return builder.snapshot();
   }
@@ -349,7 +347,7 @@ export function sampleFromSourceId(
   sourceId: string | null,
   fileName: string | null,
   rowNumber: number | null,
-): NutritionImportReasonSample {
+): ReferenceImportReasonSample {
   const cleanId = sanitizeSourceId(sourceId);
   if (cleanId !== null) {
     return { sourceId: cleanId, fileName: null, rowNumber: null };
@@ -365,10 +363,10 @@ export function sampleFromSourceId(
 }
 
 function boundGroups(
-  groups: readonly NutritionImportReasonGroup[],
+  groups: readonly ReferenceImportReasonGroup[],
   otherCount: number,
-): { groups: NutritionImportReasonGroup[]; otherCount: number } {
-  const kept: NutritionImportReasonGroup[] = [];
+): { groups: ReferenceImportReasonGroup[]; otherCount: number } {
+  const kept: ReferenceImportReasonGroup[] = [];
   let extra = otherCount;
   for (const group of groups) {
     const reason = sanitizeReason(group.reason);
@@ -376,7 +374,7 @@ function boundGroups(
       extra += group.count;
       continue;
     }
-    if (kept.length >= NUTRITION_IMPORT_REPORT_REASON_LIMIT) {
+    if (kept.length >= REFERENCE_IMPORT_REPORT_REASON_LIMIT) {
       extra += group.count;
       continue;
     }
@@ -391,10 +389,10 @@ function boundGroups(
 }
 
 function boundUnmapped(
-  groups: readonly NutritionImportUnmappedNutrient[],
+  groups: readonly ReferenceImportUnmappedCode[],
   otherCount: number,
-): { groups: NutritionImportUnmappedNutrient[]; otherCount: number } {
-  const kept: NutritionImportUnmappedNutrient[] = [];
+): { groups: ReferenceImportUnmappedCode[]; otherCount: number } {
+  const kept: ReferenceImportUnmappedCode[] = [];
   let extra = otherCount;
   for (const group of groups) {
     const code = sanitizeNutrientCode(group.sourceCode);
@@ -402,7 +400,7 @@ function boundUnmapped(
       extra += group.count;
       continue;
     }
-    if (kept.length >= NUTRITION_IMPORT_REPORT_UNMAPPED_LIMIT) {
+    if (kept.length >= REFERENCE_IMPORT_REPORT_UNMAPPED_LIMIT) {
       extra += group.count;
       continue;
     }
@@ -412,9 +410,9 @@ function boundUnmapped(
 }
 
 function sanitizeSamples(
-  samples: readonly NutritionImportReasonSample[],
-): NutritionImportReasonSample[] {
-  const cleaned: NutritionImportReasonSample[] = [];
+  samples: readonly ReferenceImportReasonSample[],
+): ReferenceImportReasonSample[] {
+  const cleaned: ReferenceImportReasonSample[] = [];
   for (const sample of samples) {
     const next = sampleFromSourceId(
       sample.sourceId,
@@ -438,7 +436,7 @@ function sanitizeSamples(
       continue;
     }
     cleaned.push(next);
-    if (cleaned.length >= NUTRITION_IMPORT_REPORT_SAMPLE_LIMIT) {
+    if (cleaned.length >= REFERENCE_IMPORT_REPORT_SAMPLE_LIMIT) {
       break;
     }
   }
@@ -471,13 +469,13 @@ function sanitizeNutrientCode(value: string): string | null {
   return NUTRIENT_CODE.test(trimmed) ? trimmed : null;
 }
 
-function reasonKey(group: NutritionImportReasonGroup): string {
+function reasonKey(group: ReferenceImportReasonGroup): string {
   return `${group.entityType}:${group.reason}`;
 }
 
 function cloneGroup(
-  group: NutritionImportReasonGroup,
-): NutritionImportReasonGroup {
+  group: ReferenceImportReasonGroup,
+): ReferenceImportReasonGroup {
   return {
     entityType: group.entityType,
     reason: group.reason,
@@ -487,11 +485,11 @@ function cloneGroup(
 }
 
 function cloneEntities(
-  entities: Record<NutritionImportEntityType, NutritionImportEntityCounts>,
-): Record<NutritionImportEntityType, NutritionImportEntityCounts> {
-  const cloned = emptyEntityCountMap();
-  for (const entityType of NUTRITION_IMPORT_ENTITY_TYPES) {
-    cloned[entityType] = { ...entities[entityType] };
+  entities: Record<ReferenceImportEntityType, ReferenceImportEntityCounts>,
+): Record<ReferenceImportEntityType, ReferenceImportEntityCounts> {
+  const cloned: Record<string, ReferenceImportEntityCounts> = {};
+  for (const [entityType, counts] of Object.entries(entities)) {
+    cloned[entityType] = { ...counts };
   }
   return cloned;
 }

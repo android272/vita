@@ -3,22 +3,20 @@ import { join } from 'node:path';
 import type { PlannedNutrient } from './catalog-plan.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
 import {
-  batchNutritionRecords,
+  batchReferenceRecords,
   csvRecordBytes,
-} from './pipeline/nutrition-record-batch.js';
-import { streamNutritionCsvRecords } from './pipeline/nutrition-csv-stream.js';
-import { nutritionFileSize } from './pipeline/nutrition-file-stream.js';
+} from '../reference-data/pipeline/reference-record-batch.js';
+import { streamReferenceCsvRecords } from '../reference-data/pipeline/reference-csv-stream.js';
+import { referenceFileSize } from '../reference-data/pipeline/reference-file-stream.js';
 import type {
-  NutritionSqlClient,
-  NutritionStreamCounters,
-  NutritionStreamHooks,
-} from './pipeline/nutrition-source-adapter.js';
-import {
-  NUTRITION_FOUNDATION_ID_LIMIT,
-  NUTRITION_LOOKUP_CATEGORY_LIMIT,
-  NUTRITION_LOOKUP_MEASURE_LIMIT,
-  NUTRITION_LOOKUP_NUTRIENT_LIMIT,
-} from './pipeline/nutrition-stream-limits.js';
+  ReferenceSqlClient,
+  ReferenceStreamCounters,
+  ReferenceStreamHooks,
+} from '../reference-data/pipeline/reference-source-adapter.js';
+const USDA_FOUNDATION_ID_LIMIT = 50_000;
+const USDA_LOOKUP_CATEGORY_LIMIT = 10_000;
+const USDA_LOOKUP_MEASURE_LIMIT = 10_000;
+const USDA_LOOKUP_NUTRIENT_LIMIT = 10_000;
 import { usdaWriteChunkSize } from './nutrition-write.js';
 import {
   indexUsdaColumns,
@@ -49,15 +47,15 @@ import {
 import { UsdaBrandedOnlyDatasetError } from './usda-files.js';
 import {
   emptyInspection,
-  emptySourceCounts,
-  type NutritionAdapterInspection,
-} from './pipeline/nutrition-import-report.js';
+  type ReferenceAdapterInspection,
+} from '../reference-data/pipeline/reference-import-report.js';
+import { emptyNutritionSourceCounts } from './nutrition-source-counts.js';
 import {
   addUsdaSkip,
   inspectUsdaTranslation,
   usdaSkipReason,
 } from './usda-import-report.js';
-import type { NutritionImportEntityType } from '@vita/types';
+import type { ReferenceImportEntityType } from '@vita/types';
 
 const BRANDED_FILE = USDA_OPTIONAL_FILES[0];
 const FOUNDATION_FOOD_FILE = 'foundation_food.csv';
@@ -85,7 +83,7 @@ export async function inspectUsdaDirectory(
   let headers: UsdaColumnIndex | null = null;
   let dataTypeIndex = -1;
   let fdcIndex = -1;
-  for await (const record of streamNutritionCsvRecords(foodPath, {
+  for await (const record of streamReferenceCsvRecords(foodPath, {
     fileName: 'food.csv',
   })) {
     if (record.recordNumber === 1) {
@@ -118,18 +116,18 @@ export async function inspectUsdaDirectory(
 }
 
 export async function stageUsdaDirectory(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   directory: string,
   includeBranded: boolean,
-  hooks: NutritionStreamHooks,
+  hooks: ReferenceStreamHooks,
 ): Promise<{
-  counters: NutritionStreamCounters;
-  inspection: NutritionAdapterInspection;
+  counters: ReferenceStreamCounters;
+  inspection: ReferenceAdapterInspection;
 }> {
   await requireUsdaFiles(directory);
   const totalBytes = await usdaDirectoryBytes(directory, includeBranded);
-  const counters: NutritionStreamCounters = {
+  const counters: ReferenceStreamCounters = {
     processedRows: 0,
     processedBytes: 0,
     totalBytes,
@@ -231,7 +229,7 @@ export async function stageUsdaDirectory(
 }
 
 export async function loadUsdaLookups(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
 ): Promise<UsdaTranslationLookups> {
   const nutrients = await db.usdaNutrient.findMany({ where: { importId } });
@@ -244,30 +242,30 @@ export async function loadUsdaLookups(
   assertLookupLimit(
     'nutrient.csv',
     nutrients.length,
-    NUTRITION_LOOKUP_NUTRIENT_LIMIT,
+    USDA_LOOKUP_NUTRIENT_LIMIT,
   );
   assertLookupLimit(
     'food_category.csv',
     foodCategories.length,
-    NUTRITION_LOOKUP_CATEGORY_LIMIT,
+    USDA_LOOKUP_CATEGORY_LIMIT,
   );
   assertLookupLimit(
     'measure_unit.csv',
     measureUnits.length,
-    NUTRITION_LOOKUP_MEASURE_LIMIT,
+    USDA_LOOKUP_MEASURE_LIMIT,
   );
   return { nutrients, foodCategories, measureUnits };
 }
 
 export async function countUsdaStagingFoods(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
 ): Promise<number> {
   return db.usdaFood.count({ where: { importId } });
 }
 
 export async function readUsdaStagingGroup(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   offset: number,
   limit: number,
@@ -302,7 +300,7 @@ export async function readUsdaStagingGroup(
 }
 
 export async function validateUsdaStaging(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
 ): Promise<void> {
   const missingNutrient = await db.$queryRaw<
@@ -406,7 +404,7 @@ async function usdaDirectoryBytes(
   for (const name of names) {
     const path = await resolveUsdaFileOrNull(directory, name);
     if (path !== null) {
-      total += await nutritionFileSize(path);
+      total += await referenceFileSize(path);
     }
   }
   return total;
@@ -414,7 +412,7 @@ async function usdaDirectoryBytes(
 
 async function readActiveFoundationIds(
   directory: string,
-  counters: NutritionStreamCounters,
+  counters: ReferenceStreamCounters,
   report: () => Promise<void>,
 ): Promise<Set<string> | null> {
   const path = await resolveUsdaFileOrNull(directory, FOUNDATION_FOOD_FILE);
@@ -423,7 +421,7 @@ async function readActiveFoundationIds(
   }
   const ids = new Set<string>();
   let columns: UsdaColumnIndex | null = null;
-  for await (const record of streamNutritionCsvRecords(path, {
+  for await (const record of streamReferenceCsvRecords(path, {
     fileName: FOUNDATION_FOOD_FILE,
   })) {
     counters.processedRows += 1;
@@ -449,31 +447,31 @@ async function readActiveFoundationIds(
     if (id !== null) {
       ids.add(id);
     }
-    if (ids.size > NUTRITION_FOUNDATION_ID_LIMIT) {
+    if (ids.size > USDA_FOUNDATION_ID_LIMIT) {
       throw new NutritionIngestionError(
-        `USDA ${FOUNDATION_FOOD_FILE} has more than ${NUTRITION_FOUNDATION_ID_LIMIT} active foods.`,
+        `USDA ${FOUNDATION_FOOD_FILE} has more than ${USDA_FOUNDATION_ID_LIMIT} active foods.`,
       );
     }
   }
-  counters.processedBytes += await nutritionFileSize(path);
+  counters.processedBytes += await referenceFileSize(path);
   await report();
   return ids;
 }
 
 async function stageFoods(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   directory: string,
   includeBranded: boolean,
   activeFoundationIds: ReadonlySet<string> | null,
-  counters: NutritionStreamCounters,
+  counters: ReferenceStreamCounters,
   report: () => Promise<void>,
-  inspection: NutritionAdapterInspection,
+  inspection: ReferenceAdapterInspection,
   includeBrandedForReason: boolean,
 ): Promise<void> {
   const path = await resolveUsdaFile(directory, 'food.csv');
   let columns: UsdaColumnIndex | null = null;
-  const records = streamNutritionCsvRecords(path, { fileName: 'food.csv' });
+  const records = streamReferenceCsvRecords(path, { fileName: 'food.csv' });
   const dataRecords = async function* () {
     for await (const record of records) {
       if (record.recordNumber === 1) {
@@ -483,7 +481,7 @@ async function stageFoods(
       yield record;
     }
   };
-  for await (const batch of batchNutritionRecords(dataRecords(), (record) =>
+  for await (const batch of batchReferenceRecords(dataRecords(), (record) =>
     csvRecordBytes(record.fields),
   )) {
     if (columns === null) {
@@ -532,7 +530,7 @@ async function stageFoods(
     counters.processedRows += batch.length;
     await report();
   }
-  counters.processedBytes += await nutritionFileSize(path);
+  counters.processedBytes += await referenceFileSize(path);
   await report();
 }
 
@@ -559,11 +557,11 @@ function shouldSkipFood(
 }
 
 async function stageSimpleFile(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   directory: string,
   fileName: string,
-  counters: NutritionStreamCounters,
+  counters: ReferenceStreamCounters,
   report: () => Promise<void>,
   insert: (
     columns: UsdaColumnIndex,
@@ -574,7 +572,7 @@ async function stageSimpleFile(
   void importId;
   const path = await resolveUsdaFile(directory, fileName);
   let columns: UsdaColumnIndex | null = null;
-  const records = streamNutritionCsvRecords(path, { fileName });
+  const records = streamReferenceCsvRecords(path, { fileName });
   const dataRecords = async function* () {
     for await (const record of records) {
       if (record.recordNumber === 1) {
@@ -584,7 +582,7 @@ async function stageSimpleFile(
       yield record;
     }
   };
-  for await (const batch of batchNutritionRecords(dataRecords(), (record) =>
+  for await (const batch of batchReferenceRecords(dataRecords(), (record) =>
     csvRecordBytes(record.fields),
   )) {
     if (columns === null) {
@@ -594,23 +592,23 @@ async function stageSimpleFile(
     counters.processedRows += batch.length;
     await report();
   }
-  counters.processedBytes += await nutritionFileSize(path);
+  counters.processedBytes += await referenceFileSize(path);
   await report();
 }
 
 async function stageRelatedFile(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   directory: string,
   fileName: 'food_nutrient.csv' | 'food_portion.csv',
   dropEmptyFdcId: boolean,
-  counters: NutritionStreamCounters,
+  counters: ReferenceStreamCounters,
   report: () => Promise<void>,
-  inspection: NutritionAdapterInspection,
+  inspection: ReferenceAdapterInspection,
 ): Promise<void> {
   const path = await resolveUsdaFile(directory, fileName);
   let columns: UsdaColumnIndex | null = null;
-  const records = streamNutritionCsvRecords(path, { fileName });
+  const records = streamReferenceCsvRecords(path, { fileName });
   const dataRecords = async function* () {
     for await (const record of records) {
       if (record.recordNumber === 1) {
@@ -620,7 +618,7 @@ async function stageRelatedFile(
       yield record;
     }
   };
-  for await (const batch of batchNutritionRecords(dataRecords(), (record) =>
+  for await (const batch of batchReferenceRecords(dataRecords(), (record) =>
     csvRecordBytes(record.fields),
   )) {
     if (columns === null) {
@@ -696,12 +694,12 @@ async function stageRelatedFile(
     counters.processedRows += batch.length;
     await report();
   }
-  counters.processedBytes += await nutritionFileSize(path);
+  counters.processedBytes += await referenceFileSize(path);
   await report();
 }
 
 async function insertFoods(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   rows: readonly UsdaFoodRow[],
 ): Promise<void> {
@@ -727,7 +725,7 @@ async function insertFoods(
 }
 
 async function insertSkipped(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   rows: readonly { fdcId: string; reason: string }[],
 ): Promise<void> {
@@ -746,7 +744,7 @@ async function insertSkipped(
 }
 
 async function insertNutrients(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   records: { recordNumber: number; fields: readonly string[] }[],
   columns: UsdaColumnIndex,
@@ -776,7 +774,7 @@ async function insertNutrients(
 }
 
 async function insertMeasures(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   records: { recordNumber: number; fields: readonly string[] }[],
   columns: UsdaColumnIndex,
@@ -806,7 +804,7 @@ async function insertMeasures(
 }
 
 async function insertCategories(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   records: { recordNumber: number; fields: readonly string[] }[],
   columns: UsdaColumnIndex,
@@ -836,7 +834,7 @@ async function insertCategories(
 }
 
 async function insertFoodNutrients(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   records: { recordNumber: number; fields: readonly string[] }[],
   columns: UsdaColumnIndex,
@@ -866,7 +864,7 @@ async function insertFoodNutrients(
 }
 
 async function insertFoodPortions(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   records: { recordNumber: number; fields: readonly string[] }[],
   columns: UsdaColumnIndex,
@@ -896,7 +894,7 @@ async function insertFoodPortions(
 }
 
 async function insertBranded(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   records: { recordNumber: number; fields: readonly string[] }[],
   columns: UsdaColumnIndex,
@@ -926,7 +924,7 @@ async function insertBranded(
 }
 
 async function skippedReasons(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   ids: readonly string[],
 ): Promise<Map<string, string>> {
@@ -942,12 +940,12 @@ async function skippedReasons(
 
 async function skipBrandedFile(
   directory: string,
-  counters: NutritionStreamCounters,
+  counters: ReferenceStreamCounters,
   report: () => Promise<void>,
-  inspection: NutritionAdapterInspection,
+  inspection: ReferenceAdapterInspection,
 ): Promise<void> {
   const path = await resolveUsdaFile(directory, BRANDED_FILE);
-  for await (const record of streamNutritionCsvRecords(path, {
+  for await (const record of streamReferenceCsvRecords(path, {
     fileName: BRANDED_FILE,
   })) {
     if (record.recordNumber === 1) {
@@ -972,14 +970,14 @@ async function skipBrandedFile(
       existing.count += 1;
     }
   }
-  counters.processedBytes += await nutritionFileSize(path);
+  counters.processedBytes += await referenceFileSize(path);
   await report();
 }
 
 export async function countUsdaDirectoryRows(
   directory: string,
-): Promise<Record<NutritionImportEntityType, number>> {
-  const counts = emptySourceCounts();
+): Promise<Record<ReferenceImportEntityType, number>> {
+  const counts = emptyNutritionSourceCounts();
   counts.foods = await countCsvRows(directory, 'food.csv');
   counts.nutrientDefinitions = await countCsvRows(directory, 'nutrient.csv');
   counts.foodNutrients = await countCsvRows(directory, 'food_nutrient.csv');
@@ -992,9 +990,9 @@ export async function countUsdaDirectoryRows(
 }
 
 export async function countUsdaStoredStagingRows(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
-): Promise<Record<NutritionImportEntityType, number>> {
+): Promise<Record<ReferenceImportEntityType, number>> {
   const [
     foods,
     nutrients,
@@ -1022,10 +1020,10 @@ export async function countUsdaStoredStagingRows(
 }
 
 export async function inspectUsdaStoredStaging(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   includeBranded: boolean,
-): Promise<NutritionAdapterInspection> {
+): Promise<ReferenceAdapterInspection> {
   const inspection = emptyInspection();
   const lookups = await loadUsdaLookups(db, importId);
   const foodCount = await countUsdaStagingFoods(db, importId);
@@ -1057,7 +1055,7 @@ async function countCsvRows(
     return 0;
   }
   let rows = 0;
-  for await (const record of streamNutritionCsvRecords(path, { fileName })) {
+  for await (const record of streamReferenceCsvRecords(path, { fileName })) {
     if (record.recordNumber > 1) {
       rows += 1;
     }
@@ -1066,11 +1064,11 @@ async function countCsvRows(
 }
 
 function mergeInspection(
-  target: NutritionAdapterInspection,
-  part: NutritionAdapterInspection,
+  target: ReferenceAdapterInspection,
+  part: ReferenceAdapterInspection,
 ): void {
   for (const [entityType, count] of Object.entries(part.skippedCounts)) {
-    const key = entityType as NutritionImportEntityType;
+    const key = entityType as ReferenceImportEntityType;
     target.skippedCounts[key] = (target.skippedCounts[key] ?? 0) + (count ?? 0);
   }
   for (const group of part.skipped) {
@@ -1090,12 +1088,12 @@ function mergeInspection(
       }
     }
   }
-  for (const nutrient of part.unmappedNutrients) {
-    const existing = target.unmappedNutrients.find(
+  for (const nutrient of part.unmappedCodes) {
+    const existing = target.unmappedCodes.find(
       (candidate) => candidate.sourceCode === nutrient.sourceCode,
     );
     if (existing === undefined) {
-      target.unmappedNutrients.push({ ...nutrient });
+      target.unmappedCodes.push({ ...nutrient });
     } else {
       existing.count += nutrient.count;
     }
@@ -1103,7 +1101,7 @@ function mergeInspection(
 }
 
 async function assertUnique(
-  db: NutritionSqlClient,
+  db: ReferenceSqlClient,
   importId: string,
   fileName: string,
   column: string,

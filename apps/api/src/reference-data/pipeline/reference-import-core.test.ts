@@ -2,45 +2,44 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { NutritionSourceRegistry } from './nutrition-source-registry.js';
-import { CnfSourceAdapter } from '../cnf/cnf-source.adapter.js';
-import { UsdaSourceAdapter } from '../usda-source.adapter.js';
+import { ReferenceSourceRegistry } from './reference-source-registry.js';
+import type { ReferenceSourceAdapter } from './reference-source-adapter.js';
 import {
-  nutritionImportRunLockKeys,
-  nutritionStagingLockKeys,
-} from './nutrition-import-lock.js';
+  referenceImportRunLockKeys,
+  referenceStagingLockKeys,
+} from './reference-import-lock.js';
 import {
-  formatNutritionProgressCounters,
+  formatReferenceProgressCounters,
   importPhaseProgress,
   importPhaseProgressWithCounters,
-} from './nutrition-import-progress.js';
+} from './reference-import-progress.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-describe('nutrition import core', () => {
+describe('reference import core', () => {
   it('registers adapters by import source and rejects duplicates', () => {
-    const registry = new NutritionSourceRegistry();
-    registry.register(new UsdaSourceAdapter());
-    expect(registry.get('USDA_FDC').displayName).toBe('USDA');
-    expect(() => registry.register(new UsdaSourceAdapter())).toThrow(
+    const registry = new ReferenceSourceRegistry();
+    registry.register(stubAdapter('SRC_A', 'Source A'));
+    expect(registry.get('SRC_A').displayName).toBe('Source A');
+    expect(() => registry.register(stubAdapter('SRC_A', 'Source A'))).toThrow(
       /already registered/,
     );
-    registry.register(new CnfSourceAdapter());
-    expect(registry.get('CNF').displayName).toBe('CNF');
+    registry.register(stubAdapter('SRC_B', 'Source B'));
+    expect(registry.get('SRC_B').displayName).toBe('Source B');
   });
 
   it('keeps the existing staging lock namespace and a separate run lock', () => {
     expect(
-      nutritionStagingLockKeys('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')[1],
+      referenceStagingLockKeys('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')[1],
     ).toBe(198);
-    expect(nutritionImportRunLockKeys()).toEqual([199, 1]);
+    expect(referenceImportRunLockKeys()).toEqual([199, 1]);
   });
 
   it('uses generic progress labels', () => {
     expect(importPhaseProgress('read').stageLabel).toBe('Reading source files');
     expect(importPhaseProgress('stage').stageLabel).toBe('Staging dataset');
     expect(importPhaseProgress('translate').stageLabel).toBe(
-      'Importing foods and nutrients',
+      'Importing records',
     );
     expect(importPhaseProgress('purge').stageLabel).toBe('Cleaning up staging');
   });
@@ -60,7 +59,7 @@ describe('nutrition import core', () => {
       first.progressPercent,
     );
     expect(
-      formatNutritionProgressCounters({
+      formatReferenceProgressCounters({
         processedRows: 12,
         processedBytes: 40,
         totalBytes: 80,
@@ -77,5 +76,27 @@ describe('nutrition import core', () => {
       .join('\n');
     expect(combined).not.toMatch(/usda-/);
     expect(combined).not.toMatch(/USDA_FDC/);
+    expect(combined).not.toMatch(/nutrition\//);
   });
 });
+
+function stubAdapter(
+  sourceCode: string,
+  displayName: string,
+): ReferenceSourceAdapter {
+  return {
+    sourceCode,
+    displayName,
+    domain: 'nutrition',
+    entityTypes: ['foods'],
+    transformationVersion: 'test',
+    sourceDescriptor: {
+      code: sourceCode,
+      domain: 'nutrition',
+      displayName,
+      attributionText: displayName,
+      redistributionPolicy: 'unknown',
+      defaultPriority: 1,
+    },
+  } as unknown as ReferenceSourceAdapter;
+}

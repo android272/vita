@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-  NutritionImportReportBuilder,
+  ReferenceImportReportBuilder,
   boundReport,
   emptyEntityCountMap,
   sampleFromSourceId,
-} from './nutrition-import-report.js';
+} from './reference-import-report.js';
 
-describe('nutrition import report', () => {
+describe('reference import report', () => {
   it('keeps at most five sample ids and drops raw cell text', () => {
-    const builder = new NutritionImportReportBuilder();
+    const builder = new ReferenceImportReportBuilder();
     builder.applyInspection({
       skipped: [
         {
@@ -26,14 +26,14 @@ describe('nutrition import report', () => {
         },
       ],
       rejected: [],
-      unmappedNutrients: [],
+      unmappedCodes: [],
       skippedCounts: { foods: 6 },
       rejectedCounts: {},
     });
     const report = builder.snapshot();
     expect(report.skipped[0]?.samples).toHaveLength(5);
     expect(JSON.stringify(report)).not.toContain('Hummus');
-    expect(report.entities.foods.skipped).toBe(6);
+    expect(report.entities.foods?.skipped).toBe(6);
   });
 
   it('moves extra reason and unmapped groups into other counts', () => {
@@ -43,7 +43,7 @@ describe('nutrition import report', () => {
       count: 1,
       samples: [sampleFromSourceId(String(index + 1), null, null)],
     }));
-    const unmappedNutrients = Array.from({ length: 102 }, (_, index) => ({
+    const unmappedCodes = Array.from({ length: 102 }, (_, index) => ({
       sourceCode: `N${index}`,
       count: 1,
     }));
@@ -56,8 +56,8 @@ describe('nutrition import report', () => {
       skippedOtherCount: 0,
       rejected: [],
       rejectedOtherCount: 0,
-      unmappedNutrients,
-      unmappedNutrientsOtherCount: 0,
+      unmappedCodes,
+      unmappedCodesOtherCount: 0,
       durations: {
         readingMs: 1,
         stagingMs: 1,
@@ -71,7 +71,7 @@ describe('nutrition import report', () => {
     });
     expect(bounded.skipped).toHaveLength(50);
     expect(bounded.skippedOtherCount).toBe(2);
-    expect(bounded.unmappedNutrients).toHaveLength(100);
-    expect(bounded.unmappedNutrientsOtherCount).toBe(2);
+    expect(bounded.unmappedCodes).toHaveLength(100);
+    expect(bounded.unmappedCodesOtherCount).toBe(2);
   });
 });

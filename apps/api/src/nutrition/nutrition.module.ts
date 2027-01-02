@@ -4,9 +4,12 @@ import { LinkedFoodService } from '../catalog/linked-food.service.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NutritionIngestionService } from './nutrition-ingestion.service.js';
-import { createNutritionSourceRegistry } from './create-nutrition-import-core.js';
-import { NutritionImportCoreService } from './pipeline/nutrition-import-core.service.js';
-import { NutritionSourceRegistry } from './pipeline/nutrition-source-registry.js';
+import {
+  createNutritionWriterRegistry,
+  createReferenceSourceRegistry,
+} from './create-nutrition-import-core.js';
+import { ReferenceImportCoreService } from '../reference-data/pipeline/reference-import-core.service.js';
+import { ReferenceSourceRegistry } from '../reference-data/pipeline/reference-source-registry.js';
 import { CnfBulkImportService } from './cnf/cnf-bulk-import.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
 
@@ -19,53 +22,58 @@ import { UsdaBulkImportService } from './usda-bulk-import.service.js';
   imports: [PrismaModule, CatalogModule],
   providers: [
     {
-      provide: NutritionSourceRegistry,
-      useFactory: () => createNutritionSourceRegistry(),
+      provide: ReferenceSourceRegistry,
+      useFactory: () => createReferenceSourceRegistry(),
     },
     {
-      provide: NutritionImportCoreService,
+      provide: ReferenceImportCoreService,
       useFactory: (
         prisma: PrismaService,
-        registry: NutritionSourceRegistry,
+        registry: ReferenceSourceRegistry,
         linkedFoods: LinkedFoodService,
-      ) => new NutritionImportCoreService(prisma, registry, linkedFoods),
-      inject: [PrismaService, NutritionSourceRegistry, LinkedFoodService],
+      ) =>
+        new ReferenceImportCoreService(
+          prisma,
+          registry,
+          createNutritionWriterRegistry(prisma, linkedFoods),
+        ),
+      inject: [PrismaService, ReferenceSourceRegistry, LinkedFoodService],
     },
     {
       provide: NutritionIngestionService,
-      useFactory: (prisma: PrismaService, core: NutritionImportCoreService) =>
+      useFactory: (prisma: PrismaService, core: ReferenceImportCoreService) =>
         new NutritionIngestionService(prisma, core),
-      inject: [PrismaService, NutritionImportCoreService],
+      inject: [PrismaService, ReferenceImportCoreService],
     },
     {
       provide: UsdaBulkImportService,
       useFactory: (
         prisma: PrismaService,
         ingestion: NutritionIngestionService,
-        core: NutritionImportCoreService,
+        core: ReferenceImportCoreService,
       ) => new UsdaBulkImportService(prisma, ingestion, core),
       inject: [
         PrismaService,
         NutritionIngestionService,
-        NutritionImportCoreService,
+        ReferenceImportCoreService,
       ],
     },
     {
       provide: CnfBulkImportService,
       useFactory: (
         prisma: PrismaService,
-        core: NutritionImportCoreService,
+        core: ReferenceImportCoreService,
         linkedFoods: LinkedFoodService,
       ) => new CnfBulkImportService(prisma, core, linkedFoods),
-      inject: [PrismaService, NutritionImportCoreService, LinkedFoodService],
+      inject: [PrismaService, ReferenceImportCoreService, LinkedFoodService],
     },
   ],
   exports: [
     NutritionIngestionService,
     UsdaBulkImportService,
     CnfBulkImportService,
-    NutritionImportCoreService,
-    NutritionSourceRegistry,
+    ReferenceImportCoreService,
+    ReferenceSourceRegistry,
   ],
 })
 export class NutritionModule {}

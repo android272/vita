@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseNutritionImportReport } from './nutrition-import-response.js';
+import { parseReferenceImportReport } from './reference-import-response.js';
 
-const url = 'http://vita.test/nutrition/imports/1';
+const url = 'http://vita.test/reference-data/imports/1';
 
 function emptyCounts() {
   return {
@@ -37,8 +37,8 @@ function validReport() {
     skippedOtherCount: 0,
     rejected: [],
     rejectedOtherCount: 0,
-    unmappedNutrients: [],
-    unmappedNutrientsOtherCount: 0,
+    unmappedCodes: [],
+    unmappedCodesOtherCount: 0,
     durations: {
       readingMs: 1,
       stagingMs: 2,
@@ -52,9 +52,9 @@ function validReport() {
   };
 }
 
-describe('parseNutritionImportReport', () => {
+describe('parseReferenceImportReport', () => {
   it('accepts a versioned summary with sample ids', () => {
-    expect(parseNutritionImportReport(validReport(), url, 200)).toMatchObject({
+    expect(parseReferenceImportReport(validReport(), url, 200)).toMatchObject({
       version: 1,
       complete: true,
       skipped: [{ reason: 'branded_excluded', count: 1 }],
@@ -71,7 +71,7 @@ describe('parseNutritionImportReport', () => {
       { sourceId: '5', fileName: null, rowNumber: null },
       { sourceId: '6', fileName: null, rowNumber: null },
     ];
-    expect(() => parseNutritionImportReport(report, url, 200)).toThrow(
+    expect(() => parseReferenceImportReport(report, url, 200)).toThrow(
       /samples exceed/,
     );
   });

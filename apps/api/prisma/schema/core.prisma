@@ -543,96 +543,6 @@ model FoodPortion {
   @@index([foodId])
 }
 
-/// A nutrition source whose bulk files can be loaded into staging.
-/// USDA FoodData Central is the first source. CNF and OPEN_FOOD_FACTS are
-/// reserved for later adapters. A later source adds a value here, its own
-/// staging tables, and its own translator.
-enum NutritionImportSource {
-  USDA_FDC
-  CNF
-  OPEN_FOOD_FACTS
-}
-
-/// Latest translation attempt for one loaded dataset.
-/// LOADING means staging is still being written and must not be translated.
-/// LOADED means staging is stored and translation has not run yet.
-/// translatedAt stays at the last success when a later attempt fails.
-enum NutritionImportStatus {
-  LOADING
-  LOADED
-  SUCCEEDED
-  FAILED
-}
-
-/// One load of a nutrition source into staging.
-/// Instance-wide reference import: no householdId and no deletedAt.
-/// Recipes, the pantry, and the food log do not read this row. They read Food.
-model NutritionImport {
-  id                  String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  source              NutritionImportSource
-  /// Label of the dataset that was loaded, such as "FoodData Central December 2025".
-  datasetVersion      String
-  loadedAt            DateTime                     @db.Timestamptz(6)
-  translationStatus   NutritionImportStatus
-  /// When translation last succeeded. Null until the first success.
-  translatedAt        DateTime?                    @db.Timestamptz(6)
-  /// Message from the latest failed attempt. Null after success and before the first attempt.
-  errorMessage        String?
-  /// File, column, and row detail from the latest failed attempt.
-  errorDetails        String?
-  /// When raw staging rows for this import were deleted.
-  /// Null while those rows are still stored. The audit row itself stays.
-  stagingPurgedAt     DateTime?                    @db.Timestamptz(6)
-  /// Catalog foods written by the last successful translation. Null until then.
-  foodCount           Int?
-  /// Catalog nutrients used by that translation. Null until then.
-  nutrientCount       Int?
-  /// Catalog portions written by that translation. Null until then.
-  portionCount        Int?
-  /// Staging rows deleted when stagingPurgedAt was set. Null until a purge.
-  stagingRowCount     Int?
-  /// True when the importer was asked to keep raw staging rows for inspection.
-  /// A later bulk import leaves those rows in place until a manual prune.
-  keepStaging         Boolean                      @default(false)
-  /// Versioned import summary. Survives staging purge. Null on older runs.
-  report              Json?                        @db.JsonB
-  /// Import phase stored with the last committed checkpoint. Null when the run is not resumable.
-  checkpointPhase     String?
-  /// Source file named by the last committed checkpoint. Null when the phase has no current file.
-  checkpointFile      String?
-  /// Last committed record ordinal or ordered food cursor. Null until the first checkpoint.
-  checkpointOrdinal   Int?
-  /// Accumulated catalog and progress counts. Summary only; no raw source rows.
-  checkpointCounts    Json?                        @db.JsonB
-  /// Source options used by this run, such as includeBranded. Needed to resume with the same plan.
-  checkpointOptions   Json?                        @db.JsonB
-  /// SHA-256 fingerprint of each input file. Used to reject a changed or missing file on resume.
-  checkpointFiles     Json?                        @db.JsonB
-  /// When the last checkpoint was written.
-  checkpointUpdatedAt DateTime?                    @db.Timestamptz(6)
-  /// Resume is refused after this time. Checkpoints stay on the audit row.
-  resumeExpiresAt     DateTime?                    @db.Timestamptz(6)
-  /// Set when a newer import of the same source started. An old resume cannot overwrite newer data.
-  resumeSupersededAt  DateTime?                    @db.Timestamptz(6)
-  createdAt           DateTime                     @default(now()) @db.Timestamptz(6)
-  updatedAt           DateTime                     @updatedAt @db.Timestamptz(6)
-  usdaFoods           UsdaFood[]
-  usdaNutrients       UsdaNutrient[]
-  usdaFoodNutrients   UsdaFoodNutrient[]
-  usdaFoodPortions    UsdaFoodPortion[]
-  usdaMeasureUnits    UsdaMeasureUnit[]
-  usdaFoodCategories  UsdaFoodCategory[]
-  usdaBrandedFoods    UsdaBrandedFood[]
-  usdaSkippedFoods    UsdaSkippedFood[]
-  cnfFoods            CnfFood[]
-  cnfFoodGroups       CnfFoodGroup[]
-  cnfNutrients        CnfNutrient[]
-  cnfNutrientAmounts  CnfNutrientAmount[]
-  cnfMeasureWeights   CnfMeasureWeightConversion[]
-  cnfMeasureTypes     CnfMeasureType[]
-  cnfMeasureNames     CnfMeasureName[]
-}
-
 /// Who caused an audit event. USER is a signed-in or attributed identity.
 /// SYSTEM is a background job, subscriber, or other automated process.
 enum AuditActorKind {
@@ -728,9 +638,9 @@ model UsdaFood {
   microbeData     String?
   createdAt       DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime        @updatedAt @db.Timestamptz(6)
-  import          NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, fdcId])
+  @@index([importId])
 }
 
 /// USDA nutrient.csv. `usdaId` is nutrient.id. `nutrientNbr` is nutrient_nbr.
@@ -747,9 +657,9 @@ model UsdaNutrient {
   rank        String?
   createdAt   DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime        @updatedAt @db.Timestamptz(6)
-  import      NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, usdaId])
+  @@index([importId])
 }
 
 /// USDA food_nutrient.csv. Amounts stay text until the USDA translator runs.
@@ -772,10 +682,10 @@ model UsdaFoodNutrient {
   minYearAcquired String?
   createdAt       DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime        @updatedAt @db.Timestamptz(6)
-  import          NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, usdaId])
   @@index([importId, fdcId])
+  @@index([importId])
 }
 
 /// USDA food_portion.csv. Gram weight stays text until translation.
@@ -795,10 +705,10 @@ model UsdaFoodPortion {
   minYearAcquired    String?
   createdAt          DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt          DateTime        @updatedAt @db.Timestamptz(6)
-  import             NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, usdaId])
   @@index([importId, fdcId])
+  @@index([importId])
 }
 
 /// USDA measure_unit.csv.
@@ -809,9 +719,9 @@ model UsdaMeasureUnit {
   name      String
   createdAt DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt DateTime        @updatedAt @db.Timestamptz(6)
-  import    NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, usdaId])
+  @@index([importId])
 }
 
 /// USDA food_category.csv.
@@ -823,9 +733,9 @@ model UsdaFoodCategory {
   description String
   createdAt   DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime        @updatedAt @db.Timestamptz(6)
-  import      NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, usdaId])
+  @@index([importId])
 }
 
 /// Two ownership scopes only. Collaboration is not a third owner type.
@@ -1089,9 +999,9 @@ model UsdaBrandedFood {
   materialCode             String?
   createdAt                DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt                DateTime        @updatedAt @db.Timestamptz(6)
-  import                   NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, fdcId])
+  @@index([importId])
 }
 
 /// USDA fdc_ids dropped before staging because they are unpublished,
@@ -1104,9 +1014,9 @@ model UsdaSkippedFood {
   reason    String
   createdAt DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt DateTime        @updatedAt @db.Timestamptz(6)
-  import    NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, fdcId])
+  @@index([importId])
 }
 
 /// CNF Food_Name.csv. Cells stay text in Health Canada's columns.
@@ -1128,9 +1038,9 @@ model CnfFood {
   foodLastUpdatedDate    String?
   createdAt              DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt              DateTime        @updatedAt @db.Timestamptz(6)
-  import                 NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, foodCode])
+  @@index([importId])
 }
 
 /// CNF CNF_Food_Group.csv.
@@ -1142,9 +1052,9 @@ model CnfFoodGroup {
   descriptionFr String?
   createdAt     DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt     DateTime        @updatedAt @db.Timestamptz(6)
-  import        NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, foodGroupCode])
+  @@index([importId])
 }
 
 /// CNF Nutrient_Name.csv.
@@ -1160,9 +1070,9 @@ model CnfNutrient {
   nutrientDecimals String?
   createdAt        DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt        DateTime        @updatedAt @db.Timestamptz(6)
-  import           NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, nutrientCode])
+  @@index([importId])
 }
 
 /// CNF Nutrient_Amount.csv. Amounts stay text until the CNF translator runs.
@@ -1178,9 +1088,9 @@ model CnfNutrientAmount {
   nutrientLastUpdatedDate String?
   createdAt               DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt               DateTime        @updatedAt @db.Timestamptz(6)
-  import                  NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, foodCode, nutrientCode])
+  @@index([importId])
 }
 
 /// CNF Measure_Weight_Conversion.csv. The conversion value is grams in CNF 2026.
@@ -1194,9 +1104,9 @@ model CnfMeasureWeightConversion {
   measureWeightConversionLastUpdatedDate String?
   createdAt                              DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt                              DateTime        @updatedAt @db.Timestamptz(6)
-  import                                 NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, foodCode, measureTypeCode, measureCode])
+  @@index([importId])
 }
 
 /// CNF Measure_Type.csv.
@@ -1208,9 +1118,9 @@ model CnfMeasureType {
   descriptionFr   String?
   createdAt       DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime        @updatedAt @db.Timestamptz(6)
-  import          NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, measureTypeCode])
+  @@index([importId])
 }
 
 /// CNF Measure_Name.csv.
@@ -1222,9 +1132,9 @@ model CnfMeasureName {
   descriptionFr String?
   createdAt     DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt     DateTime        @updatedAt @db.Timestamptz(6)
-  import        NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, measureCode])
+  @@index([importId])
 }
 
 // Linked foods are instance-wide catalog data.

@@ -1,12 +1,12 @@
 import { createReadStream } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { createGunzip } from 'node:zlib';
-import { NutritionIngestionError } from '../nutrition-ingestion.error.js';
+import { ReferenceImportError } from './reference-import.error.js';
 
 const GZIP_MAGIC_0 = 0x1f;
 const GZIP_MAGIC_1 = 0x8b;
 
-export interface NutritionFileByteProgress {
+export interface ReferenceFileByteProgress {
   processedBytes: number;
   totalBytes: number;
 }
@@ -17,10 +17,10 @@ export interface NutritionFileByteProgress {
  * Decoding is incremental so a multi-byte character split across chunks
  * is preserved. `processedBytes` counts bytes read from disk.
  */
-export async function* streamNutritionFileText(
+export async function* streamReferenceFileText(
   path: string,
   fileName: string,
-  onBytes?: (progress: NutritionFileByteProgress) => void,
+  onBytes?: (progress: ReferenceFileByteProgress) => void,
 ): AsyncGenerator<string> {
   const info = await stat(path);
   const totalBytes = info.size;
@@ -49,17 +49,15 @@ export async function* streamNutritionFileText(
     }
   } catch (error: unknown) {
     if (gzip && isTruncatedGzip(error)) {
-      throw new NutritionIngestionError(`${fileName} gzip data is truncated.`);
+      throw new ReferenceImportError(`${fileName} gzip data is truncated.`);
     }
     const message =
       error instanceof Error ? error.message : 'The file could not be read.';
-    throw new NutritionIngestionError(
-      `${fileName} could not be read: ${message}`,
-    );
+    throw new ReferenceImportError(`${fileName} could not be read: ${message}`);
   }
 }
 
-export async function nutritionFileSize(path: string): Promise<number> {
+export async function referenceFileSize(path: string): Promise<number> {
   const info = await stat(path);
   return info.size;
 }

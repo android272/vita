@@ -7,7 +7,7 @@ import {
   fingerprintsMatch,
   listDirectoryInputFiles,
   optionsMatch,
-} from './nutrition-import-checkpoint.js';
+} from './reference-import-checkpoint.js';
 
 const temps: string[] = [];
 
@@ -17,7 +17,7 @@ afterEach(async () => {
   );
 });
 
-describe('nutrition import checkpoints', () => {
+describe('reference import checkpoints', () => {
   it('fingerprints files and rejects a changed digest', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'vita-checkpoint-'));
     temps.push(directory);

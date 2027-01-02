@@ -3,7 +3,7 @@ import {
   downloadProgressPercent,
   userFacingUsdaError,
 } from '../usda-progress.js';
-import { userFacingNutritionImportError } from '../pipeline/nutrition-import-progress.js';
+import { userFacingReferenceImportError } from '../../reference-data/pipeline/reference-import-progress.js';
 
 export { acquirePhaseProgress, downloadProgressPercent };
 
@@ -25,5 +25,5 @@ export function userFacingCnfError(value: string | null): string | null {
   if (usda !== null && usda !== value && !/USDA/i.test(usda)) {
     return usda;
   }
-  return userFacingNutritionImportError('CNF', value);
+  return userFacingReferenceImportError('CNF', value);
 }
