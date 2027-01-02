@@ -34,6 +34,9 @@ import {
   CORE_REFERENCE_MODULE_ID,
   CORE_REFERENCE_PERMISSIONS,
   NUTRITION_IMPORT_PERMISSION,
+  REFERENCE_DATA_READ_PERMISSION,
+  REFERENCE_DATA_WRITE_PERMISSION,
+  REFERENCE_ENTITY_RESOURCE,
 } from './reference-import-access.js';
 
 /**
@@ -320,6 +323,46 @@ export class AuthorizationService {
       moduleId: CORE_REFERENCE_MODULE_ID,
       permission: NUTRITION_IMPORT_PERMISSION,
     };
+    return this.authorizeDeclaredCore(
+      request,
+      { activeHouseholdId: principal.activeHouseholdId },
+      CORE_REFERENCE_MODULE_ID,
+      CORE_REFERENCE_PERMISSIONS,
+    );
+  }
+
+  /**
+   * Core reference-data check. `core` is not a product module.
+   * Custom household rows pass HOUSEHOLD ownership so grants and privacy
+   * locks apply. Imported rows omit ownership and stay instance-wide.
+   */
+  authorizeReferenceData(
+    principal: AuthorizationPrincipal,
+    check: {
+      action: 'read' | 'write';
+      resourceId?: string;
+      ownership?: RecordOwnership;
+    },
+  ): Promise<AuthorizationDecision> {
+    const permission =
+      check.action === 'read'
+        ? REFERENCE_DATA_READ_PERMISSION
+        : REFERENCE_DATA_WRITE_PERMISSION;
+    const request: AuthorizationRequest = {
+      userId: principal.userId ?? '',
+      householdId: principal.activeHouseholdId,
+      moduleId: CORE_REFERENCE_MODULE_ID,
+      permission,
+    };
+    if (check.resourceId !== undefined) {
+      request.resource = {
+        type: REFERENCE_ENTITY_RESOURCE,
+        id: check.resourceId,
+      };
+    }
+    if (check.ownership !== undefined) {
+      request.ownership = check.ownership;
+    }
     return this.authorizeDeclaredCore(
       request,
       { activeHouseholdId: principal.activeHouseholdId },

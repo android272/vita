@@ -52,6 +52,38 @@ export class CoreAuditResources implements OnModuleInit {
     });
 
     this.registry.register({
+      resourceType: 'reference-entity',
+      resolve: async (principal, resourceId) => {
+        if (principal.activeHouseholdId === null) {
+          return { status: 'unauthorized', href: null };
+        }
+        const visible = await this.prisma.referenceEntity.findFirst({
+          where: {
+            id: resourceId,
+            ...whereNotDeleted(),
+            OR: [
+              { householdId: principal.activeHouseholdId },
+              { householdId: null },
+            ],
+          },
+        });
+        if (visible === null) {
+          const existing = await this.prisma.referenceEntity.findUnique({
+            where: { id: resourceId },
+          });
+          if (existing === null) {
+            return { status: 'unavailable', href: null };
+          }
+          if (existing.deletedAt !== null) {
+            return { status: 'deleted', href: null };
+          }
+          return { status: 'unauthorized', href: null };
+        }
+        return { status: 'available', href: null };
+      },
+    });
+
+    this.registry.register({
       resourceType: 'food',
       resolve: async (principal, resourceId) => {
         if (principal.activeHouseholdId === null) {
