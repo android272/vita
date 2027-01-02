@@ -15,6 +15,7 @@ import { LinkedFoodJobModule } from './jobs/linked-food-job.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { NutritionImportModule } from './nutrition/nutrition-import.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { ReferenceDataModule } from './reference-data/reference-data.module.js';
 import { FoodLogModule } from './modules/food-log/food-log.module.js';
 import { MealPlanningModule } from './modules/meal-planning/meal-planning.module.js';
 import { PantryModule } from './modules/pantry/pantry.module.js';
@@ -49,6 +50,7 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
     AuthorizationModule,
     AuditModule,
     CatalogModule,
+    ReferenceDataModule,
     CommandsModule,
     EventsModule,
     FilesModule,

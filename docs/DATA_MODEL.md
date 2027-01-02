@@ -161,9 +161,11 @@ Authoritative owners. Other modules use the exported service or a versioned even
 
 ### 5.1 Core reference data
 
-Owner: Vita Core. Issue #260.
+Owner: Vita Core. Issues #260 and #261.
 
 Imported reference data is instance-wide. Custom household items set `householdId` and follow the same household isolation as custom `Food` rows. Entity kinds, domains, relationship types, claim types, and data-source codes are strings, so a new kind or source does not need a PostgreSQL enum. Staging tables stay separate from these normalized tables. `Food`, `NutritionImport`, and the linked-food models remain until later issues switch their code.
+
+Reads and writes go through the Core services in `apps/api/src/reference-data/`. Domains register entity kinds, identifier schemes, relationship types, and claim types in code. Descriptor synchronization updates `DataSource` and never downloads a dataset.
 
 A plant, its essential oil, a tincture, an infusion, and each constituent are separate `ReferenceEntity` rows. Preparations point at the plant with `derived_from`. An oil points at its compounds with `contains_constituent` and an amount range. A safety claim stays on the entity and `SourceRecord` that reported it.
 
