@@ -161,7 +161,7 @@ describe('food search text', () => {
   it('keeps the migration text config aligned with search', () => {
     const sql = readFileSync(
       new URL(
-        '../../prisma/migrations/20261221233000_add_food_search/migration.sql',
+        '../../prisma/migrations/20270102070000_baseline/migration.sql',
         import.meta.url,
       ),
       'utf8',
@@ -172,6 +172,10 @@ describe('food search text', () => {
     expect(sql).toContain('gin_trgm_ops');
     expect(sql).toContain('Food_searchVector_idx');
     expect(sql).toContain('CREATE TRIGGER food_search_vector');
-    expect(sql.toLowerCase()).not.toContain('http');
+    const searchFn = sql.slice(
+      sql.indexOf('CREATE OR REPLACE FUNCTION food_search_vector()'),
+      sql.indexOf('CREATE TRIGGER food_search_vector'),
+    );
+    expect(searchFn.toLowerCase()).not.toContain('http');
   });
 });

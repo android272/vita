@@ -1,0 +1,49 @@
+// Vita Core owns this file. Nutrition extension of the shared reference
+// catalog. Per-100 g amounts and portion density stay in Nutrition.
+// FoodNutrient and FoodPortion stay on Food in core.prisma until #263
+// moves them here and points them at FoodProfile.entityId.
+
+/// Display group for a nutrient. `core` is the Nutrition Facts panel.
+/// `vitamin_mineral` is vitamins and minerals. `detailed` is everything else.
+enum NutrientDisplayTier {
+  core
+  vitamin_mineral
+  detailed
+}
+
+/// Food-specific fields for one ReferenceEntity. The plant, oil, tincture,
+/// infusion, and constituent rows in a Materia Medica catalog have no
+/// FoodProfile. Each imported source food and each combined food will have one.
+model FoodProfile {
+  entityId                  String          @id @db.Uuid
+  brand                     String?
+  isPackaged                Boolean         @default(false)
+  foodCategory              String?
+  defaultServingDescription String?
+  createdAt                 DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt                 DateTime        @updatedAt @db.Timestamptz(6)
+  entity                    ReferenceEntity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@index([foodCategory])
+  @@index([isPackaged])
+}
+
+/// Instance-wide nutrient reference. No householdId and no deletedAt.
+/// `unit` is the unit of FoodNutrient.amountPer100g (g, kcal, mg), not a food portion unit.
+/// `parentCode` names another Nutrient.code for compound groupings. It is not a foreign key.
+model Nutrient {
+  id           String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code         String               @unique
+  name         String
+  unit         String
+  displayTier  NutrientDisplayTier  @default(detailed)
+  parentCode   String?
+  displayOrder Int                  @default(100000)
+  createdAt    DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime             @updatedAt @db.Timestamptz(6)
+  foods        FoodNutrient[]
+  linkedFoods  LinkedFoodNutrient[]
+
+  @@index([displayOrder])
+  @@index([parentCode])
+}

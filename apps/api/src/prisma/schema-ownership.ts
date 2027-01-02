@@ -5,9 +5,10 @@ import { join, relative, sep } from 'node:path';
 /**
  * Schema ownership for the Prisma folder.
  *
- * Ownership is the file name. `core.prisma` and `core-<kebab>.prisma` belong
- * to Vita Core. `<moduleId>.prisma` belongs to that module. The rules are
- * documented in docs/DATA_MODEL.md sections 4.1 and 4.2.
+ * Ownership is the file name. `core.prisma`, `core-<kebab>.prisma`,
+ * `reference-data.prisma`, and `nutrition.prisma` belong to Vita Core.
+ * `<moduleId>.prisma` belongs to that module. The rules are documented in
+ * docs/DATA_MODEL.md sections 4.1 and 4.2.
  */
 
 export const SCHEMA_DIR = 'apps/api/prisma/schema';
@@ -18,6 +19,11 @@ export const LEGACY_SCHEMA_PATH = 'apps/api/prisma/schema.prisma';
 
 const OFFICIAL_SCHEMA_FILE = /^apps\/api\/prisma\/schema\/[^/]+\.prisma$/;
 const CORE_FILE_NAME = /^core(?:-[a-z0-9]+)+$/;
+const CORE_OWNED_SCHEMA_FILES = new Set([
+  'core.prisma',
+  'reference-data.prisma',
+  'nutrition.prisma',
+]);
 const SCALAR_TYPES = new Set([
   'String',
   'Boolean',
@@ -138,14 +144,14 @@ export function schemaOwnerFromFileName(
     };
   }
   const base = fileName.slice(0, -'.prisma'.length);
-  if (base === CORE_OWNER) {
+  if (CORE_OWNED_SCHEMA_FILES.has(fileName) || base === CORE_OWNER) {
     return { ok: true, owner: CORE_OWNER };
   }
   if (base.startsWith('core-')) {
     if (!CORE_FILE_NAME.test(base)) {
       return {
         ok: false,
-        message: `Schema file ${fileName} is not a valid Core file. Use core.prisma or core-<kebab>.prisma, for example core-food.prisma.`,
+        message: `Schema file ${fileName} is not a valid Core file. Use core.prisma, core-<kebab>.prisma, reference-data.prisma, or nutrition.prisma.`,
       };
     }
     return { ok: true, owner: CORE_OWNER };
@@ -153,7 +159,7 @@ export function schemaOwnerFromFileName(
   if (!isModuleId(base)) {
     return {
       ok: false,
-      message: `Schema file ${fileName} must be core.prisma, core-<kebab>.prisma, or <moduleId>.prisma. "${base}" is not a module id.`,
+      message: `Schema file ${fileName} must be core.prisma, core-<kebab>.prisma, reference-data.prisma, nutrition.prisma, or <moduleId>.prisma. "${base}" is not a module id.`,
     };
   }
   return { ok: true, owner: base };
@@ -401,7 +407,7 @@ export function lintChange(change: SchemaChange): OwnershipViolation[] {
     if (modules.length > 0 && !corePlatform) {
       violations.push({
         code: 'unowned-schema-edit',
-        message: `This change edits Core schema models and also changes module ${modules.join(', ')} without Core platform code. core.prisma is Core-only. A module change may edit prisma/schema/<moduleId>.prisma and a migration, not Core models.`,
+        message: `This change edits Core schema models and also changes module ${modules.join(', ')} without Core platform code. core.prisma, reference-data.prisma, and nutrition.prisma are Core-only. A module change may edit prisma/schema/<moduleId>.prisma and a migration, not Core models.`,
       });
     }
     return violations;

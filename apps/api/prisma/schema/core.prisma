@@ -91,30 +91,33 @@ model User {
   createdAt    DateTime         @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime         @updatedAt @db.Timestamptz(6)
 
-  memberships            HouseholdMember[]
-  credentials            AuthCredential[]
-  createdRecords         UserDataRecord[]          @relation("UserDataRecordCreator")
-  updatedRecords         UserDataRecord[]          @relation("UserDataRecordUpdater")
-  sessions               Session[]
-  createdFoods           Food[]                    @relation("FoodCreator")
-  updatedFoods           Food[]                    @relation("FoodUpdater")
-  userSettings           UserSetting[]
-  modulePrivacy          UserModulePrivacy[]
-  workspaceStates        WorkspaceState[]
-  ownedFiles             FileAsset[]               @relation("FileAssetOwner")
-  createdFiles           FileAsset[]               @relation("FileAssetCreator")
-  updatedFiles           FileAsset[]               @relation("FileAssetUpdater")
-  grantsGiven            AccessGrant[]             @relation("AccessGrantGrantor")
-  grantsReceived         AccessGrant[]             @relation("AccessGrantGrantee")
-  ownedAccessGrants      AccessGrant[]             @relation("AccessGrantOwner")
-  managedPeople          ManagementRelationship[]  @relation("ManagementManager")
-  managers               ManagementRelationship[]  @relation("ManagementSubject")
-  grantedManagement      ManagementRelationship[]  @relation("ManagementGrantedBy")
-  privacyControlled      RecordPrivacyController[] @relation("PrivacyController")
-  subjectRestrictions    SubjectRestriction[]
-  guardianshipsHeld      GuardianshipArrangement[] @relation("GuardianUser")
-  guardianshipsAsSubject GuardianshipArrangement[] @relation("GuardianshipSubject")
-  notifications          Notification[]
+  memberships              HouseholdMember[]
+  credentials              AuthCredential[]
+  createdRecords           UserDataRecord[]          @relation("UserDataRecordCreator")
+  updatedRecords           UserDataRecord[]          @relation("UserDataRecordUpdater")
+  sessions                 Session[]
+  createdFoods             Food[]                    @relation("FoodCreator")
+  updatedFoods             Food[]                    @relation("FoodUpdater")
+  createdReferenceEntities ReferenceEntity[]         @relation("ReferenceEntityCreator")
+  updatedReferenceEntities ReferenceEntity[]         @relation("ReferenceEntityUpdater")
+  reviewedMatchMembers     EntityMatchMember[]       @relation("EntityMatchMemberReviewer")
+  userSettings             UserSetting[]
+  modulePrivacy            UserModulePrivacy[]
+  workspaceStates          WorkspaceState[]
+  ownedFiles               FileAsset[]               @relation("FileAssetOwner")
+  createdFiles             FileAsset[]               @relation("FileAssetCreator")
+  updatedFiles             FileAsset[]               @relation("FileAssetUpdater")
+  grantsGiven              AccessGrant[]             @relation("AccessGrantGrantor")
+  grantsReceived           AccessGrant[]             @relation("AccessGrantGrantee")
+  ownedAccessGrants        AccessGrant[]             @relation("AccessGrantOwner")
+  managedPeople            ManagementRelationship[]  @relation("ManagementManager")
+  managers                 ManagementRelationship[]  @relation("ManagementSubject")
+  grantedManagement        ManagementRelationship[]  @relation("ManagementGrantedBy")
+  privacyControlled        RecordPrivacyController[] @relation("PrivacyController")
+  subjectRestrictions      SubjectRestriction[]
+  guardianshipsHeld        GuardianshipArrangement[] @relation("GuardianUser")
+  guardianshipsAsSubject   GuardianshipArrangement[] @relation("GuardianshipSubject")
+  notifications            Notification[]
 }
 
 /// Authentication secret for one User. Separate from identity so a
@@ -145,6 +148,7 @@ model Household {
   members            HouseholdMember[]
   sessions           Session[]
   foods              Food[]
+  referenceEntities  ReferenceEntity[]
   householdSettings  HouseholdSetting[]
   userSettings       UserSetting[]
   modulePrivacy      UserModulePrivacy[]
@@ -343,23 +347,23 @@ enum NotificationDeliveryKind {
 /// Stores identifiers only. Titles, notes, and preview text are rebuilt at
 /// delivery after a fresh authorization check. A queued row is not a grant.
 model Notification {
-  id              String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  recipientUserId String                     @db.Uuid
-  householdId     String                     @db.Uuid
+  id              String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipientUserId String                    @db.Uuid
+  householdId     String                    @db.Uuid
   moduleId        String
   permission      String
   eventName       String
   eventId         String
   resourceType    String?
   resourceId      String?
-  status          NotificationStatus         @default(QUEUED)
+  status          NotificationStatus        @default(QUEUED)
   deliveryKind    NotificationDeliveryKind?
-  createdAt       DateTime                   @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime                   @updatedAt @db.Timestamptz(6)
-  deletedAt       DateTime?                  @db.Timestamptz(6)
-  deliveredAt     DateTime?                  @db.Timestamptz(6)
-  recipient       User                       @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
-  household       Household                  @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  createdAt       DateTime                  @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime                  @updatedAt @db.Timestamptz(6)
+  deletedAt       DateTime?                 @db.Timestamptz(6)
+  deliveredAt     DateTime?                 @db.Timestamptz(6)
+  recipient       User                      @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+  household       Household                 @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
   @@unique([recipientUserId, eventId])
   @@index([recipientUserId, createdAt])
@@ -403,34 +407,34 @@ enum FileAssetStatus {
 /// `storageKey` and `thumbnailKey` are server-generated relative keys.
 /// They are not client paths.
 model FileAsset {
-  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  householdId  String          @db.Uuid
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  householdId       String            @db.Uuid
   /// Set when the file is personal. Null means every household member may use it.
-  userId       String?         @db.Uuid
+  userId            String?           @db.Uuid
   /// Relative key of the original bytes. Generated by the server.
-  storageKey   String          @unique
+  storageKey        String            @unique
   /// Relative key of the thumbnail. Null while the upload is pending.
-  thumbnailKey String?         @unique
-  mimeType     String?
-  byteSize     Int?
+  thumbnailKey      String?           @unique
+  mimeType          String?
+  byteSize          Int?
   /// SHA-256 hex of the stored original bytes. Null while the upload is pending.
-  checksum     String?
-  status       FileAssetStatus @default(PENDING)
+  checksum          String?
+  status            FileAssetStatus   @default(PENDING)
   /// Copied from the owning record. Downloads re-check the owner.
-  sensitivity  RecordSensitivity @default(STANDARD)
+  sensitivity       RecordSensitivity @default(STANDARD)
   /// Module that attached this file. Null for a standalone upload.
-  ownerModuleId String?
+  ownerModuleId     String?
   ownerResourceType String?
-  ownerResourceId String?      @db.Uuid
-  createdById  String?         @db.Uuid
-  updatedById  String?         @db.Uuid
-  createdAt    DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt    DateTime        @updatedAt @db.Timestamptz(6)
-  deletedAt    DateTime?       @db.Timestamptz(6)
-  household    Household       @relation(fields: [householdId], references: [id], onDelete: Restrict)
-  owner        User?           @relation("FileAssetOwner", fields: [userId], references: [id], onDelete: Restrict)
-  createdBy    User?           @relation("FileAssetCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  updatedBy    User?           @relation("FileAssetUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  ownerResourceId   String?           @db.Uuid
+  createdById       String?           @db.Uuid
+  updatedById       String?           @db.Uuid
+  createdAt         DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime          @updatedAt @db.Timestamptz(6)
+  deletedAt         DateTime?         @db.Timestamptz(6)
+  household         Household         @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  owner             User?             @relation("FileAssetOwner", fields: [userId], references: [id], onDelete: Restrict)
+  createdBy         User?             @relation("FileAssetCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy         User?             @relation("FileAssetUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
 
   @@index([householdId])
   @@index([userId])
@@ -459,39 +463,39 @@ enum FoodSource {
 /// later (issue #30), not here. `deletedAt` soft-deletes a USER food.
 /// Imports are replaced by their translator and are not soft-deleted.
 model Food {
-  id           String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                      String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   /// Set for USER. Null for USDA_FDC, CNF, OPEN_FOOD_FACTS, and VITA.
-  householdId  String?                  @db.Uuid
-  name         String
-  description  String?
-  source       FoodSource
+  householdId             String?                  @db.Uuid
+  name                    String
+  description             String?
+  source                  FoodSource
   /// Stable id within `source`. The API generates one for USER.
   /// Unique together with `source`. Importers set the source's own id.
-  sourceId     String
+  sourceId                String
   /// Free-form label such as "herbs" or "cleaning supplies". Not an enum.
-  category     String?
-  brand        String?
+  category                String?
+  brand                   String?
   /// Source dataset within `source`, such as USDA `foundation_food`.
   /// Null when the translator does not record one. Staging is purged, so
   /// this catalog column is what linked-food priority reads.
-  sourceDataset String?
+  sourceDataset           String?
   /// Full-text document for food search. `simple` config over name,
   /// description, brand, and category. The food_search_vector trigger
   /// writes it. The API does not.
-  searchVector Unsupported("tsvector")?
-  createdAt    DateTime                 @default(now()) @db.Timestamptz(6)
-  updatedAt    DateTime                 @updatedAt @db.Timestamptz(6)
-  deletedAt    DateTime?                @db.Timestamptz(6)
-  createdById  String?                  @db.Uuid
-  updatedById  String?                  @db.Uuid
-  household    Household?               @relation(fields: [householdId], references: [id], onDelete: Restrict)
-  createdBy    User?                    @relation("FoodCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  updatedBy    User?                    @relation("FoodUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
-  nutrients    FoodNutrient[]
-  portions     FoodPortion[]
-  linkedMember LinkedFoodMember?
-  suppliedLinkedNutrients LinkedFoodNutrient[] @relation("LinkedFoodNutrientSupplier")
-  suppliedLinkedPortions  LinkedFoodPortion[]  @relation("LinkedFoodPortionSupplier")
+  searchVector            Unsupported("tsvector")?
+  createdAt               DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime                 @updatedAt @db.Timestamptz(6)
+  deletedAt               DateTime?                @db.Timestamptz(6)
+  createdById             String?                  @db.Uuid
+  updatedById             String?                  @db.Uuid
+  household               Household?               @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  createdBy               User?                    @relation("FoodCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy               User?                    @relation("FoodUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  nutrients               FoodNutrient[]
+  portions                FoodPortion[]
+  linkedMember            LinkedFoodMember?
+  suppliedLinkedNutrients LinkedFoodNutrient[]     @relation("LinkedFoodNutrientSupplier")
+  suppliedLinkedPortions  LinkedFoodPortion[]      @relation("LinkedFoodPortionSupplier")
 
   @@unique([source, sourceId])
   @@index([householdId])
@@ -503,35 +507,8 @@ model Food {
   @@index([searchVector], map: "Food_searchVector_idx", type: Gin)
 }
 
-/// Display group for a nutrient. `core` is the Nutrition Facts panel.
-/// `vitamin_mineral` is vitamins and minerals. `detailed` is everything else.
-enum NutrientDisplayTier {
-  core
-  vitamin_mineral
-  detailed
-}
-
-/// Instance-wide nutrient reference. No householdId and no deletedAt.
-/// `unit` is the unit of FoodNutrient.amountPer100g (g, kcal, mg), not a food portion unit.
-/// `parentCode` names another Nutrient.code for compound groupings. It is not a foreign key.
-model Nutrient {
-  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code         String              @unique
-  name         String
-  unit         String
-  displayTier  NutrientDisplayTier @default(detailed)
-  parentCode   String?
-  displayOrder Int                 @default(100000)
-  createdAt    DateTime            @default(now()) @db.Timestamptz(6)
-  updatedAt    DateTime            @updatedAt @db.Timestamptz(6)
-  foods        FoodNutrient[]
-  linkedFoods  LinkedFoodNutrient[]
-
-  @@index([displayOrder])
-  @@index([parentCode])
-}
-
 /// Amount of one nutrient in 100 g of a food. Absent rows mean the food has no nutrition data.
+/// Nutrient lives in nutrition.prisma. FoodNutrient stays attached to Food until issue #263.
 model FoodNutrient {
   id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   foodId        String   @db.Uuid
@@ -591,69 +568,69 @@ enum NutritionImportStatus {
 /// Instance-wide reference import: no householdId and no deletedAt.
 /// Recipes, the pantry, and the food log do not read this row. They read Food.
 model NutritionImport {
-  id                 String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  source             NutritionImportSource
+  id                  String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source              NutritionImportSource
   /// Label of the dataset that was loaded, such as "FoodData Central December 2025".
-  datasetVersion     String
-  loadedAt           DateTime              @db.Timestamptz(6)
-  translationStatus  NutritionImportStatus
+  datasetVersion      String
+  loadedAt            DateTime                     @db.Timestamptz(6)
+  translationStatus   NutritionImportStatus
   /// When translation last succeeded. Null until the first success.
-  translatedAt       DateTime?             @db.Timestamptz(6)
+  translatedAt        DateTime?                    @db.Timestamptz(6)
   /// Message from the latest failed attempt. Null after success and before the first attempt.
-  errorMessage       String?
+  errorMessage        String?
   /// File, column, and row detail from the latest failed attempt.
-  errorDetails       String?
+  errorDetails        String?
   /// When raw staging rows for this import were deleted.
   /// Null while those rows are still stored. The audit row itself stays.
-  stagingPurgedAt    DateTime?             @db.Timestamptz(6)
+  stagingPurgedAt     DateTime?                    @db.Timestamptz(6)
   /// Catalog foods written by the last successful translation. Null until then.
-  foodCount          Int?
+  foodCount           Int?
   /// Catalog nutrients used by that translation. Null until then.
-  nutrientCount      Int?
+  nutrientCount       Int?
   /// Catalog portions written by that translation. Null until then.
-  portionCount       Int?
+  portionCount        Int?
   /// Staging rows deleted when stagingPurgedAt was set. Null until a purge.
-  stagingRowCount    Int?
+  stagingRowCount     Int?
   /// True when the importer was asked to keep raw staging rows for inspection.
   /// A later bulk import leaves those rows in place until a manual prune.
-  keepStaging        Boolean               @default(false)
+  keepStaging         Boolean                      @default(false)
   /// Versioned import summary. Survives staging purge. Null on older runs.
-  report             Json?                 @db.JsonB
+  report              Json?                        @db.JsonB
   /// Import phase stored with the last committed checkpoint. Null when the run is not resumable.
-  checkpointPhase    String?
+  checkpointPhase     String?
   /// Source file named by the last committed checkpoint. Null when the phase has no current file.
-  checkpointFile     String?
+  checkpointFile      String?
   /// Last committed record ordinal or ordered food cursor. Null until the first checkpoint.
-  checkpointOrdinal  Int?
+  checkpointOrdinal   Int?
   /// Accumulated catalog and progress counts. Summary only; no raw source rows.
-  checkpointCounts   Json?                 @db.JsonB
+  checkpointCounts    Json?                        @db.JsonB
   /// Source options used by this run, such as includeBranded. Needed to resume with the same plan.
-  checkpointOptions  Json?                 @db.JsonB
+  checkpointOptions   Json?                        @db.JsonB
   /// SHA-256 fingerprint of each input file. Used to reject a changed or missing file on resume.
-  checkpointFiles    Json?                 @db.JsonB
+  checkpointFiles     Json?                        @db.JsonB
   /// When the last checkpoint was written.
-  checkpointUpdatedAt DateTime?            @db.Timestamptz(6)
+  checkpointUpdatedAt DateTime?                    @db.Timestamptz(6)
   /// Resume is refused after this time. Checkpoints stay on the audit row.
-  resumeExpiresAt    DateTime?             @db.Timestamptz(6)
+  resumeExpiresAt     DateTime?                    @db.Timestamptz(6)
   /// Set when a newer import of the same source started. An old resume cannot overwrite newer data.
-  resumeSupersededAt DateTime?             @db.Timestamptz(6)
-  createdAt          DateTime              @default(now()) @db.Timestamptz(6)
-  updatedAt          DateTime              @updatedAt @db.Timestamptz(6)
-  usdaFoods          UsdaFood[]
-  usdaNutrients      UsdaNutrient[]
-  usdaFoodNutrients  UsdaFoodNutrient[]
-  usdaFoodPortions   UsdaFoodPortion[]
-  usdaMeasureUnits   UsdaMeasureUnit[]
-  usdaFoodCategories UsdaFoodCategory[]
-  usdaBrandedFoods   UsdaBrandedFood[]
-  usdaSkippedFoods   UsdaSkippedFood[]
-  cnfFoods           CnfFood[]
-  cnfFoodGroups      CnfFoodGroup[]
-  cnfNutrients       CnfNutrient[]
-  cnfNutrientAmounts CnfNutrientAmount[]
-  cnfMeasureWeights  CnfMeasureWeightConversion[]
-  cnfMeasureTypes    CnfMeasureType[]
-  cnfMeasureNames    CnfMeasureName[]
+  resumeSupersededAt  DateTime?                    @db.Timestamptz(6)
+  createdAt           DateTime                     @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime                     @updatedAt @db.Timestamptz(6)
+  usdaFoods           UsdaFood[]
+  usdaNutrients       UsdaNutrient[]
+  usdaFoodNutrients   UsdaFoodNutrient[]
+  usdaFoodPortions    UsdaFoodPortion[]
+  usdaMeasureUnits    UsdaMeasureUnit[]
+  usdaFoodCategories  UsdaFoodCategory[]
+  usdaBrandedFoods    UsdaBrandedFood[]
+  usdaSkippedFoods    UsdaSkippedFood[]
+  cnfFoods            CnfFood[]
+  cnfFoodGroups       CnfFoodGroup[]
+  cnfNutrients        CnfNutrient[]
+  cnfNutrientAmounts  CnfNutrientAmount[]
+  cnfMeasureWeights   CnfMeasureWeightConversion[]
+  cnfMeasureTypes     CnfMeasureType[]
+  cnfMeasureNames     CnfMeasureName[]
 }
 
 /// Who caused an audit event. USER is a signed-in or attributed identity.
@@ -1062,11 +1039,11 @@ model GuardianshipArrangement {
 /// FoodLogEntry.ownershipScope for rows created before cutoffAt.
 /// Instance configuration: no householdId and no deletedAt.
 model FoodLogAccessMigration {
-  id        String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   policy    FoodLogExistingAccessPolicy
   /// Entries created before this timestamp follow `policy`.
-  cutoffAt  DateTime                     @db.Timestamptz(6)
-  appliedAt DateTime                     @default(now()) @db.Timestamptz(6)
+  cutoffAt  DateTime                    @db.Timestamptz(6)
+  appliedAt DateTime                    @default(now()) @db.Timestamptz(6)
   notes     String
 }
 
@@ -1135,37 +1112,37 @@ model UsdaSkippedFood {
 /// CNF Food_Name.csv. Cells stay text in Health Canada's columns.
 /// This table has no householdId and no deletedAt.
 model CnfFood {
-  id                      String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId                String          @db.Uuid
-  foodCode                String
-  foodDescriptionEn       String
-  foodDescriptionFr       String?
-  alternateDescriptionEn  String?
-  alternateDescriptionFr  String?
-  foodSourceCode          String?
-  usdaNdbCode             String?
-  cnfFoodGroupCode        String?
-  commentEn               String?
-  commentFr               String?
-  scientificName          String?
-  foodLastUpdatedDate     String?
-  createdAt               DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt               DateTime        @updatedAt @db.Timestamptz(6)
-  import                  NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  id                     String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId               String          @db.Uuid
+  foodCode               String
+  foodDescriptionEn      String
+  foodDescriptionFr      String?
+  alternateDescriptionEn String?
+  alternateDescriptionFr String?
+  foodSourceCode         String?
+  usdaNdbCode            String?
+  cnfFoodGroupCode       String?
+  commentEn              String?
+  commentFr              String?
+  scientificName         String?
+  foodLastUpdatedDate    String?
+  createdAt              DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime        @updatedAt @db.Timestamptz(6)
+  import                 NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, foodCode])
 }
 
 /// CNF CNF_Food_Group.csv.
 model CnfFoodGroup {
-  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId       String          @db.Uuid
-  foodGroupCode  String
-  descriptionEn  String
-  descriptionFr  String?
-  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
-  import         NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId      String          @db.Uuid
+  foodGroupCode String
+  descriptionEn String
+  descriptionFr String?
+  createdAt     DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime        @updatedAt @db.Timestamptz(6)
+  import        NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, foodGroupCode])
 }
@@ -1190,62 +1167,62 @@ model CnfNutrient {
 
 /// CNF Nutrient_Amount.csv. Amounts stay text until the CNF translator runs.
 model CnfNutrientAmount {
-  id                       String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId                 String          @db.Uuid
-  foodCode                 String
-  nutrientCode             String
-  nutrientAmount           String?
-  stdError                 String?
-  observations             String?
-  nutrientSourceCode       String?
-  nutrientLastUpdatedDate  String?
-  createdAt                DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt                DateTime        @updatedAt @db.Timestamptz(6)
-  import                   NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  id                      String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId                String          @db.Uuid
+  foodCode                String
+  nutrientCode            String
+  nutrientAmount          String?
+  stdError                String?
+  observations            String?
+  nutrientSourceCode      String?
+  nutrientLastUpdatedDate String?
+  createdAt               DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime        @updatedAt @db.Timestamptz(6)
+  import                  NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, foodCode, nutrientCode])
 }
 
 /// CNF Measure_Weight_Conversion.csv. The conversion value is grams in CNF 2026.
 model CnfMeasureWeightConversion {
-  id                                      String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId                                String          @db.Uuid
-  foodCode                                String
-  measureTypeCode                         String
-  measureCode                             String
-  measureWeightConversion                 String?
-  measureWeightConversionLastUpdatedDate  String?
-  createdAt                               DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt                               DateTime        @updatedAt @db.Timestamptz(6)
-  import                                  NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  id                                     String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId                               String          @db.Uuid
+  foodCode                               String
+  measureTypeCode                        String
+  measureCode                            String
+  measureWeightConversion                String?
+  measureWeightConversionLastUpdatedDate String?
+  createdAt                              DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt                              DateTime        @updatedAt @db.Timestamptz(6)
+  import                                 NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, foodCode, measureTypeCode, measureCode])
 }
 
 /// CNF Measure_Type.csv.
 model CnfMeasureType {
-  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId       String          @db.Uuid
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId        String          @db.Uuid
   measureTypeCode String
-  descriptionEn  String
-  descriptionFr  String?
-  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
-  import         NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  descriptionEn   String
+  descriptionFr   String?
+  createdAt       DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(6)
+  import          NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, measureTypeCode])
 }
 
 /// CNF Measure_Name.csv.
 model CnfMeasureName {
-  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  importId       String          @db.Uuid
-  measureCode    String
-  descriptionEn  String
-  descriptionFr  String?
-  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
-  import         NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId      String          @db.Uuid
+  measureCode   String
+  descriptionEn String
+  descriptionFr String?
+  createdAt     DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime        @updatedAt @db.Timestamptz(6)
+  import        NutritionImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 
   @@unique([importId, measureCode])
 }
@@ -1289,17 +1266,17 @@ model LinkedFoodMember {
 /// Combined nutrient amount for one linked food.
 /// The value is copied from the highest-priority member that has that nutrient.
 model LinkedFoodNutrient {
-  id              String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  linkedFoodId    String     @db.Uuid
-  nutrientId      String     @db.Uuid
-  amountPer100g   Decimal    @db.Decimal(16, 6)
-  suppliedSource  FoodSource
-  suppliedFoodId  String     @db.Uuid
-  createdAt       DateTime   @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime   @updatedAt @db.Timestamptz(6)
-  linkedFood      LinkedFood @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
-  nutrient        Nutrient   @relation(fields: [nutrientId], references: [id], onDelete: Restrict)
-  suppliedFood    Food       @relation("LinkedFoodNutrientSupplier", fields: [suppliedFoodId], references: [id], onDelete: Restrict)
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  linkedFoodId   String     @db.Uuid
+  nutrientId     String     @db.Uuid
+  amountPer100g  Decimal    @db.Decimal(16, 6)
+  suppliedSource FoodSource
+  suppliedFoodId String     @db.Uuid
+  createdAt      DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime   @updatedAt @db.Timestamptz(6)
+  linkedFood     LinkedFood @relation(fields: [linkedFoodId], references: [id], onDelete: Restrict)
+  nutrient       Nutrient   @relation(fields: [nutrientId], references: [id], onDelete: Restrict)
+  suppliedFood   Food       @relation("LinkedFoodNutrientSupplier", fields: [suppliedFoodId], references: [id], onDelete: Restrict)
 
   @@unique([linkedFoodId, nutrientId])
   @@index([nutrientId])
