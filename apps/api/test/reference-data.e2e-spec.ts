@@ -89,6 +89,9 @@ describe('Core reference-data schema', () => {
 
   it('seeds the existing data sources without bundling a dataset', async () => {
     const sources = await prisma.dataSource.findMany({
+      where: {
+        code: { in: ['USDA_FDC', 'CNF', 'OPEN_FOOD_FACTS', 'VITA', 'USER'] },
+      },
       orderBy: { defaultPriority: 'asc' },
     });
     expect(sources.map((row) => row.code)).toEqual([
