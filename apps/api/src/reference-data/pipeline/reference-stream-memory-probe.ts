@@ -1,4 +1,4 @@
-import { streamNutritionCsvRecords } from './nutrition-csv-stream.js';
+import { streamReferenceCsvRecords } from './reference-csv-stream.js';
 
 const path = process.argv[2];
 if (path === undefined || path.trim() === '') {
@@ -8,7 +8,7 @@ if (path === undefined || path.trim() === '') {
 const before = process.memoryUsage().heapUsed;
 let peak = before;
 let rows = 0;
-for await (const record of streamNutritionCsvRecords(path, {
+for await (const record of streamReferenceCsvRecords(path, {
   fileName: 'fixture.csv',
 })) {
   rows += 1;

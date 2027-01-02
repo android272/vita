@@ -7,13 +7,13 @@ describe('NutritionDataSourcesService', () => {
       food: {
         groupBy: async () => [{ source: 'USDA_FDC', _count: { _all: 4 } }],
       },
-      nutritionImport: {
+      referenceImport: {
         findFirst: async ({
           where,
         }: {
-          where: { source: string };
+          where: { sourceCode: string };
         }): Promise<{ datasetVersion: string } | null> => {
-          if (where.source === 'USDA_FDC') {
+          if (where.sourceCode === 'USDA_FDC') {
             return {
               datasetVersion: 'FoodData Central Foundation Foods October 2026',
             };

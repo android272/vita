@@ -13,8 +13,8 @@ import {
   USDA_DOWNLOAD_FETCHER,
 } from '../nutrition/usda-download.js';
 import { UsdaOverviewService } from '../nutrition/usda-overview.service.js';
-import { UsdaImportProcessor } from './usda-import.processor.js';
-import { UsdaImportQueueService } from './usda-import-queue.service.js';
+import { ReferenceImportProcessor } from './reference-import.processor.js';
+import { ReferenceImportQueueService } from './reference-import-queue.service.js';
 
 /**
  * BullMQ queue for the USDA bulk import.
@@ -24,8 +24,8 @@ import { UsdaImportQueueService } from './usda-import-queue.service.js';
 @Module({
   imports: [NutritionModule, NutritionImportAuthModule],
   providers: [
-    UsdaImportProcessor,
-    UsdaImportQueueService,
+    ReferenceImportProcessor,
+    ReferenceImportQueueService,
     UsdaAcquireService,
     UsdaOverviewService,
     CnfAcquireService,
@@ -42,11 +42,11 @@ import { UsdaImportQueueService } from './usda-import-queue.service.js';
     },
   ],
   exports: [
-    UsdaImportQueueService,
+    ReferenceImportQueueService,
     UsdaOverviewService,
     CnfOverviewService,
     NutritionModule,
     NutritionImportAuthModule,
   ],
 })
-export class UsdaImportJobModule {}
+export class ReferenceImportJobModule {}

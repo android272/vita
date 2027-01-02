@@ -144,7 +144,6 @@ describe('Prisma migrations', () => {
       'InstanceSetting',
       'InstanceModule',
       'ModuleSetting',
-      'NutritionImport',
       'UsdaFood',
       'UsdaNutrient',
       'UsdaFoodNutrient',
@@ -207,16 +206,11 @@ describe('Prisma migrations', () => {
 
   it('adds nutrition staging without a household id', () => {
     const sql = baselineSql();
-    expect(sql).toContain(
-      `CREATE TYPE "NutritionImportSource" AS ENUM ('USDA_FDC', 'CNF', 'OPEN_FOOD_FACTS')`,
-    );
-    expect(sql).toContain(
-      `CREATE TYPE "NutritionImportStatus" AS ENUM ('LOADING', 'LOADED', 'SUCCEEDED', 'FAILED')`,
-    );
-    expect(sql).toContain('CREATE TABLE "NutritionImport"');
+    expect(sql).not.toContain('CREATE TABLE "NutritionImport"');
+    expect(sql).toContain('CREATE TABLE "ReferenceImport"');
     expect(sql).toContain('"datasetVersion" TEXT NOT NULL');
     expect(sql).toContain(
-      '"translationStatus" "NutritionImportStatus" NOT NULL',
+      '"translationStatus" "ReferenceImportStatus" NOT NULL',
     );
     expect(sql).toContain('"errorDetails" TEXT');
     expect(sql).toContain('"keepStaging" BOOLEAN NOT NULL DEFAULT false');
@@ -233,9 +227,9 @@ describe('Prisma migrations', () => {
     expect(sql).toContain('CREATE TABLE "CnfMeasureWeightConversion"');
     expect(sql).toContain('"foodCode" TEXT NOT NULL');
     expect(sql).toContain('ON DELETE CASCADE');
-    const nutritionImport = modelBlock(schemaText(), 'NutritionImport');
-    expect(nutritionImport).not.toMatch(/^\s*householdId\s/m);
-    expect(nutritionImport).not.toMatch(/^\s*deletedAt\s/m);
+    const referenceImport = modelBlock(schemaText(), 'ReferenceImport');
+    expect(referenceImport).not.toMatch(/^\s*householdId\s/m);
+    expect(referenceImport).not.toMatch(/^\s*deletedAt\s/m);
     const usdaFood = modelBlock(schemaText(), 'UsdaFood');
     expect(usdaFood).not.toMatch(/^\s*householdId\s/m);
     expect(usdaFood).not.toMatch(/^\s*deletedAt\s/m);

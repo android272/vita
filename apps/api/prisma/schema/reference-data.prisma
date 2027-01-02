@@ -15,7 +15,6 @@ enum RedistributionPolicy {
 }
 
 /// Latest translation attempt for one reference-data load.
-/// Same lifecycle as NutritionImportStatus. NutritionImport stays until #262.
 enum ReferenceImportStatus {
   LOADING
   LOADED
@@ -53,7 +52,7 @@ model DataSource {
 }
 
 /// One load of a reference-data source into staging.
-/// Replaces NutritionImport after #262. Staging tables stay adapter-owned
+/// Staging tables stay adapter-owned
 /// and are not back-related here. License fields are a snapshot so a later
 /// DataSource edit does not rewrite import history.
 model ReferenceImport {

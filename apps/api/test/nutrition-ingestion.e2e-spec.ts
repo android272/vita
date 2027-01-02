@@ -104,28 +104,31 @@ describe('nutrition staging and USDA translation', () => {
     expect(food).not.toHaveProperty('name');
     expect(food).not.toHaveProperty('householdId');
 
-    const stored = await prisma.nutritionImport.findUniqueOrThrow({
+    const stored = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: imported.id },
-      include: {
-        usdaFoods: true,
-        usdaNutrients: true,
-        usdaFoodPortions: true,
-        usdaBrandedFoods: true,
-      },
     });
-    expect(stored.usdaFoods).toHaveLength(4);
-    expect(stored.usdaNutrients.map((row) => row.unitName).sort()).toEqual([
+    const usdaFoods = await prisma.usdaFood.findMany({
+      where: { importId: imported.id },
+    });
+    const usdaNutrients = await prisma.usdaNutrient.findMany({
+      where: { importId: imported.id },
+    });
+    const usdaBrandedFoods = await prisma.usdaBrandedFood.findMany({
+      where: { importId: imported.id },
+    });
+    expect(usdaFoods).toHaveLength(4);
+    expect(usdaNutrients.map((row) => row.unitName).sort()).toEqual([
       'G',
       'G',
       'KCAL',
     ]);
-    expect(stored.usdaBrandedFoods[0]?.materialCode).toBe('M-9');
+    expect(usdaBrandedFoods[0]?.materialCode).toBe('M-9');
     expect(stored).not.toHaveProperty('householdId');
   });
 
   it('translates staging into foods, nutrients, and portions, and a second run does not duplicate them', async () => {
-    const imported = await prisma.nutritionImport.findFirstOrThrow({
-      where: { datasetVersion: DATASET, source: 'USDA_FDC' },
+    const imported = await prisma.referenceImport.findFirstOrThrow({
+      where: { datasetVersion: DATASET, sourceCode: 'USDA_FDC' },
     });
     const first = await ingestion.translateUsdaImport(imported.id);
     expect(first.import.translationStatus).toBe('SUCCEEDED');
@@ -269,7 +272,7 @@ describe('nutrition staging and USDA translation', () => {
     const beforeFoods = await prisma.food.count({
       where: { sourceId: '9000999' },
     });
-    const beforeImports = await prisma.nutritionImport.count({
+    const beforeImports = await prisma.referenceImport.count({
       where: { datasetVersion: 'missing description fixture' },
     });
     await expect(
@@ -293,7 +296,7 @@ describe('nutrition staging and USDA translation', () => {
       0,
     );
     expect(
-      await prisma.nutritionImport.count({
+      await prisma.referenceImport.count({
         where: { datasetVersion: 'missing description fixture' },
       }),
     ).toBe(beforeImports);
@@ -310,7 +313,7 @@ describe('nutrition staging and USDA translation', () => {
     await expect(ingestion.translateUsdaImport(imported.id)).rejects.toThrow(
       /9000102 nutrient 208 amount/,
     );
-    const failed = await prisma.nutritionImport.findUniqueOrThrow({
+    const failed = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: imported.id },
     });
     expect(failed.translationStatus).toBe('FAILED');
@@ -498,7 +501,7 @@ describe('nutrition staging and USDA translation', () => {
     });
     expect(transactions).toBeGreaterThan(2);
 
-    const failed = await prisma.nutritionImport.findUniqueOrThrow({
+    const failed = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: imported.id },
     });
     expect(failed.translationStatus).toBe('FAILED');
@@ -651,9 +654,19 @@ describe('nutrition staging and USDA translation', () => {
   });
 
   it('refuses to translate an import whose staging load has not finished', async () => {
-    const loading = await prisma.nutritionImport.create({
+    const loading = await prisma.referenceImport.create({
       data: {
-        source: 'USDA_FDC',
+        sourceCode: 'USDA_FDC',
+        domain: 'nutrition',
+        transformationVersion: 'test-1',
+        licenseSnapshot: {
+          licenseName: null,
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText: 'test',
+          redistributionPolicy: 'unknown',
+        },
         datasetVersion: LOADING_DATASET,
         loadedAt: new Date(),
         translationStatus: 'LOADING',
@@ -672,7 +685,7 @@ describe('nutrition staging and USDA translation', () => {
     await expect(ingestion.translateUsdaImport(loading.id)).rejects.toThrow(
       /still loading staging and cannot be translated/,
     );
-    const stored = await prisma.nutritionImport.findUniqueOrThrow({
+    const stored = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: loading.id },
     });
     expect(stored.translationStatus).toBe('LOADING');
@@ -707,7 +720,7 @@ describe('nutrition staging and USDA translation', () => {
       prisma.usdaFoodNutrient.createMany = original;
     }
     expect(calls).toBeGreaterThan(1);
-    const failed = await prisma.nutritionImport.findFirstOrThrow({
+    const failed = await prisma.referenceImport.findFirstOrThrow({
       where: { datasetVersion: FAILED_LOAD_DATASET },
     });
     expect(failed.translationStatus).toBe('FAILED');
@@ -715,7 +728,7 @@ describe('nutrition staging and USDA translation', () => {
     expect(failed.report).not.toBeNull();
     expect(
       await prisma.usdaFood.count({
-        where: { import: { datasetVersion: FAILED_LOAD_DATASET } },
+        where: { importId: failed.id },
       }),
     ).toBe(0);
   });
@@ -734,7 +747,7 @@ async function removeFixtureRows(prisma: PrismaService): Promise<void> {
   await prisma.nutrient.deleteMany({
     where: { code: { in: [...NUTRIENT_CODES] } },
   });
-  await prisma.nutritionImport.deleteMany({
+  await prisma.referenceImport.deleteMany({
     where: {
       OR: [
         { datasetVersion: { startsWith: 'FoodData Central fixture' } },

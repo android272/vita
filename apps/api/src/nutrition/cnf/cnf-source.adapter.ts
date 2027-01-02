@@ -1,9 +1,12 @@
+import type { CatalogTranslationPlan } from '../catalog-plan.js';
+import { BUILTIN_DATA_SOURCE_DESCRIPTORS } from '../../reference-data/data-source.descriptors.js';
+import { NUTRITION_IMPORT_ENTITY_TYPES } from '../nutrition-source-counts.js';
 import type {
-  NutritionPrepareResult,
-  NutritionSourceAdapter,
-  NutritionSourceOptions,
-  NutritionSqlClient,
-} from '../pipeline/nutrition-source-adapter.js';
+  ReferencePrepareResult,
+  ReferenceSourceAdapter,
+  ReferenceSourceOptions,
+  ReferenceSqlClient,
+} from '../../reference-data/pipeline/reference-source-adapter.js';
 import { NutritionIngestionError } from '../nutrition-ingestion.error.js';
 import { readCnfEncoding, type CnfEncoding } from './cnf-encoding.js';
 import {
@@ -21,12 +24,12 @@ import { parseCnfFiles, type CnfStagingRows } from './cnf-layout.js';
 import { buildCnfTranslationPlan } from './cnf-plan.js';
 import { deleteCnfStagingRows, insertCnfStaging } from './cnf-write.js';
 
-export interface CnfSourceOptions extends NutritionSourceOptions {
+export interface CnfSourceOptions extends ReferenceSourceOptions {
   encoding: CnfEncoding;
 }
 
 export function cnfSourceOptions(
-  options: NutritionSourceOptions = {},
+  options: ReferenceSourceOptions = {},
 ): CnfSourceOptions {
   const encoding =
     typeof options.encoding === 'string'
@@ -36,10 +39,14 @@ export function cnfSourceOptions(
 }
 
 /** Canadian Nutrient File adapter. Staging stays in CNF's CSV columns. */
-export class CnfSourceAdapter implements NutritionSourceAdapter {
-  readonly importSource = 'CNF' as const;
+export class CnfSourceAdapter implements ReferenceSourceAdapter<CatalogTranslationPlan> {
+  readonly sourceCode = 'CNF' as const;
   readonly catalogSource = 'CNF' as const;
+  readonly sourceDescriptor = BUILTIN_DATA_SOURCE_DESCRIPTORS[1]!;
+  readonly domain = 'nutrition';
   readonly displayName = 'CNF';
+  readonly entityTypes = NUTRITION_IMPORT_ENTITY_TYPES;
+  readonly transformationVersion = 'cnf-1';
 
   discoverDirectories(path: string): Promise<string[]> {
     return discoverCnfDatasetDirectories(path);
@@ -52,8 +59,8 @@ export class CnfSourceAdapter implements NutritionSourceAdapter {
   prepareFiles(
     _directory: string,
     files: unknown,
-    _options: NutritionSourceOptions,
-  ): NutritionPrepareResult {
+    _options: ReferenceSourceOptions,
+  ): ReferencePrepareResult {
     return { files: asCnfFiles(files) };
   }
 
@@ -62,19 +69,19 @@ export class CnfSourceAdapter implements NutritionSourceAdapter {
   }
 
   insertStaging(
-    db: NutritionSqlClient,
+    db: ReferenceSqlClient,
     importId: string,
     rows: unknown,
   ): Promise<void> {
     return insertCnfStaging(db, importId, asCnfStagingRows(rows));
   }
 
-  deleteStaging(db: NutritionSqlClient, importId: string): Promise<number> {
+  deleteStaging(db: ReferenceSqlClient, importId: string): Promise<number> {
     return deleteCnfStagingRows(db, importId);
   }
 
   async readStaging(
-    db: NutritionSqlClient,
+    db: ReferenceSqlClient,
     importId: string,
   ): Promise<CnfStagingRows> {
     const [

@@ -1,15 +1,17 @@
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { NutritionImportCoreService } from './pipeline/nutrition-import-core.service.js';
-import type { NutritionSourceAdapter } from './pipeline/nutrition-source-adapter.js';
-import { NutritionSourceRegistry } from './pipeline/nutrition-source-registry.js';
+import { DomainWriterRegistry } from '../reference-data/pipeline/domain-writer-registry.js';
+import { ReferenceImportCoreService } from '../reference-data/pipeline/reference-import-core.service.js';
+import type { ReferenceSourceAdapter } from '../reference-data/pipeline/reference-source-adapter.js';
+import { ReferenceSourceRegistry } from '../reference-data/pipeline/reference-source-registry.js';
 import { CnfSourceAdapter } from './cnf/cnf-source.adapter.js';
+import { NutritionTranslationWriter } from './nutrition-translation.writer.js';
 import { UsdaSourceAdapter } from './usda-source.adapter.js';
 
 /** Production registry. USDA is the first adapter. CNF is the second. */
-export function createNutritionSourceRegistry(
-  extra: readonly NutritionSourceAdapter[] = [],
-): NutritionSourceRegistry {
-  const registry = new NutritionSourceRegistry();
+export function createReferenceSourceRegistry(
+  extra: readonly ReferenceSourceAdapter[] = [],
+): ReferenceSourceRegistry {
+  const registry = new ReferenceSourceRegistry();
   registry.register(new UsdaSourceAdapter());
   registry.register(new CnfSourceAdapter());
   for (const adapter of extra) {
@@ -18,14 +20,23 @@ export function createNutritionSourceRegistry(
   return registry;
 }
 
+export function createNutritionWriterRegistry(
+  prisma: PrismaService,
+  linkedFoods?: ConstructorParameters<typeof NutritionTranslationWriter>[1],
+): DomainWriterRegistry {
+  const writers = new DomainWriterRegistry();
+  writers.register(new NutritionTranslationWriter(prisma, linkedFoods));
+  return writers;
+}
+
 export function createNutritionImportCore(
   prisma: PrismaService,
-  extra: readonly NutritionSourceAdapter[] = [],
-  linkedFoods?: ConstructorParameters<typeof NutritionImportCoreService>[2],
-): NutritionImportCoreService {
-  return new NutritionImportCoreService(
+  extra: readonly ReferenceSourceAdapter[] = [],
+  linkedFoods?: ConstructorParameters<typeof NutritionTranslationWriter>[1],
+): ReferenceImportCoreService {
+  return new ReferenceImportCoreService(
     prisma,
-    createNutritionSourceRegistry(extra),
-    linkedFoods,
+    createReferenceSourceRegistry(extra),
+    createNutritionWriterRegistry(prisma, linkedFoods),
   );
 }

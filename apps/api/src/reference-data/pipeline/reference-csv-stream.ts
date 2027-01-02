@@ -1,13 +1,13 @@
-import { NutritionIngestionError } from '../nutrition-ingestion.error.js';
-import { streamNutritionFileText } from './nutrition-file-stream.js';
-import { NUTRITION_RECORD_MAX_BYTES } from './nutrition-stream-limits.js';
+import { ReferenceImportError } from './reference-import.error.js';
+import { streamReferenceFileText } from './reference-file-stream.js';
+import { REFERENCE_RECORD_MAX_BYTES } from './reference-stream-limits.js';
 
-export interface NutritionCsvRecord {
+export interface ReferenceCsvRecord {
   readonly recordNumber: number;
   readonly fields: readonly string[];
 }
 
-export interface NutritionCsvStreamOptions {
+export interface ReferenceCsvStreamOptions {
   fileName: string;
   delimiter?: ',' | '\t';
   maxRecordBytes?: number;
@@ -18,7 +18,7 @@ export interface NutritionCsvStreamOptions {
  * Quoted fields may contain the delimiter, quotes (as ""), and newlines.
  * A quote that is not closed, or a quote inside an unquoted field, is an error.
  */
-export class NutritionCsvStreamParser {
+export class ReferenceCsvStreamParser {
   private readonly delimiter: ',' | '\t';
   private readonly fileName: string;
   private readonly maxRecordBytes: number;
@@ -33,14 +33,14 @@ export class NutritionCsvStreamParser {
   private started = false;
   private pendingCr = false;
 
-  constructor(options: NutritionCsvStreamOptions) {
+  constructor(options: ReferenceCsvStreamOptions) {
     this.delimiter = options.delimiter ?? ',';
     this.fileName = options.fileName;
-    this.maxRecordBytes = options.maxRecordBytes ?? NUTRITION_RECORD_MAX_BYTES;
+    this.maxRecordBytes = options.maxRecordBytes ?? REFERENCE_RECORD_MAX_BYTES;
   }
 
-  push(text: string): NutritionCsvRecord[] {
-    const records: NutritionCsvRecord[] = [];
+  push(text: string): ReferenceCsvRecord[] {
+    const records: ReferenceCsvRecord[] = [];
     for (let index = 0; index < text.length; index += 1) {
       const char = text[index];
       if (char === undefined) {
@@ -58,14 +58,14 @@ export class NutritionCsvStreamParser {
     return records;
   }
 
-  finish(): NutritionCsvRecord[] {
-    const records: NutritionCsvRecord[] = [];
+  finish(): ReferenceCsvRecord[] {
+    const records: ReferenceCsvRecord[] = [];
     if (this.pendingCr) {
       this.pendingCr = false;
       this.endRecord(records);
     }
     if (this.inQuotes) {
-      throw new NutritionIngestionError('A CSV quote was not closed.');
+      throw new ReferenceImportError('A CSV quote was not closed.');
     }
     if (this.rowStarted || this.row.length > 0 || this.field.length > 0) {
       this.endRecord(records);
@@ -73,7 +73,7 @@ export class NutritionCsvStreamParser {
     return records;
   }
 
-  private consume(char: string, records: NutritionCsvRecord[]): void {
+  private consume(char: string, records: ReferenceCsvRecord[]): void {
     if (this.pendingCr) {
       this.pendingCr = false;
       if (char === '\n') {
@@ -85,7 +85,7 @@ export class NutritionCsvStreamParser {
 
     this.recordBytes += utf8Size(char);
     if (this.recordBytes > this.maxRecordBytes) {
-      throw new NutritionIngestionError(
+      throw new ReferenceImportError(
         `${this.fileName} record ${this.recordNumber + 1} is larger than ${this.maxRecordBytes} bytes.`,
       );
     }
@@ -111,7 +111,7 @@ export class NutritionCsvStreamParser {
 
     if (char === '"') {
       if (this.field.length > 0 || this.closedQuote) {
-        throw new NutritionIngestionError(
+        throw new ReferenceImportError(
           'A quote appeared inside an unquoted CSV field.',
         );
       }
@@ -136,7 +136,7 @@ export class NutritionCsvStreamParser {
     }
 
     if (this.closedQuote) {
-      throw new NutritionIngestionError(
+      throw new ReferenceImportError(
         'A quote appeared inside an unquoted CSV field.',
       );
     }
@@ -150,7 +150,7 @@ export class NutritionCsvStreamParser {
     this.closedQuote = false;
   }
 
-  private endRecord(records: NutritionCsvRecord[]): void {
+  private endRecord(records: ReferenceCsvRecord[]): void {
     if (!(this.rowStarted || this.row.length > 0 || this.field.length > 0)) {
       this.recordBytes = 0;
       return;
@@ -164,14 +164,14 @@ export class NutritionCsvStreamParser {
   }
 }
 
-export async function* streamNutritionCsvRecords(
+export async function* streamReferenceCsvRecords(
   path: string,
-  options: NutritionCsvStreamOptions,
-): AsyncGenerator<NutritionCsvRecord> {
-  const parser = new NutritionCsvStreamParser(options);
+  options: ReferenceCsvStreamOptions,
+): AsyncGenerator<ReferenceCsvRecord> {
+  const parser = new ReferenceCsvStreamParser(options);
   let recordNumber = 1;
   try {
-    for await (const chunk of streamNutritionFileText(path, options.fileName)) {
+    for await (const chunk of streamReferenceFileText(path, options.fileName)) {
       for (const record of parser.push(chunk)) {
         recordNumber = record.recordNumber;
         yield record;
@@ -183,10 +183,10 @@ export async function* streamNutritionCsvRecords(
     }
   } catch (error: unknown) {
     if (
-      error instanceof NutritionIngestionError &&
+      error instanceof ReferenceImportError &&
       /gzip data is truncated/.test(error.message)
     ) {
-      throw new NutritionIngestionError(
+      throw new ReferenceImportError(
         `${options.fileName} record ${recordNumber} gzip data is truncated.`,
       );
     }

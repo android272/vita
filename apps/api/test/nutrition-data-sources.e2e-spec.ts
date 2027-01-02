@@ -117,7 +117,7 @@ describe('nutrition data sources', () => {
         await prisma.food.deleteMany({ where: { id: { in: foodIds } } });
       }
       if (importIds.length > 0) {
-        await prisma.nutritionImport.deleteMany({
+        await prisma.referenceImport.deleteMany({
           where: { id: { in: importIds } },
         });
       }
@@ -151,19 +151,40 @@ describe('nutrition data sources', () => {
       },
     });
     foodIds.push(usda.id);
-    const succeeded = await prisma.nutritionImport.create({
+    const succeeded = await prisma.referenceImport.create({
       data: {
-        source: 'USDA_FDC',
+        sourceCode: 'USDA_FDC',
+        domain: 'nutrition',
+        transformationVersion: 'test-1',
+        licenseSnapshot: {
+          licenseName: null,
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText: 'test',
+          redistributionPolicy: 'unknown',
+        },
         datasetVersion: `FoodData Central fixture ${run}`,
         loadedAt: new Date('2099-01-01T00:00:00.000Z'),
         translationStatus: 'SUCCEEDED',
         translatedAt: new Date('2099-01-01T00:05:00.000Z'),
-        foodCount: 1,
+        totalImportedCount: 1,
+        entityCounts: { foods: 1 },
       },
     });
-    const failed = await prisma.nutritionImport.create({
+    const failed = await prisma.referenceImport.create({
       data: {
-        source: 'CNF',
+        sourceCode: 'CNF',
+        domain: 'nutrition',
+        transformationVersion: 'test-1',
+        licenseSnapshot: {
+          licenseName: null,
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText: 'test',
+          redistributionPolicy: 'unknown',
+        },
         datasetVersion: `CNF failed ${run}`,
         loadedAt: new Date('2026-12-26T12:00:00.000Z'),
         translationStatus: 'FAILED',

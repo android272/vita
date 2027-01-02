@@ -48,7 +48,7 @@ describe('USDA import HTTP', () => {
     await prisma.food.deleteMany({
       where: { source: 'USDA_FDC', sourceId: { in: SOURCE_IDS } },
     });
-    await prisma.nutritionImport.deleteMany({
+    await prisma.referenceImport.deleteMany({
       where: { datasetVersion: { startsWith: VERSION } },
     });
 
@@ -108,7 +108,7 @@ describe('USDA import HTTP', () => {
       await prisma.nutrient.deleteMany({
         where: { code: { in: ['203', '208', 'calories', 'protein'] } },
       });
-      await prisma.nutritionImport.deleteMany({
+      await prisma.referenceImport.deleteMany({
         where: { datasetVersion: { startsWith: VERSION } },
       });
       const userIds = [adminId, memberId].filter((id) => id !== '');
@@ -125,15 +125,17 @@ describe('USDA import HTTP', () => {
 
   it('requires an instance admin', async () => {
     const server = app.getHttpServer();
-    const missing = await request(server).post('/nutrition/imports/usda').send({
-      path: 'usda-sample',
-      datasetVersion: VERSION,
-    });
+    const missing = await request(server)
+      .post('/reference-data/imports/usda')
+      .send({
+        path: 'usda-sample',
+        datasetVersion: VERSION,
+      });
     expect(missing.status).toBe(401);
     expect(missing.body.message).toBe('Authentication is required.');
 
     const member = await request(server)
-      .post('/nutrition/imports/usda')
+      .post('/reference-data/imports/usda')
       .set('Cookie', memberCookie)
       .send({ path: 'usda-sample', datasetVersion: VERSION });
     expect(member.status).toBe(403);
@@ -143,7 +145,7 @@ describe('USDA import HTTP', () => {
   it('rejects a path outside USDA_IMPORT_ROOT and a missing root', async () => {
     const server = app.getHttpServer();
     const outside = await request(server)
-      .post('/nutrition/imports/usda')
+      .post('/reference-data/imports/usda')
       .set('Cookie', adminCookie)
       .send({ path: '/etc', datasetVersion: VERSION });
     expect(outside.status).toBe(400);
@@ -152,7 +154,7 @@ describe('USDA import HTTP', () => {
     delete process.env.USDA_IMPORT_ROOT;
     try {
       const missingRoot = await request(server)
-        .post('/nutrition/imports/usda')
+        .post('/reference-data/imports/usda')
         .set('Cookie', adminCookie)
         .send({ path: 'usda-sample', datasetVersion: VERSION });
       expect(missingRoot.status).toBe(400);
@@ -165,7 +167,7 @@ describe('USDA import HTTP', () => {
   it('queues an import and reports completion without branded foods', async () => {
     const server = app.getHttpServer();
     const queued = await request(server)
-      .post('/nutrition/imports/usda')
+      .post('/reference-data/imports/usda')
       .set('Cookie', adminCookie)
       .send({
         path: 'usda-sample',
@@ -193,14 +195,14 @@ describe('USDA import HTTP', () => {
 
     const importId = dataset.importId as string;
     const audit = await request(server)
-      .get(`/nutrition/imports/${importId}`)
+      .get(`/reference-data/imports/${importId}`)
       .set('Cookie', adminCookie);
     expect(audit.status).toBe(200);
     expect(audit.body).toMatchObject({
       id: importId,
       source: 'USDA_FDC',
       translationStatus: 'SUCCEEDED',
-      foodCount: 2,
+      entityCounts: { foods: 2 },
     });
     expect(audit.body.stagingPurgedAt).toEqual(expect.any(String));
     expect(audit.body.report).toMatchObject({
@@ -210,7 +212,7 @@ describe('USDA import HTTP', () => {
     expect(audit.body.report.entities.foods.imported).toBe(2);
 
     const memberRead = await request(server)
-      .get(`/nutrition/imports/${importId}`)
+      .get(`/reference-data/imports/${importId}`)
       .set('Cookie', memberCookie);
     expect(memberRead.status).toBe(403);
     expect(memberRead.body.message).toBe('Admin role is required.');
@@ -225,7 +227,7 @@ describe('USDA import HTTP', () => {
   it('prunes a kept import from the admin route', async () => {
     const server = app.getHttpServer();
     const queued = await request(server)
-      .post('/nutrition/imports/usda')
+      .post('/reference-data/imports/usda')
       .set('Cookie', adminCookie)
       .send({
         path: 'usda-sample',
@@ -251,18 +253,18 @@ describe('USDA import HTTP', () => {
     ).toBeGreaterThan(0);
 
     const pruned = await request(server)
-      .post('/nutrition/imports/usda/prune')
+      .post('/reference-data/imports/usda/prune')
       .set('Cookie', adminCookie)
       .send({ importId });
     expect(pruned.status).toBe(200);
     expect(pruned.body.purgedImportCount).toBe(1);
     expect(pruned.body.purgedRowCount).toBeGreaterThan(0);
     expect(await prisma.usdaFood.count({ where: { importId } })).toBe(0);
-    const audit = await prisma.nutritionImport.findUniqueOrThrow({
+    const audit = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: importId },
     });
     expect(audit.stagingPurgedAt).toBeInstanceOf(Date);
-    expect(audit.foodCount).toBe(2);
+    expect(audit.totalImportedCount).toBe(2);
   });
 });
 
@@ -292,7 +294,7 @@ async function waitForJob(
   const server = app.getHttpServer();
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const response = await request(server)
-      .get(`/nutrition/imports/usda/jobs/${jobId}`)
+      .get(`/reference-data/imports/usda/jobs/${jobId}`)
       .set('Cookie', cookie);
     expect(response.status).toBe(200);
     const body = response.body as {

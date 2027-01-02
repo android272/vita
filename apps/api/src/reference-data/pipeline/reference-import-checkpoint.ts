@@ -3,16 +3,16 @@ import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { Prisma } from '../../generated/prisma/client.js';
-import { NutritionIngestionError } from '../nutrition-ingestion.error.js';
+import { ReferenceImportError } from './reference-import.error.js';
 import type {
-  NutritionSourceAdapter,
-  NutritionSourceOptions,
-} from './nutrition-source-adapter.js';
+  ReferenceSourceAdapter,
+  ReferenceSourceOptions,
+} from './reference-source-adapter.js';
 
 /** Resume stays available for 7 days after the last checkpoint. */
-export const NUTRITION_IMPORT_RESUME_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const REFERENCE_IMPORT_RESUME_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const NUTRITION_IMPORT_CHECKPOINT_PHASES = [
+export const REFERENCE_IMPORT_CHECKPOINT_PHASES = [
   'reading',
   'staging',
   'validating',
@@ -20,50 +20,46 @@ export const NUTRITION_IMPORT_CHECKPOINT_PHASES = [
   'purging',
 ] as const;
 
-export type NutritionImportCheckpointPhase =
-  (typeof NUTRITION_IMPORT_CHECKPOINT_PHASES)[number];
+export type ReferenceImportCheckpointPhase =
+  (typeof REFERENCE_IMPORT_CHECKPOINT_PHASES)[number];
 
-export interface NutritionImportFileFingerprint {
+export interface ReferenceImportFileFingerprint {
   name: string;
   sha256: string;
 }
 
-export interface NutritionImportCheckpointCounts {
-  foodCount: number;
-  nutrientCount: number;
-  portionCount: number;
+export interface ReferenceImportCheckpointCounts {
   processedRows: number;
+  entityCounts: Record<string, number>;
 }
 
-export interface NutritionImportInputFile {
+export interface ReferenceImportInputFile {
   name: string;
   path: string;
 }
 
-export interface NutritionImportCheckpointWrite {
-  phase: NutritionImportCheckpointPhase;
+export interface ReferenceImportCheckpointWrite {
+  phase: ReferenceImportCheckpointPhase;
   file: string | null;
   ordinal: number;
-  counts: NutritionImportCheckpointCounts;
-  options: NutritionSourceOptions;
-  files: NutritionImportFileFingerprint[];
+  counts: ReferenceImportCheckpointCounts;
+  options: ReferenceSourceOptions;
+  files: ReferenceImportFileFingerprint[];
 }
 
-export function emptyCheckpointCounts(): NutritionImportCheckpointCounts {
+export function emptyCheckpointCounts(): ReferenceImportCheckpointCounts {
   return {
-    foodCount: 0,
-    nutrientCount: 0,
-    portionCount: 0,
     processedRows: 0,
+    entityCounts: {},
   };
 }
 
 export function resumeExpiresAt(from: Date = new Date()): Date {
-  return new Date(from.getTime() + NUTRITION_IMPORT_RESUME_TTL_MS);
+  return new Date(from.getTime() + REFERENCE_IMPORT_RESUME_TTL_MS);
 }
 
 export function checkpointWriteData(
-  checkpoint: NutritionImportCheckpointWrite,
+  checkpoint: ReferenceImportCheckpointWrite,
   now: Date = new Date(),
 ): {
   checkpointPhase: string;
@@ -89,11 +85,11 @@ export function checkpointWriteData(
 
 export function readCheckpointFiles(
   value: Prisma.JsonValue | null,
-): NutritionImportFileFingerprint[] {
+): ReferenceImportFileFingerprint[] {
   if (!Array.isArray(value)) {
     return [];
   }
-  const files: NutritionImportFileFingerprint[] = [];
+  const files: ReferenceImportFileFingerprint[] = [];
   for (const entry of value) {
     if (
       typeof entry !== 'object' ||
@@ -102,8 +98,8 @@ export function readCheckpointFiles(
       typeof entry.name !== 'string' ||
       typeof entry.sha256 !== 'string'
     ) {
-      throw new NutritionIngestionError(
-        'Nutrition import checkpoint file fingerprints are invalid.',
+      throw new ReferenceImportError(
+        'Reference import checkpoint file fingerprints are invalid.',
       );
     }
     files.push({ name: entry.name, sha256: entry.sha256 });
@@ -113,41 +109,39 @@ export function readCheckpointFiles(
 
 export function readCheckpointOptions(
   value: Prisma.JsonValue | null,
-): NutritionSourceOptions {
+): ReferenceSourceOptions {
   if (value === null) {
     return {};
   }
   if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new NutritionIngestionError(
-      'Nutrition import checkpoint options are invalid.',
+    throw new ReferenceImportError(
+      'Reference import checkpoint options are invalid.',
     );
   }
-  return value as NutritionSourceOptions;
+  return value as ReferenceSourceOptions;
 }
 
 export function readCheckpointCounts(
   value: Prisma.JsonValue | null,
-): NutritionImportCheckpointCounts {
+): ReferenceImportCheckpointCounts {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return emptyCheckpointCounts();
   }
   const record = value as Record<string, unknown>;
   return {
-    foodCount: readCount(record.foodCount),
-    nutrientCount: readCount(record.nutrientCount),
-    portionCount: readCount(record.portionCount),
     processedRows: readCount(record.processedRows),
+    entityCounts: readEntityCounts(record.entityCounts),
   };
 }
 
 export function optionsMatch(
-  stored: NutritionSourceOptions,
-  requested: NutritionSourceOptions,
+  stored: ReferenceSourceOptions,
+  requested: ReferenceSourceOptions,
 ): boolean {
   return stableJson(stored) === stableJson(requested);
 }
 
-export async function fingerprintNutritionFile(path: string): Promise<string> {
+export async function fingerprintReferenceFile(path: string): Promise<string> {
   const hash = createHash('sha256');
   const stream = createReadStream(path);
   for await (const chunk of stream) {
@@ -157,13 +151,13 @@ export async function fingerprintNutritionFile(path: string): Promise<string> {
 }
 
 export async function fingerprintInputFiles(
-  files: readonly NutritionImportInputFile[],
-): Promise<NutritionImportFileFingerprint[]> {
-  const fingerprints: NutritionImportFileFingerprint[] = [];
+  files: readonly ReferenceImportInputFile[],
+): Promise<ReferenceImportFileFingerprint[]> {
+  const fingerprints: ReferenceImportFileFingerprint[] = [];
   for (const file of files) {
     fingerprints.push({
       name: file.name,
-      sha256: await fingerprintNutritionFile(file.path),
+      sha256: await fingerprintReferenceFile(file.path),
     });
   }
   return fingerprints.sort((left, right) =>
@@ -172,10 +166,10 @@ export async function fingerprintInputFiles(
 }
 
 export async function listAdapterInputFiles(
-  adapter: NutritionSourceAdapter,
+  adapter: ReferenceSourceAdapter,
   directory: string,
-  options: NutritionSourceOptions,
-): Promise<NutritionImportInputFile[]> {
+  options: ReferenceSourceOptions,
+): Promise<ReferenceImportInputFile[]> {
   if (adapter.listInputFiles !== undefined) {
     return adapter.listInputFiles(directory, options);
   }
@@ -184,13 +178,13 @@ export async function listAdapterInputFiles(
 
 export async function listDirectoryInputFiles(
   directory: string,
-): Promise<NutritionImportInputFile[]> {
+): Promise<ReferenceImportInputFile[]> {
   const info = await stat(directory);
   if (info.isFile()) {
     return [{ name: basename(directory), path: directory }];
   }
   const entries = await readdir(directory, { withFileTypes: true });
-  const files: NutritionImportInputFile[] = [];
+  const files: ReferenceImportInputFile[] = [];
   for (const entry of entries) {
     if (!entry.isFile()) {
       continue;
@@ -201,8 +195,8 @@ export async function listDirectoryInputFiles(
 }
 
 export function fingerprintsMatch(
-  stored: readonly NutritionImportFileFingerprint[],
-  actual: readonly NutritionImportFileFingerprint[],
+  stored: readonly ReferenceImportFileFingerprint[],
+  actual: readonly ReferenceImportFileFingerprint[],
 ): boolean {
   if (stored.length === 0 || stored.length !== actual.length) {
     return false;
@@ -212,8 +206,8 @@ export function fingerprintsMatch(
 }
 
 export function missingFingerprintNames(
-  stored: readonly NutritionImportFileFingerprint[],
-  actual: readonly NutritionImportFileFingerprint[],
+  stored: readonly ReferenceImportFileFingerprint[],
+  actual: readonly ReferenceImportFileFingerprint[],
 ): string[] {
   const actualNames = new Set(actual.map((file) => file.name));
   return stored
@@ -225,6 +219,19 @@ function readCount(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? Math.floor(value)
     : 0;
+}
+
+function readEntityCounts(value: unknown): Record<string, number> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  const counts: Record<string, number> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry === 'number' && Number.isFinite(entry) && entry >= 0) {
+      counts[key] = Math.floor(entry);
+    }
+  }
+  return counts;
 }
 
 function stableJson(value: unknown): string {

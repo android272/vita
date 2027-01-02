@@ -1,14 +1,14 @@
 import {
   clampProgressPercent,
-  containsInternalNutritionDetail,
+  containsInternalImportDetail,
   downloadProgressPercent,
   importPhaseProgress as coreImportPhaseProgress,
   readProgressPercent,
   readStageLabel,
-  userFacingNutritionImportError,
-  type NutritionImportProgressPhase,
-  type NutritionStageProgress,
-} from './pipeline/nutrition-import-progress.js';
+  userFacingReferenceImportError,
+  type ReferenceImportProgressPhase,
+  type ReferenceStageProgress,
+} from '../reference-data/pipeline/reference-import-progress.js';
 
 export type UsdaAcquireProgressPhase =
   | 'queued'
@@ -18,7 +18,7 @@ export type UsdaAcquireProgressPhase =
   | 'completed'
   | 'failed';
 
-export type UsdaImportProgressPhase = NutritionImportProgressPhase;
+export type UsdaImportProgressPhase = ReferenceImportProgressPhase;
 
 export const USDA_STAGE_LABELS = {
   queued: 'Queued',
@@ -32,7 +32,7 @@ export const USDA_STAGE_LABELS = {
   failed: 'Failed',
 } as const;
 
-export type UsdaStageProgress = NutritionStageProgress;
+export type UsdaStageProgress = ReferenceStageProgress;
 
 export {
   clampProgressPercent,
@@ -44,7 +44,11 @@ export {
 export function importPhaseProgress(
   phase: UsdaImportProgressPhase,
 ): UsdaStageProgress {
-  return coreImportPhaseProgress(phase);
+  const stage = coreImportPhaseProgress(phase);
+  if (phase === 'translate') {
+    return { ...stage, stageLabel: USDA_STAGE_LABELS.importing };
+  }
+  return stage;
 }
 
 export function acquirePhaseProgress(
@@ -102,7 +106,7 @@ export function progressForUiStatus(
 }
 
 export function containsInternalUsdaDetail(value: string): boolean {
-  return containsInternalNutritionDetail(value);
+  return containsInternalImportDetail(value);
 }
 
 export function userFacingUsdaError(value: string | null): string | null {
@@ -116,5 +120,5 @@ export function userFacingUsdaError(value: string | null): string | null {
   if (/incomplete archive/i.test(trimmed)) {
     return 'USDA served an incomplete archive. Retry the download, or upload the official USDA zip instead.';
   }
-  return userFacingNutritionImportError('USDA', value);
+  return userFacingReferenceImportError('USDA', value);
 }

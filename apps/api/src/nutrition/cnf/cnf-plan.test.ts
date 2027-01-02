@@ -127,7 +127,7 @@ describe('CNF translation plan', () => {
         }),
       ]),
     );
-    expect(inspection.unmappedNutrients).toEqual(
+    expect(inspection.unmappedCodes).toEqual(
       expect.arrayContaining([{ sourceCode: '260', count: 1 }]),
     );
   });

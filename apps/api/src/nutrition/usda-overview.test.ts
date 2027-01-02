@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { batchFromJobs } from './usda-overview.service.js';
-import type { UsdaListedJob } from '../jobs/usda-import-queue.service.js';
+import type { UsdaListedJob } from '../jobs/reference-import-queue.service.js';
 
 describe('USDA overview batch', () => {
   it('shows the running dataset and the queued dataset after a refresh', () => {
@@ -167,6 +167,8 @@ function listed(input: {
     name: 'usda-fdc-acquire',
     state: input.state,
     data: {
+      sourceCode: 'USDA_FDC',
+      domain: 'nutrition',
       source: 'download',
       datasetId: input.datasetId,
       datasetVersion: input.datasetId,

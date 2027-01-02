@@ -9,10 +9,10 @@ import {
   NutritionIngestionError,
 } from './nutrition-ingestion.error.js';
 import { NutritionModule } from './nutrition.module.js';
-import { NutritionImportCoreService } from './pipeline/nutrition-import-core.service.js';
+import { ReferenceImportCoreService } from '../reference-data/pipeline/reference-import-core.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
-import { formatNutritionProgressCounters } from './pipeline/nutrition-import-progress.js';
-import type { NutritionImportProgress } from './pipeline/nutrition-import-core.service.js';
+import { formatReferenceProgressCounters } from '../reference-data/pipeline/reference-import-progress.js';
+import type { ReferenceImportProgress } from '../reference-data/pipeline/reference-import-core.service.js';
 
 const USAGE = `Usage:
   usda-import import --path <directory> --dataset-version <label> [--include-branded] [--keep-staging]
@@ -153,15 +153,15 @@ async function main(): Promise<void> {
       return;
     }
     if (command.command === 'resume') {
-      const result = await app.get(NutritionImportCoreService).resumeFromPath(
+      const result = await app.get(ReferenceImportCoreService).resumeFromPath(
         {
           importId: command.importId,
           path: command.path,
           source: 'USDA_FDC',
         },
         {
-          onProgress: (progress: NutritionImportProgress) => {
-            const counters = formatNutritionProgressCounters(progress);
+          onProgress: (progress: ReferenceImportProgress) => {
+            const counters = formatReferenceProgressCounters(progress);
             const line =
               counters === null
                 ? `${progress.stageLabel} · ${progress.progressPercent}%`
@@ -175,7 +175,7 @@ async function main(): Promise<void> {
     }
     if (command.command === 'report') {
       const stored = await app
-        .get(NutritionImportCoreService)
+        .get(ReferenceImportCoreService)
         .getImport(command.importId);
       process.stdout.write(
         `${JSON.stringify({ importId: stored.id, report: stored.report }, null, 2)}\n`,
@@ -191,8 +191,8 @@ async function main(): Promise<void> {
         requireImportRoot: false,
       },
       {
-        onProgress: (progress: NutritionImportProgress) => {
-          const counters = formatNutritionProgressCounters(progress);
+        onProgress: (progress: ReferenceImportProgress) => {
+          const counters = formatReferenceProgressCounters(progress);
           const line =
             counters === null
               ? `${progress.stageLabel} · ${progress.progressPercent}%`

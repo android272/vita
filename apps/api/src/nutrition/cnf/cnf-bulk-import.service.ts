@@ -7,16 +7,19 @@ import {
   NutritionImportRunError,
   NutritionIngestionError,
 } from '../nutrition-ingestion.error.js';
-import { readNutritionDatasetVersion } from '../pipeline/nutrition-import-core.service.js';
+import { readReferenceDatasetVersion } from '../../reference-data/pipeline/reference-import-core.service.js';
 import {
-  NutritionImportCoreService,
-  type NutritionAcquireDurations,
-  type NutritionBulkImportResult,
-  type NutritionImportProgress,
-  type NutritionImportRecord,
-} from '../pipeline/nutrition-import-core.service.js';
-import { NutritionImportReportBuilder } from '../pipeline/nutrition-import-report.js';
-import { NutritionSourceRegistry } from '../pipeline/nutrition-source-registry.js';
+  ReferenceImportCoreService,
+  type ReferenceAcquireDurations,
+  type ReferenceBulkImportResult,
+  type ReferenceDatasetImportResult,
+  type ReferenceImportProgress,
+  type ReferenceImportRecord,
+} from '../../reference-data/pipeline/reference-import-core.service.js';
+import { ReferenceImportReportBuilder } from '../../reference-data/pipeline/reference-import-report.js';
+import { ReferenceSourceRegistry } from '../../reference-data/pipeline/reference-source-registry.js';
+import { createNutritionWriterRegistry } from '../create-nutrition-import-core.js';
+import type { NutritionTranslationWriter } from '../nutrition-translation.writer.js';
 import { extractNutritionZip } from '../nutrition-zip.js';
 import { UsdaSourceAdapter } from '../usda-source.adapter.js';
 import { readUsdaImportRoot } from '../usda-path.js';
@@ -24,6 +27,18 @@ import { readCnfEncoding, type CnfEncoding } from './cnf-encoding.js';
 import { discoverCnfDatasetDirectories } from './cnf-files.js';
 import { resolveCnfImportPath } from './cnf-path.js';
 import { EncodedCnfSourceAdapter } from './cnf-source.adapter.js';
+import { nutritionCountsFrom } from '../nutrition-source-counts.js';
+
+export interface CnfDatasetImportResult extends ReferenceDatasetImportResult {
+  foodCount: number;
+  nutrientCount: number;
+  portionCount: number;
+}
+
+export interface CnfBulkImportResult {
+  datasets: CnfDatasetImportResult[];
+  skippedDirectories: ReferenceBulkImportResult['skippedDirectories'];
+}
 
 export interface CnfBulkImportRequest {
   path: string;
@@ -40,7 +55,7 @@ export interface CnfBulkImportRequest {
    * Used by admin download and zip upload. USDA_IMPORT_ROOT is not required.
    */
   managedRoot?: string;
-  acquireDurations?: NutritionAcquireDurations;
+  acquireDurations?: ReferenceAcquireDurations;
 }
 
 export interface CnfPruneImportResult {
@@ -71,14 +86,14 @@ export class CnfBulkImportService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly core: NutritionImportCoreService,
+    private readonly core: ReferenceImportCoreService,
     private readonly linkedFoods?: ConstructorParameters<
-      typeof NutritionImportCoreService
-    >[2],
+      typeof NutritionTranslationWriter
+    >[1],
   ) {}
 
   async validateRequest(request: CnfBulkImportRequest): Promise<void> {
-    readNutritionDatasetVersion(request.datasetVersion);
+    readReferenceDatasetVersion(request.datasetVersion);
     const resolved = await resolveCnfImportPath({
       requestedPath: request.path,
       root: importRoot(request),
@@ -94,11 +109,11 @@ export class CnfBulkImportService {
   async importFromPath(
     request: CnfBulkImportRequest,
     hooks: {
-      onProgress?: (progress: NutritionImportProgress) => void | Promise<void>;
+      onProgress?: (progress: ReferenceImportProgress) => void | Promise<void>;
     } = {},
-  ): Promise<NutritionBulkImportResult> {
+  ): Promise<CnfBulkImportResult> {
     const encoding = readCnfEncoding(request.encoding);
-    const datasetVersion = readNutritionDatasetVersion(request.datasetVersion);
+    const datasetVersion = readReferenceDatasetVersion(request.datasetVersion);
     const resolved = await resolveCnfImportPath({
       requestedPath: request.path,
       root: importRoot(request),
@@ -120,7 +135,7 @@ export class CnfBulkImportService {
       await discoverCnfDatasetDirectories(datasetPath);
       const core =
         encoding === 'utf-8' ? this.core : this.coreForEncoding(encoding);
-      return await core.importFromPath(
+      const imported = await core.importFromPath(
         {
           source: 'CNF',
           path: datasetPath,
@@ -131,6 +146,13 @@ export class CnfBulkImportService {
         },
         hooks,
       );
+      return {
+        datasets: imported.datasets.map((dataset) => ({
+          ...dataset,
+          ...nutritionCountsFrom(dataset),
+        })),
+        skippedDirectories: imported.skippedDirectories,
+      };
     } finally {
       await Promise.all(
         temps.map((path) => rm(path, { recursive: true, force: true })),
@@ -138,14 +160,14 @@ export class CnfBulkImportService {
     }
   }
 
-  async listImports(limit = 10): Promise<NutritionImportRecord[]> {
+  async listImports(limit = 10): Promise<ReferenceImportRecord[]> {
     const take = Math.min(Math.max(limit, 1), 50);
-    const rows = await this.prisma.nutritionImport.findMany({
-      where: { source: 'CNF' },
+    const rows = await this.prisma.referenceImport.findMany({
+      where: { sourceCode: 'CNF' },
       orderBy: { loadedAt: 'desc' },
       take,
     });
-    const records: NutritionImportRecord[] = [];
+    const records: ReferenceImportRecord[] = [];
     for (const row of rows) {
       records.push(await this.core.getImport(row.id));
     }
@@ -159,8 +181,8 @@ export class CnfBulkImportService {
     nutrientCount: number;
     portionCount: number;
   }> {
-    const latest = await this.prisma.nutritionImport.findFirst({
-      where: { source: 'CNF', translationStatus: 'SUCCEEDED' },
+    const latest = await this.prisma.referenceImport.findFirst({
+      where: { sourceCode: 'CNF', translationStatus: 'SUCCEEDED' },
       orderBy: { translatedAt: 'desc' },
     });
     const foodCount = await this.prisma.food.count({
@@ -182,12 +204,12 @@ export class CnfBulkImportService {
     };
   }
 
-  async retainedStaging(): Promise<NutritionImportRecord[]> {
-    const rows = await this.prisma.nutritionImport.findMany({
-      where: { source: 'CNF', stagingPurgedAt: null },
+  async retainedStaging(): Promise<ReferenceImportRecord[]> {
+    const rows = await this.prisma.referenceImport.findMany({
+      where: { sourceCode: 'CNF', stagingPurgedAt: null },
       orderBy: { loadedAt: 'desc' },
     });
-    const records: NutritionImportRecord[] = [];
+    const records: ReferenceImportRecord[] = [];
     for (const row of rows) {
       records.push(await this.core.getImport(row.id));
     }
@@ -219,7 +241,7 @@ export class CnfBulkImportService {
       });
       return;
     }
-    const builder = new NutritionImportReportBuilder();
+    const builder = new ReferenceImportReportBuilder();
     builder.setAcquireDurations({
       downloadingMs: input.downloadingMs,
       extractingMs: input.extractingMs,
@@ -229,10 +251,20 @@ export class CnfBulkImportService {
     );
     const message =
       input.error instanceof Error ? input.error.message : 'CNF import failed.';
-    await this.prisma.nutritionImport.create({
+    await this.prisma.referenceImport.create({
       data: {
-        source: 'CNF',
-        datasetVersion: readNutritionDatasetVersion(input.datasetVersion),
+        sourceCode: 'CNF',
+        domain: 'nutrition',
+        transformationVersion: 'test-1',
+        licenseSnapshot: {
+          licenseName: null,
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText: 'test',
+          redistributionPolicy: 'unknown',
+        },
+        datasetVersion: readReferenceDatasetVersion(input.datasetVersion),
         loadedAt: new Date(),
         translationStatus: 'FAILED',
         errorMessage: message.slice(0, 4000),
@@ -269,14 +301,14 @@ export class CnfBulkImportService {
     };
   }
 
-  private coreForEncoding(encoding: CnfEncoding): NutritionImportCoreService {
-    const registry = new NutritionSourceRegistry();
+  private coreForEncoding(encoding: CnfEncoding): ReferenceImportCoreService {
+    const registry = new ReferenceSourceRegistry();
     registry.register(new UsdaSourceAdapter());
     registry.register(new EncodedCnfSourceAdapter(encoding));
-    return new NutritionImportCoreService(
+    return new ReferenceImportCoreService(
       this.prisma,
       registry,
-      this.linkedFoods,
+      createNutritionWriterRegistry(this.prisma, this.linkedFoods),
     );
   }
 }

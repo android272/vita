@@ -48,8 +48,8 @@ export class NutritionDataSourcesService {
   private async latestVersion(
     source: NutritionDataSource,
   ): Promise<readonly [NutritionDataSource, string | null]> {
-    const latest = await this.prisma.nutritionImport.findFirst({
-      where: { source, translationStatus: 'SUCCEEDED' },
+    const latest = await this.prisma.referenceImport.findFirst({
+      where: { sourceCode: source, translationStatus: 'SUCCEEDED' },
       orderBy: [{ translatedAt: 'desc' }, { loadedAt: 'desc' }],
       select: { datasetVersion: true },
     });

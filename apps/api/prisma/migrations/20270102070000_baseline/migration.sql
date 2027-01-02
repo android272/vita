@@ -37,12 +37,6 @@ CREATE TYPE "FileAssetStatus" AS ENUM ('PENDING', 'READY');
 CREATE TYPE "FoodSource" AS ENUM ('USDA_FDC', 'VITA', 'USER', 'CNF', 'OPEN_FOOD_FACTS');
 
 -- CreateEnum
-CREATE TYPE "NutritionImportSource" AS ENUM ('USDA_FDC', 'CNF', 'OPEN_FOOD_FACTS');
-
--- CreateEnum
-CREATE TYPE "NutritionImportStatus" AS ENUM ('LOADING', 'LOADED', 'SUCCEEDED', 'FAILED');
-
--- CreateEnum
 CREATE TYPE "AuditActorKind" AS ENUM ('USER', 'SYSTEM');
 
 -- CreateEnum
@@ -352,38 +346,6 @@ CREATE TABLE "FoodPortion" (
     "updatedAt" TIMESTAMPTZ(6) NOT NULL,
 
     CONSTRAINT "FoodPortion_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "NutritionImport" (
-    "id" UUID NOT NULL DEFAULT gen_random_uuid(),
-    "source" "NutritionImportSource" NOT NULL,
-    "datasetVersion" TEXT NOT NULL,
-    "loadedAt" TIMESTAMPTZ(6) NOT NULL,
-    "translationStatus" "NutritionImportStatus" NOT NULL,
-    "translatedAt" TIMESTAMPTZ(6),
-    "errorMessage" TEXT,
-    "errorDetails" TEXT,
-    "stagingPurgedAt" TIMESTAMPTZ(6),
-    "foodCount" INTEGER,
-    "nutrientCount" INTEGER,
-    "portionCount" INTEGER,
-    "stagingRowCount" INTEGER,
-    "keepStaging" BOOLEAN NOT NULL DEFAULT false,
-    "report" JSONB,
-    "checkpointPhase" TEXT,
-    "checkpointFile" TEXT,
-    "checkpointOrdinal" INTEGER,
-    "checkpointCounts" JSONB,
-    "checkpointOptions" JSONB,
-    "checkpointFiles" JSONB,
-    "checkpointUpdatedAt" TIMESTAMPTZ(6),
-    "resumeExpiresAt" TIMESTAMPTZ(6),
-    "resumeSupersededAt" TIMESTAMPTZ(6),
-    "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMPTZ(6) NOT NULL,
-
-    CONSTRAINT "NutritionImport_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -2166,24 +2128,6 @@ ALTER TABLE "FoodNutrient" ADD CONSTRAINT "FoodNutrient_nutrientId_fkey" FOREIGN
 ALTER TABLE "FoodPortion" ADD CONSTRAINT "FoodPortion_foodId_fkey" FOREIGN KEY ("foodId") REFERENCES "Food"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "UsdaFood" ADD CONSTRAINT "UsdaFood_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "UsdaNutrient" ADD CONSTRAINT "UsdaNutrient_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "UsdaFoodNutrient" ADD CONSTRAINT "UsdaFoodNutrient_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "UsdaFoodPortion" ADD CONSTRAINT "UsdaFoodPortion_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "UsdaMeasureUnit" ADD CONSTRAINT "UsdaMeasureUnit_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "UsdaFoodCategory" ADD CONSTRAINT "UsdaFoodCategory_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "AccessGrant" ADD CONSTRAINT "AccessGrant_householdId_fkey" FOREIGN KEY ("householdId") REFERENCES "Household"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -2224,33 +2168,6 @@ ALTER TABLE "GuardianshipArrangement" ADD CONSTRAINT "GuardianshipArrangement_gu
 
 -- AddForeignKey
 ALTER TABLE "GuardianshipArrangement" ADD CONSTRAINT "GuardianshipArrangement_subjectUserId_fkey" FOREIGN KEY ("subjectUserId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "UsdaBrandedFood" ADD CONSTRAINT "UsdaBrandedFood_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "UsdaSkippedFood" ADD CONSTRAINT "UsdaSkippedFood_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "CnfFood" ADD CONSTRAINT "CnfFood_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "CnfFoodGroup" ADD CONSTRAINT "CnfFoodGroup_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "CnfNutrient" ADD CONSTRAINT "CnfNutrient_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "CnfNutrientAmount" ADD CONSTRAINT "CnfNutrientAmount_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "CnfMeasureWeightConversion" ADD CONSTRAINT "CnfMeasureWeightConversion_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "CnfMeasureType" ADD CONSTRAINT "CnfMeasureType_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "CnfMeasureName" ADD CONSTRAINT "CnfMeasureName_importId_fkey" FOREIGN KEY ("importId") REFERENCES "NutritionImport"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "LinkedFoodMember" ADD CONSTRAINT "LinkedFoodMember_linkedFoodId_fkey" FOREIGN KEY ("linkedFoodId") REFERENCES "LinkedFood"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2859,3 +2776,33 @@ INSERT INTO "DataSource" (
   CURRENT_TIMESTAMP,
   CURRENT_TIMESTAMP
 );
+
+CREATE INDEX "UsdaFood_importId_idx" ON "UsdaFood"("importId");
+
+CREATE INDEX "UsdaNutrient_importId_idx" ON "UsdaNutrient"("importId");
+
+CREATE INDEX "UsdaFoodNutrient_importId_idx" ON "UsdaFoodNutrient"("importId");
+
+CREATE INDEX "UsdaFoodPortion_importId_idx" ON "UsdaFoodPortion"("importId");
+
+CREATE INDEX "UsdaMeasureUnit_importId_idx" ON "UsdaMeasureUnit"("importId");
+
+CREATE INDEX "UsdaFoodCategory_importId_idx" ON "UsdaFoodCategory"("importId");
+
+CREATE INDEX "UsdaBrandedFood_importId_idx" ON "UsdaBrandedFood"("importId");
+
+CREATE INDEX "UsdaSkippedFood_importId_idx" ON "UsdaSkippedFood"("importId");
+
+CREATE INDEX "CnfFood_importId_idx" ON "CnfFood"("importId");
+
+CREATE INDEX "CnfFoodGroup_importId_idx" ON "CnfFoodGroup"("importId");
+
+CREATE INDEX "CnfNutrient_importId_idx" ON "CnfNutrient"("importId");
+
+CREATE INDEX "CnfNutrientAmount_importId_idx" ON "CnfNutrientAmount"("importId");
+
+CREATE INDEX "CnfMeasureWeightConversion_importId_idx" ON "CnfMeasureWeightConversion"("importId");
+
+CREATE INDEX "CnfMeasureType_importId_idx" ON "CnfMeasureType"("importId");
+
+CREATE INDEX "CnfMeasureName_importId_idx" ON "CnfMeasureName"("importId");

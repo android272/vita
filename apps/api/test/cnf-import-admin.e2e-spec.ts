@@ -115,8 +115,8 @@ describe('CNF admin download and upload', () => {
       await prisma.food.deleteMany({
         where: { source: 'CNF', sourceId: { in: SOURCE_IDS } },
       });
-      await prisma.nutritionImport.deleteMany({
-        where: { source: 'CNF' },
+      await prisma.referenceImport.deleteMany({
+        where: { sourceCode: 'CNF' },
       });
       const userIds = [adminId, memberId].filter((id) => id !== '');
       if (userIds.length > 0) {
@@ -136,18 +136,18 @@ describe('CNF admin download and upload', () => {
   it('returns 403 for a household member on overview, download, upload, and prune', async () => {
     const server = app.getHttpServer();
     const overview = await request(server)
-      .get('/nutrition/imports/cnf/overview')
+      .get('/reference-data/imports/cnf/overview')
       .set('Cookie', memberCookie);
     expect(overview.status).toBe(403);
 
     const download = await request(server)
-      .post('/nutrition/imports/cnf/download')
+      .post('/reference-data/imports/cnf/download')
       .set('Cookie', memberCookie)
       .send({ dataset: 'cnf_2026' });
     expect(download.status).toBe(403);
 
     const prune = await request(server)
-      .post('/nutrition/imports/cnf/prune')
+      .post('/reference-data/imports/cnf/prune')
       .set('Cookie', memberCookie)
       .send({});
     expect(prune.status).toBe(403);
@@ -156,7 +156,7 @@ describe('CNF admin download and upload', () => {
   it('downloads the official dataset, purges staging, and records overview', async () => {
     const server = app.getHttpServer();
     const queued = await request(server)
-      .post('/nutrition/imports/cnf/download')
+      .post('/reference-data/imports/cnf/download')
       .set('Cookie', adminCookie)
       .send({ dataset: 'cnf_2026' });
     expect(queued.status).toBe(202);
@@ -168,7 +168,7 @@ describe('CNF admin download and upload', () => {
     );
 
     const overview = await request(server)
-      .get('/nutrition/imports/cnf/overview')
+      .get('/reference-data/imports/cnf/overview')
       .set('Cookie', adminCookie);
     expect(overview.status).toBe(200);
     expect(overview.body.catalog.foodCount).toBeGreaterThan(0);
@@ -183,13 +183,13 @@ describe('CNF admin download and upload', () => {
     const server = app.getHttpServer();
     const slip = writeStoredZip({ '../escape.csv': 'nope' });
     const rejected = await request(server)
-      .post('/nutrition/imports/cnf/upload')
+      .post('/reference-data/imports/cnf/upload')
       .set('Cookie', adminCookie)
       .attach('file', slip, 'slip.zip');
     expect(rejected.status).toBe(400);
 
     const uploaded = await request(server)
-      .post('/nutrition/imports/cnf/upload')
+      .post('/reference-data/imports/cnf/upload')
       .set('Cookie', adminCookie)
       .attach('file', fixtureZip(), 'cnf.zip')
       .field('datasetVersion', 'Canadian Nutrient File uploaded fixture');
@@ -232,7 +232,7 @@ async function waitForJob(
   const server = app.getHttpServer();
   for (let attempt = 0; attempt < 80; attempt += 1) {
     const response = await request(server)
-      .get(`/nutrition/imports/cnf/jobs/${jobId}`)
+      .get(`/reference-data/imports/cnf/jobs/${jobId}`)
       .set('Cookie', cookie);
     expect(response.status).toBe(200);
     const body = response.body as {

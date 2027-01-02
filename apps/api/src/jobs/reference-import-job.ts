@@ -1,4 +1,4 @@
-import { parseNutritionImportReport } from '@vita/core';
+import { parseReferenceImportReport } from '@vita/core';
 import type {
   UsdaBulkImportResult,
   UsdaDatasetImportResult,
@@ -13,7 +13,7 @@ import {
   readStageLabel,
 } from '../nutrition/usda-progress.js';
 
-export const USDA_IMPORT_QUEUE_NAME = 'nutrition-import';
+export const REFERENCE_IMPORT_QUEUE_NAME = 'reference-import';
 export const USDA_IMPORT_JOB_NAME = 'usda-fdc';
 export const USDA_ACQUIRE_JOB_NAME = 'usda-fdc-acquire';
 export const CNF_IMPORT_JOB_NAME = 'cnf';
@@ -38,6 +38,8 @@ const ACQUIRE_PHASES = [
 ] as const;
 
 export interface UsdaImportJobData {
+  sourceCode: string;
+  domain: string;
   path: string;
   datasetVersion: string;
   includeBranded: boolean;
@@ -48,6 +50,8 @@ export interface UsdaImportJobData {
 }
 
 export interface UsdaAcquireJobData {
+  sourceCode: string;
+  domain: string;
   source: 'download' | 'upload';
   datasetId: string;
   datasetVersion: string;
@@ -65,6 +69,8 @@ export interface UsdaAcquireJobData {
 }
 
 export interface CnfImportJobData {
+  sourceCode: string;
+  domain: string;
   path: string;
   datasetVersion: string;
   keepStaging: boolean;
@@ -73,6 +79,8 @@ export interface CnfImportJobData {
 }
 
 export interface CnfAcquireJobData {
+  sourceCode: string;
+  domain: string;
   source: 'download' | 'upload';
   datasetId: string;
   datasetVersion: string;
@@ -124,6 +132,16 @@ export function parseUsdaImportJobData(value: unknown): UsdaImportJobData {
     'USDA import job payload must be an object.',
   );
   return {
+    sourceCode: requireString(
+      record,
+      'sourceCode',
+      'USDA import job sourceCode must be a string.',
+    ),
+    domain: requireString(
+      record,
+      'domain',
+      'USDA import job domain must be a string.',
+    ),
     path: requireString(
       record,
       'path',
@@ -171,6 +189,16 @@ export function parseCnfImportJobData(value: unknown): CnfImportJobData {
     'CNF import job payload must be an object.',
   );
   return {
+    sourceCode: requireString(
+      record,
+      'sourceCode',
+      'CNF import job sourceCode must be a string.',
+    ),
+    domain: requireString(
+      record,
+      'domain',
+      'CNF import job domain must be a string.',
+    ),
     path: requireString(
       record,
       'path',
@@ -213,6 +241,16 @@ export function parseCnfAcquireJobData(value: unknown): CnfAcquireJobData {
     throw new Error('CNF acquire job source must be download or upload.');
   }
   return {
+    sourceCode: requireString(
+      record,
+      'sourceCode',
+      'CNF acquire job sourceCode must be a string.',
+    ),
+    domain: requireString(
+      record,
+      'domain',
+      'CNF acquire job domain must be a string.',
+    ),
     source,
     datasetId: requireString(
       record,
@@ -278,6 +316,16 @@ export function parseUsdaAcquireJobData(value: unknown): UsdaAcquireJobData {
     throw new Error('USDA acquire job source must be download or upload.');
   }
   return {
+    sourceCode: requireString(
+      record,
+      'sourceCode',
+      'USDA acquire job sourceCode must be a string.',
+    ),
+    domain: requireString(
+      record,
+      'domain',
+      'USDA acquire job domain must be a string.',
+    ),
     source,
     datasetId: requireString(
       record,
@@ -556,7 +604,7 @@ function parseDatasetResult(value: unknown): UsdaDatasetImportResult {
     report:
       record.report === null || record.report === undefined
         ? null
-        : parseNutritionImportReport(record.report, 'usda-import-job', 200),
+        : parseReferenceImportReport(record.report, 'usda-import-job', 200),
   };
 }
 

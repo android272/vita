@@ -101,16 +101,14 @@ describe('USDA bulk import', () => {
     expect(first.datasets[0]?.stagingRowCount ?? 0).toBeGreaterThan(0);
 
     const importId = first.datasets[0]?.importId ?? '';
-    const audit = await prisma.nutritionImport.findUniqueOrThrow({
+    const audit = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: importId },
     });
     expect(audit).toMatchObject({
-      source: 'USDA_FDC',
+      sourceCode: 'USDA_FDC',
       datasetVersion: VERSION,
       translationStatus: 'SUCCEEDED',
-      foodCount: 2,
-      nutrientCount: 2,
-      portionCount: 3,
+      totalImportedCount: 2,
     });
     expect(audit.stagingPurgedAt).toBeInstanceOf(Date);
     expect(await stagingCount(prisma, importId)).toBe(0);
@@ -152,7 +150,7 @@ describe('USDA bulk import', () => {
     });
     expect(again.id).toBe(hummus.id);
     expect(await catalogIds(prisma)).toEqual(['167512', '321358']);
-    const audits = await prisma.nutritionImport.findMany({
+    const audits = await prisma.referenceImport.findMany({
       where: { datasetVersion: VERSION },
     });
     expect(audits).toHaveLength(2);
@@ -174,13 +172,18 @@ describe('USDA bulk import', () => {
     });
     const importId = result.datasets[0]?.importId ?? '';
     expect(result.datasets[0]?.stagingPurgedAt).toBeNull();
-    const stored = await prisma.nutritionImport.findUniqueOrThrow({
+    const stored = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: importId },
-      include: { usdaFoods: true, usdaBrandedFoods: true },
+    });
+    const usdaFoods = await prisma.usdaFood.findMany({
+      where: { importId },
+    });
+    const usdaBrandedFoods = await prisma.usdaBrandedFood.findMany({
+      where: { importId },
     });
     expect(stored.stagingPurgedAt).toBeNull();
-    expect(stored.usdaBrandedFoods).toEqual([]);
-    expect(stored.usdaFoods.map((row) => row.dataType).sort()).toEqual([
+    expect(usdaBrandedFoods).toEqual([]);
+    expect(usdaFoods.map((row) => row.dataType).sort()).toEqual([
       'foundation_food',
       'sr_legacy_food',
     ]);
@@ -189,12 +192,12 @@ describe('USDA bulk import', () => {
     expect(pruned.purgedImportCount).toBe(1);
     expect(pruned.purgedRowCount).toBeGreaterThan(0);
     expect(await stagingCount(prisma, importId)).toBe(0);
-    const after = await prisma.nutritionImport.findUniqueOrThrow({
+    const after = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: importId },
     });
     expect(after.translationStatus).toBe('SUCCEEDED');
     expect(after.stagingPurgedAt).toBeInstanceOf(Date);
-    expect(after.foodCount).toBe(2);
+    expect(after.totalImportedCount).toBe(2);
     expect(await catalogIds(prisma)).toEqual(['167512', '321358']);
 
     const again = await imports.pruneStaging(importId);
@@ -276,7 +279,7 @@ describe('USDA bulk import', () => {
         requireImportRoot: false,
       }),
     ).rejects.toThrow(/9000102/);
-    const failed = await prisma.nutritionImport.findFirstOrThrow({
+    const failed = await prisma.referenceImport.findFirstOrThrow({
       where: { datasetVersion: FAIL_VERSION },
     });
     expect(failed.translationStatus).toBe('FAILED');
@@ -312,7 +315,7 @@ describe('USDA bulk import', () => {
         requireImportRoot: false,
       }),
     ).rejects.toThrow(/9000102/);
-    const failed = await prisma.nutritionImport.findFirstOrThrow({
+    const failed = await prisma.referenceImport.findFirstOrThrow({
       where: { datasetVersion: FAIL_KEEP_VERSION },
     });
     expect(failed.translationStatus).toBe('FAILED');
@@ -323,7 +326,7 @@ describe('USDA bulk import', () => {
 
     const pruned = await imports.pruneStaging(failed.id);
     expect(pruned.purgedRowCount).toBeGreaterThan(0);
-    const after = await prisma.nutritionImport.findUniqueOrThrow({
+    const after = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: failed.id },
     });
     expect(after.translationStatus).toBe('FAILED');
@@ -343,7 +346,7 @@ describe('USDA bulk import', () => {
           requireImportRoot: false,
         }),
       ).rejects.toThrow(/9000102/);
-      const failed = await prisma.nutritionImport.findMany({
+      const failed = await prisma.referenceImport.findMany({
         where: { datasetVersion: FAIL_RETRY_VERSION },
         orderBy: { loadedAt: 'asc' },
       });
@@ -364,7 +367,7 @@ describe('USDA bulk import', () => {
     await expect(ingestion.translateUsdaImport(leftover.id)).rejects.toThrow(
       /9000102/,
     );
-    const before = await prisma.nutritionImport.findUniqueOrThrow({
+    const before = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: leftover.id },
     });
     expect(before.translationStatus).toBe('FAILED');
@@ -372,9 +375,19 @@ describe('USDA bulk import', () => {
     expect(before.stagingPurgedAt).toBeNull();
     expect(await stagingCount(prisma, leftover.id)).toBeGreaterThan(0);
 
-    const abandoned = await prisma.nutritionImport.create({
+    const abandoned = await prisma.referenceImport.create({
       data: {
-        source: 'USDA_FDC',
+        sourceCode: 'USDA_FDC',
+        domain: 'nutrition',
+        transformationVersion: 'test-1',
+        licenseSnapshot: {
+          licenseName: null,
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText: 'test',
+          redistributionPolicy: 'unknown',
+        },
         datasetVersion: LOADING_VERSION,
         loadedAt: new Date(),
         translationStatus: 'LOADING',
@@ -409,21 +422,21 @@ describe('USDA bulk import', () => {
       requireImportRoot: false,
     });
 
-    const swept = await prisma.nutritionImport.findUniqueOrThrow({
+    const swept = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: leftover.id },
     });
     expect(swept.translationStatus).toBe('FAILED');
     expect(swept.stagingPurgedAt).toBeInstanceOf(Date);
     expect(await stagingCount(prisma, leftover.id)).toBe(0);
 
-    const abandonedAfter = await prisma.nutritionImport.findUniqueOrThrow({
+    const abandonedAfter = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: abandoned.id },
     });
     expect(abandonedAfter.translationStatus).toBe('FAILED');
     expect(abandonedAfter.stagingPurgedAt).toBeInstanceOf(Date);
     expect(await stagingCount(prisma, abandoned.id)).toBe(0);
 
-    const keptAfter = await prisma.nutritionImport.findUniqueOrThrow({
+    const keptAfter = await prisma.referenceImport.findUniqueOrThrow({
       where: { id: kept.id },
     });
     expect(keptAfter.keepStaging).toBe(true);
@@ -437,9 +450,19 @@ describe('USDA bulk import', () => {
   });
 
   it('does not purge staging for a LOADING import that is still running', async () => {
-    const running = await prisma.nutritionImport.create({
+    const running = await prisma.referenceImport.create({
       data: {
-        source: 'USDA_FDC',
+        sourceCode: 'USDA_FDC',
+        domain: 'nutrition',
+        transformationVersion: 'test-1',
+        licenseSnapshot: {
+          licenseName: null,
+          licenseUrl: null,
+          extraLicenseName: null,
+          extraLicenseUrl: null,
+          attributionText: 'test',
+          redistributionPolicy: 'unknown',
+        },
         datasetVersion: RUNNING_VERSION,
         loadedAt: new Date(),
         translationStatus: 'LOADING',
@@ -464,7 +487,7 @@ describe('USDA bulk import', () => {
         keepStaging: false,
         requireImportRoot: false,
       });
-      const stored = await prisma.nutritionImport.findUniqueOrThrow({
+      const stored = await prisma.referenceImport.findUniqueOrThrow({
         where: { id: running.id },
       });
       expect(stored.translationStatus).toBe('LOADING');
@@ -552,7 +575,7 @@ describe('USDA bulk import', () => {
       ).rejects.toThrow(/simulated catalog group failure/);
     });
     expect(transactions).toBeGreaterThan(2);
-    const failed = await prisma.nutritionImport.findFirstOrThrow({
+    const failed = await prisma.referenceImport.findFirstOrThrow({
       where: { datasetVersion: GROUP_FAIL_VERSION },
     });
     expect(failed.translationStatus).toBe('FAILED');
@@ -747,7 +770,7 @@ async function removeRows(prisma: PrismaService): Promise<void> {
   await prisma.nutrient.deleteMany({
     where: { code: { in: ['203', '205', '208', 'calories', 'protein'] } },
   });
-  await prisma.nutritionImport.deleteMany({
+  await prisma.referenceImport.deleteMany({
     where: { datasetVersion: { startsWith: 'FoodData Central fixture' } },
   });
 }

@@ -89,7 +89,7 @@ import {
   parseUsdaOverview,
   parseUsdaPrune,
   parseUsdaQueuedBatch,
-} from './nutrition-import-response.js';
+} from './reference-import-response.js';
 import { parseNutritionDataSources } from './nutrition-data-sources-response.js';
 import {
   parseLinkedFoodAdminStatus,
@@ -552,54 +552,54 @@ export interface ApiClient {
   getNutritionDataSources(
     signal?: AbortSignal,
   ): Promise<NutritionDataSourcesResponse>;
-  /** `GET /nutrition/imports/usda/overview`. Instance admin only. */
+  /** `GET /reference-data/imports/usda/overview`. Instance admin only. */
   getUsdaNutritionOverview(
     signal?: AbortSignal,
   ): Promise<UsdaNutritionOverview>;
-  /** `POST /nutrition/imports/usda/download`. Queues official USDA CSV zips. */
+  /** `POST /reference-data/imports/usda/download`. Queues official USDA CSV zips. */
   startUsdaDownload(
     datasets: UsdaDatasetId[],
     signal?: AbortSignal,
   ): Promise<UsdaQueuedBatch>;
-  /** `POST /nutrition/imports/usda/upload`. Offline zip fallback. */
+  /** `POST /reference-data/imports/usda/upload`. Offline zip fallback. */
   uploadUsdaZip(
     file: Blob,
     datasetVersion?: string,
     signal?: AbortSignal,
   ): Promise<UsdaQueuedBatch>;
-  /** `POST /nutrition/imports/usda/prune`. */
+  /** `POST /reference-data/imports/usda/prune`. */
   pruneUsdaStaging(
     importId?: string,
     signal?: AbortSignal,
   ): Promise<UsdaPruneSummary>;
-  /** `POST /nutrition/imports/:id/resume`. Queues a resume from a server path. */
+  /** `POST /reference-data/imports/:id/resume`. Queues a resume from a server path. */
   resumeUsdaImport(
     importId: string,
     path: string,
     signal?: AbortSignal,
   ): Promise<{ jobId: string; state: 'queued' }>;
-  /** `POST /nutrition/imports/:id/resume/upload`. Resume with the original zip. */
+  /** `POST /reference-data/imports/:id/resume/upload`. Resume with the original zip. */
   resumeUsdaUpload(
     importId: string,
     file: Blob,
     signal?: AbortSignal,
   ): Promise<UsdaQueuedBatch>;
-  /** `POST /nutrition/imports/:id/resume/download`. Re-download the official zip. */
+  /** `POST /reference-data/imports/:id/resume/download`. Re-download the official zip. */
   resumeUsdaDownload(
     importId: string,
     signal?: AbortSignal,
   ): Promise<UsdaQueuedBatch>;
-  /** `GET /nutrition/imports/cnf/overview`. Instance admin only. */
+  /** `GET /reference-data/imports/cnf/overview`. Instance admin only. */
   getCnfNutritionOverview(signal?: AbortSignal): Promise<CnfNutritionOverview>;
-  /** `POST /nutrition/imports/cnf/download`. Queues the official CNF 2026 ZIP. */
+  /** `POST /reference-data/imports/cnf/download`. Queues the official CNF 2026 ZIP. */
   startCnfDownload(signal?: AbortSignal): Promise<UsdaQueuedBatch>;
-  /** `POST /nutrition/imports/cnf/upload`. Offline zip fallback. */
+  /** `POST /reference-data/imports/cnf/upload`. Offline zip fallback. */
   uploadCnfZip(
     file: Blob,
     datasetVersion?: string,
     signal?: AbortSignal,
   ): Promise<UsdaQueuedBatch>;
-  /** `POST /nutrition/imports/cnf/prune`. */
+  /** `POST /reference-data/imports/cnf/prune`. */
   pruneCnfStaging(
     importId?: string,
     signal?: AbortSignal,
@@ -1431,11 +1431,11 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
     async getUsdaNutritionOverview(
       signal?: AbortSignal,
     ): Promise<UsdaNutritionOverview> {
-      const url = `${baseUrl}/nutrition/imports/usda/overview`;
+      const url = `${baseUrl}/reference-data/imports/usda/overview`;
       const loaded = await readJson(
         fetchImpl,
         url,
-        'GET /nutrition/imports/usda/overview',
+        'GET /reference-data/imports/usda/overview',
         {
           method: 'GET',
           headers: { Accept: 'application/json' },
@@ -1451,11 +1451,11 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       datasets: UsdaDatasetId[],
       signal?: AbortSignal,
     ): Promise<UsdaQueuedBatch> {
-      const url = `${baseUrl}/nutrition/imports/usda/download`;
+      const url = `${baseUrl}/reference-data/imports/usda/download`;
       const loaded = await readJson(
         fetchImpl,
         url,
-        'POST /nutrition/imports/usda/download',
+        'POST /reference-data/imports/usda/download',
         {
           method: 'POST',
           headers: {
@@ -1476,7 +1476,7 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       datasetVersion?: string,
       signal?: AbortSignal,
     ): Promise<UsdaQueuedBatch> {
-      const url = `${baseUrl}/nutrition/imports/usda/upload`;
+      const url = `${baseUrl}/reference-data/imports/usda/upload`;
       const body = new FormData();
       body.append('file', file);
       if (datasetVersion !== undefined && datasetVersion.trim() !== '') {
@@ -1485,7 +1485,7 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       const loaded = await readJson(
         fetchImpl,
         url,
-        'POST /nutrition/imports/usda/upload',
+        'POST /reference-data/imports/usda/upload',
         {
           method: 'POST',
           headers: { Accept: 'application/json' },
@@ -1502,11 +1502,11 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       importId?: string,
       signal?: AbortSignal,
     ): Promise<UsdaPruneSummary> {
-      const url = `${baseUrl}/nutrition/imports/usda/prune`;
+      const url = `${baseUrl}/reference-data/imports/usda/prune`;
       const loaded = await readJson(
         fetchImpl,
         url,
-        'POST /nutrition/imports/usda/prune',
+        'POST /reference-data/imports/usda/prune',
         {
           method: 'POST',
           headers: {
@@ -1527,11 +1527,11 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       path: string,
       signal?: AbortSignal,
     ): Promise<{ jobId: string; state: 'queued' }> {
-      const url = `${baseUrl}/nutrition/imports/${importId}/resume`;
+      const url = `${baseUrl}/reference-data/imports/${importId}/resume`;
       const loaded = await readJson(
         fetchImpl,
         url,
-        'POST /nutrition/imports/:id/resume',
+        'POST /reference-data/imports/:id/resume',
         {
           method: 'POST',
           headers: {
@@ -1556,13 +1556,13 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       file: Blob,
       signal?: AbortSignal,
     ): Promise<UsdaQueuedBatch> {
-      const url = `${baseUrl}/nutrition/imports/${importId}/resume/upload`;
+      const url = `${baseUrl}/reference-data/imports/${importId}/resume/upload`;
       const body = new FormData();
       body.append('file', file);
       const loaded = await readJson(
         fetchImpl,
         url,
-        'POST /nutrition/imports/:id/resume/upload',
+        'POST /reference-data/imports/:id/resume/upload',
         {
           method: 'POST',
           headers: { Accept: 'application/json' },
@@ -1579,11 +1579,11 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       importId: string,
       signal?: AbortSignal,
     ): Promise<UsdaQueuedBatch> {
-      const url = `${baseUrl}/nutrition/imports/${importId}/resume/download`;
+      const url = `${baseUrl}/reference-data/imports/${importId}/resume/download`;
       const loaded = await readJson(
         fetchImpl,
         url,
-        'POST /nutrition/imports/:id/resume/download',
+        'POST /reference-data/imports/:id/resume/download',
         {
           method: 'POST',
           headers: { Accept: 'application/json' },
@@ -1598,11 +1598,11 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
     async getCnfNutritionOverview(
       signal?: AbortSignal,
     ): Promise<CnfNutritionOverview> {
-      const url = `${baseUrl}/nutrition/imports/cnf/overview`;
+      const url = `${baseUrl}/reference-data/imports/cnf/overview`;
       const loaded = await readJson(
         fetchImpl,
         url,
-        'GET /nutrition/imports/cnf/overview',
+        'GET /reference-data/imports/cnf/overview',
         {
           method: 'GET',
           headers: { Accept: 'application/json' },
@@ -1615,11 +1615,11 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
     },
 
     async startCnfDownload(signal?: AbortSignal): Promise<UsdaQueuedBatch> {
-      const url = `${baseUrl}/nutrition/imports/cnf/download`;
+      const url = `${baseUrl}/reference-data/imports/cnf/download`;
       const loaded = await readJson(
         fetchImpl,
         url,
-        'POST /nutrition/imports/cnf/download',
+        'POST /reference-data/imports/cnf/download',
         {
           method: 'POST',
           headers: {
@@ -1640,7 +1640,7 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       datasetVersion?: string,
       signal?: AbortSignal,
     ): Promise<UsdaQueuedBatch> {
-      const url = `${baseUrl}/nutrition/imports/cnf/upload`;
+      const url = `${baseUrl}/reference-data/imports/cnf/upload`;
       const body = new FormData();
       body.append('file', file);
       if (datasetVersion !== undefined && datasetVersion.trim() !== '') {
@@ -1649,7 +1649,7 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       const loaded = await readJson(
         fetchImpl,
         url,
-        'POST /nutrition/imports/cnf/upload',
+        'POST /reference-data/imports/cnf/upload',
         {
           method: 'POST',
           headers: { Accept: 'application/json' },
@@ -1666,11 +1666,11 @@ export function createApiClient(options: CreateApiClientOptions): ApiClient {
       importId?: string,
       signal?: AbortSignal,
     ): Promise<UsdaPruneSummary> {
-      const url = `${baseUrl}/nutrition/imports/cnf/prune`;
+      const url = `${baseUrl}/reference-data/imports/cnf/prune`;
       const loaded = await readJson(
         fetchImpl,
         url,
-        'POST /nutrition/imports/cnf/prune',
+        'POST /reference-data/imports/cnf/prune',
         {
           method: 'POST',
           headers: {

@@ -2,7 +2,7 @@
 
 Nutrition imports use three layers. Recipes, the pantry, and the food log read only the third. The running app does not call USDA, or any other nutrition service, during search or catalog reads.
 
-Every source uses the shared import core in `apps/api/src/nutrition/pipeline/`. That core owns the `NutritionImport` lifecycle, grouped catalog writes, advisory locks, staging purge, leftover cleanup, and prune. A source adapter supplies file discovery, staging, validation, and translation. USDA FoodData Central is the first adapter. Canadian Nutrient File (CNF) is the second. The USDA and CNF bulk importers (CLI, BullMQ job, and admin HTTP route) call that core. An instance admin can start a one-click download or a zip upload from Settings → Nutrition for USDA or CNF. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer. The generic `nutrition:import` CLI accepts `--source` and can prune across registered sources. After an import finishes, or after a failed import that already wrote catalog batches, Vita rebuilds combined foods for that source. A rebuild error is reported separately and does not change the import result. Pruning staging does not change combined foods.
+Every source uses the shared import core in `apps/api/src/reference-data/pipeline/`. That core owns the `ReferenceImport` lifecycle, domain writer batches, advisory locks, staging purge, leftover cleanup, and prune. A source adapter supplies file discovery, staging, validation, and translation. USDA FoodData Central is the first adapter. Canadian Nutrient File (CNF) is the second. The USDA and CNF bulk importers (CLI, BullMQ job, and admin HTTP route) call that core. An instance admin can start a one-click download or a zip upload from Settings → Nutrition for USDA or CNF. Those jobs fetch or unpack a CSV zip only after that explicit admin action, then reuse the same importer. The generic `nutrition:import` CLI accepts `--source` and can prune across registered sources. After an import finishes, or after a failed import that already wrote catalog batches, Vita rebuilds combined foods for that source. A rebuild error is reported separately and does not change the import result. Pruning staging does not change combined foods.
 
 ## The three layers
 
@@ -22,19 +22,19 @@ Staging and the import record live in `apps/api/prisma/schema/core.prisma`. They
 
 ### 1. Staging
 
-`NutritionImport` is one load.
+`ReferenceImport` is one load.
 
 | Column                                                     | Meaning                                                                                                              |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `source`                                                   | `USDA_FDC` or `CNF`. `OPEN_FOOD_FACTS` is reserved for a later adapter.                                              |
+| `sourceCode`                                               | `USDA_FDC` or `CNF`. `OPEN_FOOD_FACTS` is reserved for a later adapter.                                              |
 | `datasetVersion`                                           | The label the loader was given, such as `FoodData Central December 2025`.                                            |
 | `loadedAt`                                                 | When the files were stored in staging.                                                                               |
 | `translationStatus`                                        | `LOADING` while staging is being written, `LOADED` after a successful load, then `SUCCEEDED` or `FAILED`.            |
 | `translatedAt`                                             | When translation last succeeded. A later failure leaves this timestamp in place.                                     |
 | `errorMessage`, `errorDetails`                             | The latest failure. Cleared when a later translation succeeds.                                                       |
-| `foodCount`                                                | Catalog foods written by the last successful translation. Null until then.                                           |
-| `nutrientCount`                                            | Catalog nutrients used by that translation. Null until then.                                                         |
-| `portionCount`                                             | Catalog portions written by that translation. Null until then.                                                       |
+| `domain`                                                   | Domain that owns the writer, such as `nutrition`.                                                                    |
+| `entityCounts`                                             | Counts keyed by domain-defined entity types from the last successful translation. Null until then.                   |
+| `totalImportedCount`                                       | Primary imported-record count from the last successful translation. Null until then.                                 |
 | `stagingRowCount`                                          | Staging rows deleted when staging was purged. Null until a purge.                                                    |
 | `stagingPurgedAt`                                          | When those staging rows were deleted. Null while they are still stored.                                              |
 | `keepStaging`                                              | True when the importer was asked to keep raw staging rows. A later bulk import leaves those rows in place.           |
@@ -49,7 +49,7 @@ Staging rows are inserted in bounded batches. The import starts as `LOADING` and
 
 ### Import reports
 
-Every source writes the same versioned report on `NutritionImport.report`. The shared core collects it. Each adapter contributes source-specific read, skip, reject, and unmapped-nutrient counts. The report is small summary data. It is not a copy of staging, and it stores no raw rows, cell contents, ingredient text, or product descriptions.
+Every source writes the same versioned report on `ReferenceImport.report`. The shared core collects it. Each adapter contributes source-specific read, skip, reject, and unmapped-code counts. The report is small summary data. It is not a copy of staging, and it stores no raw rows, cell contents, ingredient text, or product descriptions.
 
 For foods, nutrient definitions, food nutrients, portions, and reference data such as categories and measures:
 
@@ -64,11 +64,11 @@ For foods, nutrient definitions, food nutrients, portions, and reference data su
 
 Nutrient definitions are counted as catalog `Nutrient` rows. `read` and `staged` count the source definition rows. `imported` counts definitions created by this run. `updated` counts definitions that already existed and were written again. Food nutrients and portions follow their food: a new food's rows are imported, and a re-imported food's replacement rows are updated. Reference data is staged for translation and is not written as its own catalog table, so its imported and updated counts stay 0.
 
-Rejected and skipped rows are grouped by entity type and a stable reason code such as `missing_value`, `negative_amount`, `missing_reference`, `duplicate_id`, `unknown_file_layout`, or `branded_excluded`. Each group stores a count and up to five sample source ids. If a row has no source id, the sample stores the file name and row number. Unmapped nutrients are grouped by source nutrient code. The report keeps at most 50 reason groups and 100 unmapped nutrient groups. Remaining groups add to an other count. Parser messages that include an offending cell value are not copied into the report.
+Rejected and skipped rows are grouped by entity type and a stable reason code such as `missing_value`, `negative_amount`, `missing_reference`, `duplicate_id`, `unknown_file_layout`, or `branded_excluded`. Each group stores a count and up to five sample source ids. If a row has no source id, the sample stores the file name and row number. Unmapped codes are grouped by source code. The report keeps at most 50 reason groups and 100 unmapped-code groups. Remaining groups add to an other count. Parser messages that include an offending cell value are not copied into the report.
 
 The report records milliseconds for reading, staging, validating and translating, writing the catalog, and purging, plus the total. Download and upload jobs also save downloading and extracting durations. Reports are saved for successful and failed runs before staging is purged. A failure stores the partial report and the failing phase. If a bulk import fails while reading or validating files, before an import record exists, Vita creates a `FAILED` import with that partial report. A dataset skipped entirely, such as a USDA folder that contains only branded foods, still appears in the skipped-directory summary and does not create an import row.
 
-`GET /nutrition/imports/:id` returns the report. Settings Nutrition lists the latest ten runs across sources. Instance admins are the only readers, through `NutritionImportAuthorizer` and `AuthorizationService`.
+`GET /reference-data/imports/:id` returns the report. Settings Nutrition lists the latest ten runs across sources. Instance admins are the only readers, through `NutritionImportAuthorizer` and `AuthorizationService`.
 
 USDA staging tables store CSV cells as text. Empty cells are null. The columns are USDA's names, not Vita's:
 
@@ -134,13 +134,13 @@ Streaming readers live in the shared core. They accept plain files and gzip file
 
 A new source, including Vita's own nutrition database, does not change the tables the app reads. It adds an adapter on the shared core:
 
-1. A `NutritionImportSource` value and staging tables whose columns are that source's own fields. Put them in `core.prisma` (the catalog and these imports are Core) and add one migration under `apps/api/prisma/migrations`.
+1. A data-source string code and staging tables whose columns are that source's own fields. Put them in `core.prisma` (the catalog and these imports are Core) and add one migration under `apps/api/prisma/migrations`.
 2. A typed adapter that names its import source, catalog food source, and display name; discovers and reads local files; owns its staging tables, including batch insert and deleting one import's rows; validates the file layout and rows; and translates staging into the shared catalog plan. Nutrients map to canonical codes in `canonical-nutrients.ts`. Keep that source's options typed. Do not add a mapping configuration or a shared rules engine.
 3. Register the adapter in the source registry. The core then owns load, translation, grouped catalog writes, locks, purge, leftover cleanup, and prune. An unknown column or a missing required column throws before any insert.
 
 Recipes, the pantry, and the food log keep reading the catalog. They do not read the new staging tables. If that source changes its layout, change its staging columns and its translator. Leave the other translators and the core alone. Importing or pruning one source never deletes another source's retained staging or foods.
 
-`FoodSource` is `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, and `USER`. `NutritionImportSource` is `USDA_FDC`, `CNF`, and `OPEN_FOOD_FACTS`. A source that is none of those needs a new enum value and a migration. PostgreSQL cannot use a newly added enum value in the same transaction that adds it, so the value and any check constraint that names it land in separate migrations. `USER` foods are not imports. Households create them through `POST /foods`, with or without a source loaded. The CNF adapter writes instance-wide, read-only foods. Open Food Facts remains a later adapter; this catalog can already store those foods as instance-wide, read-only rows.
+`FoodSource` is `USDA_FDC`, `CNF`, `OPEN_FOOD_FACTS`, `VITA`, and `USER`. Import `sourceCode` values are strings on `DataSource` and `ReferenceImport`, so a new source does not need a PostgreSQL enum change. `USER` foods are not imports. Households create them through `POST /foods`, with or without a source loaded. The CNF adapter writes instance-wide, read-only foods. Open Food Facts remains a later adapter; this catalog can already store those foods as instance-wide, read-only rows.
 
 ## USDA bulk import
 
@@ -148,7 +148,7 @@ Download the CSV files from [FoodData Central](https://fdc.nal.usda.gov/download
 
 Settings → Nutrition can download those same official CSV zips, or accept a zip upload, when an instance admin starts the job. The worker extracts the zip to a managed temporary directory, runs this importer, and deletes the zip and extracted CSVs when the job finishes, including on failure.
 
-Record the release in `--dataset-version`, for example `FoodData Central December 2025`. That label is stored on `NutritionImport`. Importing again uses the same `Food.source` `USDA_FDC` and `Food.sourceId` (`fdc_id`). Matching foods are updated. A second food row is not inserted. Each run still adds its own `NutritionImport` audit row.
+Record the release in `--dataset-version`, for example `FoodData Central December 2025`. That label is stored on `ReferenceImport`. Importing again uses the same `Food.source` `USDA_FDC` and `Food.sourceId` (`fdc_id`). Matching foods are updated. A second food row is not inserted. Each run still adds its own `ReferenceImport` audit row.
 
 Branded Foods stay off unless the command sets the flag. A folder that contains only `branded_food` rows is skipped. A mixed folder drops those rows before staging. Known non-published types (`sample_food`, `sub_sample_food`, `market_acquisition`, `agricultural_acquisition`, `survey_fndds_food`) are also dropped before staging, including rows with an empty `description`. Matching `food_nutrient.csv` and `food_portion.csv` rows for excluded `fdc_id`s are dropped, and `food_portion.csv` rows whose `fdc_id` is empty are dropped. When `foundation_food.csv` is present, `foundation_food` rows are limited to the active `fdc_id`s in that file. When `foundation_food.csv` is absent, every `foundation_food` row in `food.csv` is kept.
 
@@ -217,20 +217,20 @@ The routes require a session whose instance role is `ADMIN` (`AuthGuard` and `Ad
 
 `USDA_IMPORT_ROOT` must be set for the server-path route. The `path` in the body is resolved inside it. A path outside that directory is `400`. Download and upload do not need `USDA_IMPORT_ROOT`. They write to a `vita-usda` directory under the process temp folder, or to `USDA_IMPORT_TEMP` when that variable is set.
 
-| Method | Path                                     | Effect                                                                                                                                                       |
-| ------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET`  | `/nutrition/imports/usda/overview`       | Catalog counts, the latest ten `NutritionImport` rows across sources, retained staging, official datasets, and the active batch.                             |
-| `POST` | `/nutrition/imports/usda/download`       | Queue official Foundation Foods and/or SR Legacy downloads. Body: `{ "datasets": ["foundation", "sr_legacy"] }`. `202` and the batch job ids.                |
-| `POST` | `/nutrition/imports/usda/upload`         | Multipart zip upload (`file`, optional `datasetVersion`). Validates size, zip-slip, and CSV layout, then queues the import.                                  |
-| `POST` | `/nutrition/imports/usda`                | Queue an import from a server path. `202` and `{ "jobId", "state": "queued" }`. Body: `path`, `datasetVersion`, optional `includeBranded` and `keepStaging`. |
-| `GET`  | `/nutrition/imports/usda/jobs/:jobId`    | Job state, progress, result, and error text.                                                                                                                 |
-| `GET`  | `/nutrition/imports/:id`                 | The `NutritionImport` audit row, including its report when one was saved.                                                                                    |
-| `POST` | `/nutrition/imports/usda/prune`          | Purge staging. Optional body `{ "importId" }`. Omit it to purge every USDA import that still has staging.                                                    |
-| `POST` | `/nutrition/imports/:id/resume`          | Queue a resume of a failed import from a server path. Body: `{ "path" }`.                                                                                    |
-| `POST` | `/nutrition/imports/:id/resume/upload`   | Resume a failed download or upload by supplying the original zip again.                                                                                      |
-| `POST` | `/nutrition/imports/:id/resume/download` | Re-download the official zip for a failed download import, then resume. If the official file changed, start a new import.                                    |
+| Method | Path                                          | Effect                                                                                                                                                       |
+| ------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`  | `/reference-data/imports/usda/overview`       | Catalog counts, the latest ten `ReferenceImport` rows across sources, retained staging, official datasets, and the active batch.                             |
+| `POST` | `/reference-data/imports/usda/download`       | Queue official Foundation Foods and/or SR Legacy downloads. Body: `{ "datasets": ["foundation", "sr_legacy"] }`. `202` and the batch job ids.                |
+| `POST` | `/reference-data/imports/usda/upload`         | Multipart zip upload (`file`, optional `datasetVersion`). Validates size, zip-slip, and CSV layout, then queues the import.                                  |
+| `POST` | `/reference-data/imports/usda`                | Queue an import from a server path. `202` and `{ "jobId", "state": "queued" }`. Body: `path`, `datasetVersion`, optional `includeBranded` and `keepStaging`. |
+| `GET`  | `/reference-data/imports/usda/jobs/:jobId`    | Job state, progress, result, and error text.                                                                                                                 |
+| `GET`  | `/reference-data/imports/:id`                 | The `ReferenceImport` audit row, including its report when one was saved.                                                                                    |
+| `POST` | `/reference-data/imports/usda/prune`          | Purge staging. Optional body `{ "importId" }`. Omit it to purge every USDA import that still has staging.                                                    |
+| `POST` | `/reference-data/imports/:id/resume`          | Queue a resume of a failed import from a server path. Body: `{ "path" }`.                                                                                    |
+| `POST` | `/reference-data/imports/:id/resume/upload`   | Resume a failed download or upload by supplying the original zip again.                                                                                      |
+| `POST` | `/reference-data/imports/:id/resume/download` | Re-download the official zip for a failed download import, then resume. If the official file changed, start a new import.                                    |
 
-The queue name is `nutrition-import`, the prefix is `vita`, and the job names are `usda-fdc` (server path) and `usda-fdc-acquire` (download or upload). Selected datasets run one after another because the worker concurrency is 1. While a batch is waiting or running, a new import returns `409`. The worker checks the user row again, so a demoted or deactivated admin does not finish the import. The job is not retried. Redis holds the queue. PostgreSQL holds the import. Admin download, upload, path import, and prune write a Core `ADMIN_ACTION` audit row.
+The queue name is `reference-import`, the prefix is `vita`, and the job names are `usda-fdc` (server path) and `usda-fdc-acquire` (download or upload). Selected datasets run one after another because the worker concurrency is 1. While a batch is waiting or running, a new import returns `409`. The worker checks the user row again, so a demoted or deactivated admin does not finish the import. The job is not retried. Redis holds the queue. PostgreSQL holds the import. Admin download, upload, path import, and prune write a Core `ADMIN_ACTION` audit row.
 
 The download worker fetches only these official CSV zips, and only after an admin starts the job. After each download it checks that the zip contains the six required CSV files. If USDA serves an incomplete archive, the worker deletes that file and retries up to 5 times. If every attempt is incomplete, the job fails and asks the admin to retry or upload the official zip.
 
@@ -244,7 +244,7 @@ Zip extraction rejects path traversal, absolute entry names, and archives larger
 Staging tables are a workbench, not a second copy of the catalog. This is the standing rule for USDA and for later reference-data importers (workouts, supplements, essential oils, herbs, and anything else that arrives as someone else's bulk file):
 
 1. Purge that import's raw staging rows by default as soon as translation succeeds.
-2. Keep the lightweight import audit row: `source`, `datasetVersion`, timestamps, catalog row counts (`foodCount`, `nutrientCount`, `portionCount`), `stagingRowCount`, `stagingPurgedAt`, `keepStaging`, and `report`.
+2. Keep the lightweight import audit row: `sourceCode`, `domain`, `datasetVersion`, timestamps, `entityCounts`, `totalImportedCount`, `stagingRowCount`, `stagingPurgedAt`, `keepStaging`, and `report`.
 3. Offer an explicit keep flag for development or debugging (`--keep-staging`, `keepStaging: true`). Those rows stay until someone prunes them, including after a failed translation. Leftover staging and `keepStaging` staging expire after 7 days.
 4. When translation fails, keep the audit row with `translationStatus` `FAILED` and the error text, and purge that import's staging by default. Set `stagingPurgedAt` and `stagingRowCount`. If the cleanup itself fails, log it and still report the original import error. Catalog foods stay.
 5. At the start of each bulk import, purge staging left by earlier `FAILED` imports that did not set `keepStaging`, including failed imports from before `keepStaging` was recorded. Also purge staging from abandoned `LOADING` imports whose load is no longer running. Do not remove staging that was retained with `keepStaging`, and do not touch a `LOADING` import that is still running.
@@ -311,16 +311,16 @@ The CNF routes use the same `AuthGuard`, `AdminGuard`, and `NutritionImportAutho
 
 `USDA_IMPORT_ROOT` must be set for the server-path route. Download and upload do not need `USDA_IMPORT_ROOT`. They write to the same managed temp directory as USDA download and upload.
 
-| Method | Path                                 | Effect                                                                                                            |
-| ------ | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/nutrition/imports/cnf/overview`    | CNF catalog counts, recent CNF `NutritionImport` rows, retained CNF staging, the official dataset, and the batch. |
-| `POST` | `/nutrition/imports/cnf/download`    | Queue the official CNF 2026 download. Body: `{ "dataset": "cnf_2026" }`. The client never supplies a URL.         |
-| `POST` | `/nutrition/imports/cnf/upload`      | Multipart zip upload (`file`, optional `datasetVersion`). Validates size, zip-slip, and CSV layout, then queues.  |
-| `POST` | `/nutrition/imports/cnf`             | Queue an import from a server path. Body: `path`, `datasetVersion`, optional `keepStaging`.                       |
-| `GET`  | `/nutrition/imports/cnf/jobs/:jobId` | Job state, progress, result, and error text.                                                                      |
-| `POST` | `/nutrition/imports/cnf/prune`       | Purge CNF staging. Optional body `{ "importId" }`. Omit it to purge every CNF import that still has staging.      |
+| Method | Path                                      | Effect                                                                                                            |
+| ------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/reference-data/imports/cnf/overview`    | CNF catalog counts, recent CNF `ReferenceImport` rows, retained CNF staging, the official dataset, and the batch. |
+| `POST` | `/reference-data/imports/cnf/download`    | Queue the official CNF 2026 download. Body: `{ "dataset": "cnf_2026" }`. The client never supplies a URL.         |
+| `POST` | `/reference-data/imports/cnf/upload`      | Multipart zip upload (`file`, optional `datasetVersion`). Validates size, zip-slip, and CSV layout, then queues.  |
+| `POST` | `/reference-data/imports/cnf`             | Queue an import from a server path. Body: `path`, `datasetVersion`, optional `keepStaging`.                       |
+| `GET`  | `/reference-data/imports/cnf/jobs/:jobId` | Job state, progress, result, and error text.                                                                      |
+| `POST` | `/reference-data/imports/cnf/prune`       | Purge CNF staging. Optional body `{ "importId" }`. Omit it to purge every CNF import that still has staging.      |
 
-The queue name is `nutrition-import`. CNF jobs are `cnf` (server path) and `cnf-acquire` (download or upload). They share the worker concurrency of 1 with USDA. While any nutrition import is waiting or running, a new import returns `409`. The worker checks the user row again, so a demoted or deactivated admin does not finish the import. Admin download, upload, path import, and prune write a Core `ADMIN_ACTION` audit row.
+The queue name is `reference-import`. CNF jobs are `cnf` (server path) and `cnf-acquire` (download or upload). They share the worker concurrency of 1 with USDA. While any nutrition import is waiting or running, a new import returns `409`. The worker checks the user row again, so a demoted or deactivated admin does not finish the import. Admin download, upload, path import, and prune write a Core `ADMIN_ACTION` audit row.
 
 The download worker fetches only this official ZIP, and only after an admin starts the job:
 

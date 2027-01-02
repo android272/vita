@@ -37,6 +37,7 @@ export default defineConfig({
       'test/nutrition-data-sources.e2e-spec.ts',
       'test/usda-import.e2e-spec.ts',
       'test/nutrition-import-core.e2e-spec.ts',
+      'test/reference-import-domain.e2e-spec.ts',
       'test/cnf-import.e2e-spec.ts',
       'test/cnf-import-admin.e2e-spec.ts',
       'test/linked-food.e2e-spec.ts',

@@ -64,17 +64,17 @@ Redis must use `maxmemory-policy noeviction`, or it can delete queue data. That 
 
 ## Nutrition import
 
-|          |                                                                                                                                                                                                             |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Queue    | `nutrition-import`                                                                                                                                                                                          |
-| Prefix   | `vita`                                                                                                                                                                                                      |
-| Job name | `usda-fdc` or `cnf` for a server path. `usda-fdc-acquire` or `cnf-acquire` for an admin download or zip upload.                                                                                             |
-| Payload  | Path jobs: `path`, `datasetVersion`, `keepStaging`, `requestedByUserId`, `activeHouseholdId`. USDA path jobs also carry `includeBranded`. Acquire jobs add `source`, `datasetId`, `workDir`, and `batchId`. |
-| Attempts | 1                                                                                                                                                                                                           |
+|          |                                                                                                                                                                                                                                     |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Queue    | `reference-import`                                                                                                                                                                                                                  |
+| Prefix   | `vita`                                                                                                                                                                                                                              |
+| Job name | `usda-fdc` or `cnf` for a server path. `usda-fdc-acquire` or `cnf-acquire` for an admin download or zip upload.                                                                                                                     |
+| Payload  | Path jobs: `sourceCode`, `domain`, `path`, `datasetVersion`, `keepStaging`, `requestedByUserId`, `activeHouseholdId`. USDA path jobs also carry `includeBranded`. Acquire jobs add `source`, `datasetId`, `workDir`, and `batchId`. |
+| Attempts | 1                                                                                                                                                                                                                                   |
 
 `includeBranded` and `keepStaging` default to false. The worker checks that `requestedByUserId` is still an active instance admin and calls `AuthorizationService` before it reads files. A path job must stay inside `USDA_IMPORT_ROOT`. An acquire job downloads or unpacks inside its managed temp directory, then deletes that directory. The CNF download follows HTTPS redirects only to `open.canada.ca` or `opencanada.blob.core.windows.net` and does not log the signed redirect URL. Progress is stored on the job. The HTTP route and the result fields are in [nutrition-ingestion.md](nutrition-ingestion.md). USDA and CNF share this queue and the worker concurrency of 1.
 
-Completed and failed nutrition import jobs are kept up to 100 each. A failure is logged with the job id and the processor error. The import does not retry and does not resume on its own. A failed translation stays on `NutritionImport`. An operator can resume that same import id with `nutrition:import resume`, `usda:import resume`, or the Resume action on Settings → Nutrition. Resume is a new job with `attempts: 1`.
+Completed and failed nutrition import jobs are kept up to 100 each. A failure is logged with the job id and the processor error. The import does not retry and does not resume on its own. A failed translation stays on `ReferenceImport`. An operator can resume that same import id with `nutrition:import resume`, `usda:import resume`, or the Resume action on Settings → Nutrition. Resume is a new job with `attempts: 1`.
 
 ## Linked food rebuild
 

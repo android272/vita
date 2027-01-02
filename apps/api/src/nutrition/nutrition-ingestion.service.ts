@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import type { NutritionImportReport, NutritionImportSource } from '@vita/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { createNutritionImportCore } from './create-nutrition-import-core.js';
 import {
-  NutritionImportCoreService,
-  readNutritionDatasetVersion,
-  readNutritionImportId as readCoreNutritionImportId,
-} from './pipeline/nutrition-import-core.service.js';
+  ReferenceImportCoreService,
+  readReferenceDatasetVersion,
+  readReferenceImportId as readCoreNutritionImportId,
+  type ReferenceImportRecord,
+} from '../reference-data/pipeline/reference-import-core.service.js';
 import { NutritionIngestionError } from './nutrition-ingestion.error.js';
+import { nutritionCountsFrom } from './nutrition-source-counts.js';
+
+export type { ReferenceImportRecord };
 
 export interface LoadUsdaStagingInput {
   /** Dataset label recorded on the import, such as "FoodData Central December 2025". */
@@ -30,50 +33,26 @@ export interface TranslateUsdaOptions {
   includeBranded?: boolean;
 }
 
-export interface NutritionImportRecord {
-  id: string;
-  source: NutritionImportSource;
-  datasetVersion: string;
-  loadedAt: Date;
-  translationStatus: 'LOADING' | 'LOADED' | 'SUCCEEDED' | 'FAILED';
-  translatedAt: Date | null;
-  errorMessage: string | null;
-  errorDetails: string | null;
-  /** Null while raw staging rows for this import are still stored. */
-  stagingPurgedAt: Date | null;
-  /** Catalog rows from the last successful translation. Null until then. */
-  foodCount: number | null;
-  nutrientCount: number | null;
-  portionCount: number | null;
-  /** Staging rows removed when `stagingPurgedAt` was set. Null until a purge. */
-  stagingRowCount: number | null;
-  report: NutritionImportReport | null;
-  resumable: boolean;
-  checkpointPhase: string | null;
-  checkpointOrdinal: number | null;
-  resumeExpiresAt: Date | null;
-}
-
 export interface UsdaTranslationResult {
-  import: NutritionImportRecord;
+  import: ReferenceImportRecord;
   foodCount: number;
   nutrientCount: number;
   portionCount: number;
 }
 
 /**
- * USDA-facing wrapper around the shared nutrition import core.
+ * USDA-facing wrapper around the shared reference-data import core.
  * It does not download files, start a job, or expose an HTTP route.
  */
 @Injectable()
 export class NutritionIngestionService {
-  private readonly core: NutritionImportCoreService;
+  private readonly core: ReferenceImportCoreService;
 
-  constructor(prisma: PrismaService, core?: NutritionImportCoreService) {
+  constructor(prisma: PrismaService, core?: ReferenceImportCoreService) {
     this.core = core ?? createNutritionImportCore(prisma);
   }
 
-  async getUsdaImport(importId: string): Promise<NutritionImportRecord> {
+  async getUsdaImport(importId: string): Promise<ReferenceImportRecord> {
     const record = await this.core.getImport(importId);
     if (record.source !== 'USDA_FDC') {
       throw new NutritionIngestionError(
@@ -85,7 +64,7 @@ export class NutritionIngestionService {
 
   async loadUsdaStaging(
     input: LoadUsdaStagingInput,
-  ): Promise<NutritionImportRecord> {
+  ): Promise<ReferenceImportRecord> {
     return this.core.loadStaging({
       source: 'USDA_FDC',
       datasetVersion: input.datasetVersion,
@@ -112,15 +91,19 @@ export class NutritionIngestionService {
         `Nutrition import ${existing.id} is ${existing.source}. The USDA translator cannot read it.`,
       );
     }
-    return this.core.translateImport(importId, {
+    const translated = await this.core.translateImport(importId, {
       includeBranded: options.includeBranded === true,
     });
+    return {
+      import: translated.import,
+      ...nutritionCountsFrom(translated),
+    };
   }
 }
 
-/** Dataset label stored on NutritionImport. Rejects blank and control characters. */
+/** Dataset label stored on ReferenceImport. Rejects blank and control characters. */
 export function readUsdaDatasetVersion(value: string): string {
-  return readNutritionDatasetVersion(value);
+  return readReferenceDatasetVersion(value);
 }
 
 /** Import id used by translation, purge, and status. */

@@ -10,10 +10,10 @@ import {
 } from './nutrition-ingestion.error.js';
 import { NutritionModule } from './nutrition.module.js';
 import {
-  NutritionImportCoreService,
-  type NutritionImportProgress,
-} from './pipeline/nutrition-import-core.service.js';
-import { formatNutritionProgressCounters } from './pipeline/nutrition-import-progress.js';
+  ReferenceImportCoreService,
+  type ReferenceImportProgress,
+} from '../reference-data/pipeline/reference-import-core.service.js';
+import { formatReferenceProgressCounters } from '../reference-data/pipeline/reference-import-progress.js';
 import { CnfBulkImportService } from './cnf/cnf-bulk-import.service.js';
 import { UsdaBulkImportService } from './usda-bulk-import.service.js';
 
@@ -224,7 +224,7 @@ async function main(): Promise<void> {
     app = await NestFactory.createApplicationContext(NutritionImportCliModule, {
       logger: ['log', 'warn', 'error'],
     });
-    const core = app.get(NutritionImportCoreService);
+    const core = app.get(ReferenceImportCoreService);
     if (command.command === 'prune') {
       const result = await core.pruneStaging({
         importId: command.importId ?? undefined,
@@ -294,7 +294,7 @@ async function main(): Promise<void> {
     const adapter = core.adapter(command.source);
     const result = await core.importFromPath(
       {
-        source: adapter.importSource,
+        source: adapter.sourceCode,
         path: command.path,
         datasetVersion: command.datasetVersion,
         keepStaging: command.keepStaging,
@@ -320,8 +320,8 @@ async function main(): Promise<void> {
   }
 }
 
-function writeCliProgress(progress: NutritionImportProgress): void {
-  const counters = formatNutritionProgressCounters(progress);
+function writeCliProgress(progress: ReferenceImportProgress): void {
+  const counters = formatReferenceProgressCounters(progress);
   const line =
     counters === null
       ? `${progress.stageLabel} · ${progress.progressPercent}%`
